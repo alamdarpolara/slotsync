@@ -137,3 +137,31 @@ const eslintConfig = defineConfig([
   {
     name: "slotsync/server-actions",
     files: ["src/app/**/actions/*.ts", "src/app/**/actions/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/db", "@/db/*"],
+              message:
+                "A server action reaches the database through the service layer, never directly.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // CommonJS is the mechanism here: the hooks load TypeScript through require, not import.
+  {
+    name: "slotsync/tests",
+    files: ["tests/**/*.cjs", "demo-tests/**/*.cjs", "load-tests/**/*.cjs"],
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
+    },
+  },
+  // Must stay last so it can switch off rules that fight the Prettier output.
+  prettierConfig,
+]);
+
+export default eslintConfig;
