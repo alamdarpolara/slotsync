@@ -82,3 +82,58 @@ const layers = [
     above: ["app"],
   },
 ];
+
+const layerBoundaries = layers
+  .map((layer) => ({
+    name: `slotsync/import-boundaries/${layer.folder}`,
+    files: [`src/${layer.folder}/**/*.{ts,tsx}`],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              // The bare root too, or "@/db" walks straight past a "@/db/*" pattern.
+              group: layer.above.flatMap((name) => [
+                `@/${name}`,
+                `@/${name}/*`,
+              ]),
+              message: `src/${layer.folder} must not import from the layers above it.`,
+            },
+          ],
+        },
+      ],
+    },
+  }))
+  .flat();
+
+const eslintConfig = defineConfig([
+  globalIgnores([
+    // Overrides the default ignores of eslint-config-next.
+    ".next/**",
+    "out/**",
+    "build/**",
+    "dist/**",
+    "coverage/**",
+    "drizzle/**",
+    "node_modules/**",
+    "next-env.d.ts",
+    "load-tests/k6-*.js",
+  ]),
+  ...nextVitals,
+  ...nextTs,
+  {
+    name: "slotsync/accessibility",
+    files: [lintedFiles],
+    plugins: { "jsx-a11y": jsxA11y },
+    rules: {
+      ...jsxA11y.flatConfigs.recommended.rules,
+      ...a11yRules,
+      ...labelRules,
+    },
+  },
+  ...layerBoundaries,
+  // An action authorizes, validates, delegates and revalidates; the queries stay below it.
+  {
+    name: "slotsync/server-actions",
+    files: ["src/app/**/actions/*.ts", "src/app/**/actions/**/*.ts"],
