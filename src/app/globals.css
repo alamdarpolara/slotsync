@@ -227,3 +227,34 @@
     border-color: var(--gh-taken-border);
   }
 
+  .gh-dot-neutral {
+    background-color: var(--gh-neutral-dot);
+  }
+  .gh-dot-booked {
+    background-color: var(--gh-booked-dot);
+  }
+  .gh-dot-taken {
+    background-color: var(--gh-taken-dot);
+  }
+
+  .gh-tile-0 {
+    background-color: var(--gh-bg-0);
+    border-color: var(--gh-border-0);
+  }
+  .gh-tile-1 {
+    background-color: var(--gh-bg-1);
+    border-color: var(--gh-border-1);
+  }
+  .gh-tile-2 {
+    background-color: var(--gh-bg-2);
+    border-color: var(--gh-border-2);
+  }
+  .gh-tile-3 {
+    background-color: var(--gh-bg-3);
+    border-color: var(--gh-border-3);
+  }
+  .gh-tile-4 {
+    background-color: var(--gh-bg-4);
+    border-color: var(--gh-border-4);
+  }
+}
