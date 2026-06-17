@@ -14,3 +14,74 @@
   --ring-offset: 2px;
   --background: #0b0d12;
   --foreground: #f3f5f9;
+  --card: #12151d;
+  --card-foreground: #f3f5f9;
+  --popover: #161a24;
+  --popover-foreground: #f3f5f9;
+  --primary: #34d399;
+  --primary-foreground: #052e1c;
+  --secondary: #1b202c;
+  --secondary-foreground: #eef2f7;
+  --muted: #181c27;
+  --muted-foreground: #9ca6b8;
+  --accent: #1e2433;
+  --accent-foreground: #f3f5f9;
+  --destructive: #fb7185;
+  --destructive-foreground: #1b0b10;
+  --border: #262c3a;
+  --input: #647087;
+  --ring: #34d399;
+  --chart-1: #34d399;
+  --chart-2: #38bdf8;
+  --chart-3: #818cf8;
+  --chart-4: #fbbf24;
+  --chart-5: #f472b6;
+  --radius: 0.625rem;
+  --sidebar: #0e1118;
+  --sidebar-foreground: #f3f5f9;
+  --sidebar-primary: #34d399;
+  --sidebar-primary-foreground: #052e1c;
+  --sidebar-accent: #191e2b;
+  --sidebar-accent-foreground: #f3f5f9;
+  --sidebar-border: #222836;
+  --sidebar-ring: #34d399;
+
+  /* GitHub-style status calendar palette (dark) */
+  --gh-neutral-bg: #151923;
+  --gh-neutral-border: #262e3d;
+  --gh-neutral-dot: #64748b;
+  --gh-booked-bg: #0f2c20;
+  --gh-booked-border: #10b981;
+  --gh-booked-dot: #34d399;
+  --gh-taken-bg: #2b1f0d;
+  --gh-taken-border: #d97706;
+  --gh-taken-dot: #fbbf24;
+
+  /* Admin heatmap 5-level intensity scale (dark) */
+  --gh-bg-0: #161b24;
+  --gh-border-0: #262e3d;
+  --gh-bg-1: #0d281e;
+  --gh-border-1: #14532d;
+  --gh-bg-2: #103728;
+  --gh-border-2: #15803d;
+  --gh-bg-3: #134834;
+  --gh-border-3: #22c55e;
+  --gh-bg-4: #165b41;
+  --gh-border-4: #34d399;
+}
+
+.light {
+  color-scheme: light;
+  --background: #f3f5f9;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #047857;
+  --primary-foreground: #ffffff;
+  --secondary: #e6eaf2;
+  --secondary-foreground: #0f172a;
+  --muted: #ebeff5;
+  --muted-foreground: #475569;
+  --accent: #e6eaf2;
