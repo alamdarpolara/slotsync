@@ -160,3 +160,70 @@
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  :focus-visible {
+    outline: var(--ring-width) solid var(--ring);
+    outline-offset: var(--ring-offset);
+  }
+
+  select,
+  textarea {
+    color: var(--foreground);
+  }
+
+  select option {
+    background-color: var(--card);
+    color: var(--card-foreground);
+  }
+}
+
+@layer components {
+  .gh-status-neutral {
+    background-color: var(--gh-neutral-bg);
+    border-color: var(--gh-neutral-border);
+  }
+  .gh-status-booked {
+    background-color: var(--gh-booked-bg);
+    border-color: var(--gh-booked-border);
+  }
+  .gh-status-taken {
+    background-color: var(--gh-taken-bg);
+    border-color: var(--gh-taken-border);
+  }
+
