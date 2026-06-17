@@ -1,0 +1,16 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@clerk/ui/themes/shadcn.css";
+
+/* Default theme is dark (:root and .dark); .light opts out to light mode.
+   Using :is() gives light: utilities proper specificity over base classes. */
+@custom-variant dark (&:not(.light, .light *));
+@custom-variant light (&:is(.light, .light *));
+
+:root {
+  color-scheme: dark;
+  --ring-width: 2px;
+  --ring-offset: 2px;
+  --background: #0b0d12;
+  --foreground: #f3f5f9;
