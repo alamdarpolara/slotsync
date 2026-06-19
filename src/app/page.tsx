@@ -94,3 +94,46 @@ export default function HomePage() {
           </div>
         </div>
 
+        <div className="lg:col-span-6">
+          <BookingPreview />
+        </div>
+      </section>
+
+      <section
+        aria-labelledby="workflow-heading"
+        className="flex flex-col gap-4 border-t border-border pt-8"
+      >
+        <h2
+          id="workflow-heading"
+          className="text-lg font-semibold tracking-tight text-foreground"
+        >
+          How booking works
+        </h2>
+
+        <div className="grid gap-4 md:grid-cols-3">
+          {WORKFLOW_STEPS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.title}
+                className="flex items-start gap-3.5 rounded-2xl border border-border bg-card p-4 shadow-2xs"
+              >
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary text-primary">
+                  <Icon aria-hidden="true" className="size-4" />
+                </span>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {item.summary}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}
