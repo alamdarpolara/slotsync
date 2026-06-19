@@ -1,0 +1,260 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@clerk/ui/themes/shadcn.css";
+
+/* Default theme is dark (:root and .dark); .light opts out to light mode.
+   Using :is() gives light: utilities proper specificity over base classes. */
+@custom-variant dark (&:not(.light, .light *));
+@custom-variant light (&:is(.light, .light *));
+
+:root {
+  color-scheme: dark;
+  --ring-width: 2px;
+  --ring-offset: 2px;
+  --background: #0b0d12;
+  --foreground: #f3f5f9;
+  --card: #12151d;
+  --card-foreground: #f3f5f9;
+  --popover: #161a24;
+  --popover-foreground: #f3f5f9;
+  --primary: #34d399;
+  --primary-foreground: #052e1c;
+  --secondary: #1b202c;
+  --secondary-foreground: #eef2f7;
+  --muted: #181c27;
+  --muted-foreground: #9ca6b8;
+  --accent: #1e2433;
+  --accent-foreground: #f3f5f9;
+  --destructive: #fb7185;
+  --destructive-foreground: #1b0b10;
+  --border: #262c3a;
+  --input: #647087;
+  --ring: #34d399;
+  --chart-1: #34d399;
+  --chart-2: #38bdf8;
+  --chart-3: #818cf8;
+  --chart-4: #fbbf24;
+  --chart-5: #f472b6;
+  --radius: 0.625rem;
+  --sidebar: #0e1118;
+  --sidebar-foreground: #f3f5f9;
+  --sidebar-primary: #34d399;
+  --sidebar-primary-foreground: #052e1c;
+  --sidebar-accent: #191e2b;
+  --sidebar-accent-foreground: #f3f5f9;
+  --sidebar-border: #222836;
+  --sidebar-ring: #34d399;
+
+  /* GitHub-style status calendar palette (dark) */
+  --gh-neutral-bg: #151923;
+  --gh-neutral-border: #262e3d;
+  --gh-neutral-dot: #64748b;
+  --gh-booked-bg: #0f2c20;
+  --gh-booked-border: #10b981;
+  --gh-booked-dot: #34d399;
+  --gh-taken-bg: #2b1f0d;
+  --gh-taken-border: #d97706;
+  --gh-taken-dot: #fbbf24;
+
+  /* Admin heatmap 5-level intensity scale (dark) */
+  --gh-bg-0: #161b24;
+  --gh-border-0: #262e3d;
+  --gh-bg-1: #0d281e;
+  --gh-border-1: #14532d;
+  --gh-bg-2: #103728;
+  --gh-border-2: #15803d;
+  --gh-bg-3: #134834;
+  --gh-border-3: #22c55e;
+  --gh-bg-4: #165b41;
+  --gh-border-4: #34d399;
+}
+
+.light {
+  color-scheme: light;
+  --background: #f3f5f9;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #047857;
+  --primary-foreground: #ffffff;
+  --secondary: #e6eaf2;
+  --secondary-foreground: #0f172a;
+  --muted: #ebeff5;
+  --muted-foreground: #475569;
+  --accent: #e6eaf2;
+  --accent-foreground: #0f172a;
+  --destructive: #be123c;
+  --destructive-foreground: #ffffff;
+  --border: #cbd5e1;
+  --input: #64748b;
+  --ring: #047857;
+  --chart-1: #059669;
+  --chart-2: #0284c7;
+  --chart-3: #4f46e5;
+  --chart-4: #d97706;
+  --chart-5: #db2777;
+  --sidebar: #f8fafc;
+  --sidebar-foreground: #0f172a;
+  --sidebar-primary: #047857;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6eaf2;
+  --sidebar-accent-foreground: #0f172a;
+  --sidebar-border: #cbd5e1;
+  --sidebar-ring: #047857;
+
+  /* GitHub-style status calendar palette (light) */
+  --gh-neutral-bg: #f1f5f9;
+  --gh-neutral-border: #cbd5e1;
+  --gh-neutral-dot: #94a3b8;
+  --gh-booked-bg: #dcfce7;
+  --gh-booked-border: #22c55e;
+  --gh-booked-dot: #16a34a;
+  --gh-taken-bg: #fef3c7;
+  --gh-taken-border: #f59e0b;
+  --gh-taken-dot: #d97706;
+
+  /* Admin heatmap 5-level intensity scale (light) */
+  --gh-bg-0: #eef2f6;
+  --gh-border-0: #cbd5e1;
+  --gh-bg-1: #dcfce7;
+  --gh-border-1: #86efac;
+  --gh-bg-2: #bbf7d0;
+  --gh-border-2: #4ade80;
+  --gh-bg-3: #86efac;
+  --gh-border-3: #22c55e;
+  --gh-bg-4: #4ade80;
+  --gh-border-4: #16a34a;
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-heading:
+    var(--font-outfit), var(--font-jakarta), ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono:
+    var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.02em;
+  }
+
+  :focus-visible {
+    outline: var(--ring-width) solid var(--ring);
+    outline-offset: var(--ring-offset);
+  }
+
+  select,
+  textarea {
+    color: var(--foreground);
+  }
+
+  select option {
+    background-color: var(--card);
+    color: var(--card-foreground);
+  }
+}
+
+@layer components {
+  .gh-status-neutral {
+    background-color: var(--gh-neutral-bg);
+    border-color: var(--gh-neutral-border);
+  }
+  .gh-status-booked {
+    background-color: var(--gh-booked-bg);
+    border-color: var(--gh-booked-border);
+  }
+  .gh-status-taken {
+    background-color: var(--gh-taken-bg);
+    border-color: var(--gh-taken-border);
+  }
+
+  .gh-dot-neutral {
+    background-color: var(--gh-neutral-dot);
+  }
+  .gh-dot-booked {
+    background-color: var(--gh-booked-dot);
+  }
+  .gh-dot-taken {
+    background-color: var(--gh-taken-dot);
+  }
+
+  .gh-tile-0 {
+    background-color: var(--gh-bg-0);
+    border-color: var(--gh-border-0);
+  }
+  .gh-tile-1 {
+    background-color: var(--gh-bg-1);
+    border-color: var(--gh-border-1);
+  }
+  .gh-tile-2 {
+    background-color: var(--gh-bg-2);
+    border-color: var(--gh-border-2);
+  }
+  .gh-tile-3 {
+    background-color: var(--gh-bg-3);
+    border-color: var(--gh-border-3);
+  }
+  .gh-tile-4 {
+    background-color: var(--gh-bg-4);
+    border-color: var(--gh-border-4);
+  }
+}
