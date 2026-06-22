@@ -244,3 +244,30 @@ export function BookingPreview() {
                     <Sparkles
                       aria-hidden="true"
                       className="size-3.5 text-chart-1"
+                    />
+                    Reminders queued
+                  </div>
+                  <p className="mt-1 text-muted-foreground">
+                    Email + WhatsApp scheduled idempotently
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-background/60 p-3">
+                  <div className="flex items-center gap-1.5 font-medium text-foreground">
+                    <CalendarCheck2
+                      aria-hidden="true"
+                      className="size-3.5 text-chart-2"
+                    />
+                    RFC 5545 .ics
+                  </div>
+                  <p className="mt-1 text-muted-foreground">
+                    Instant calendar invite for operator & calendar apps
+                  </p>
+                </div>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
