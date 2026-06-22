@@ -124,3 +124,63 @@ export function BookingPreview() {
                         if (!isTaken) {
                           setSelectedSlot(slot.time);
                         }
+                      }}
+                      aria-pressed={isChosen}
+                      className={cn(
+                        "flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium tabular-nums transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring",
+                        isTaken
+                          ? "cursor-not-allowed border-border/50 bg-muted/40 text-muted-foreground line-through"
+                          : isChosen
+                            ? "border-primary bg-primary/15 text-foreground"
+                            : "border-border bg-background hover:border-primary/50 hover:bg-muted/60 text-foreground",
+                      )}
+                    >
+                      <span>{slot.time}</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {isTaken ? "Held" : isChosen ? "Selected" : "Open"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between pt-1 text-xs text-muted-foreground">
+                <span>Selected: {selectedSlot}</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveStage("hold")}
+                  className="font-medium text-primary underline-offset-4 transition-colors outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+                >
+                  Preview hold lock →
+                </button>
+              </div>
+            </motion.div>
+          ) : null}
+
+          {activeStage === "hold" ? (
+            <motion.div
+              key="hold"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.18 }}
+              className="flex flex-col gap-3.5"
+            >
+              <div className="rounded-xl border border-primary/40 bg-primary/10 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <Lock
+                      aria-hidden="true"
+                      className="size-3.5 text-primary"
+                    />
+                    PostgreSQL Exclusion Hold Active
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-foreground tabular-nums">
+                    <Clock aria-hidden="true" className="size-3 text-chart-3" />
+                    14:48 left
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                  Window {selectedSlot} is isolated from concurrent visitors
+                  while checkout is completed.
+                </p>
