@@ -168,3 +168,77 @@ const WHATSAPP_PHONE_NUMBER_ID_PATTERN = /^[1-9]\d{4,24}$/;
 const WHATSAPP_TEMPLATE_NAME_PATTERN = /^[a-z0-9_]{1,512}$/;
 const WHATSAPP_TEMPLATE_LANGUAGE_PATTERN = /^[a-z]{2}(?:_[A-Z]{2})?$/;
 
+const reminderEnvShape = {
+  RESEND_API_KEY: z
+    .string({ error: resendApiKeyError })
+    .regex(RESEND_API_KEY_PATTERN, resendApiKeyError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  REMINDER_FROM_EMAIL: z
+    .string({ error: reminderFromEmailError })
+    .refine(isSenderAddress, { error: reminderFromEmailError })
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  WHATSAPP_ACCESS_TOKEN: z
+    .string({ error: whatsappAccessTokenError })
+    .regex(WHATSAPP_ACCESS_TOKEN_PATTERN, whatsappAccessTokenError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z
+    .string({ error: whatsappPhoneNumberIdError })
+    .regex(WHATSAPP_PHONE_NUMBER_ID_PATTERN, whatsappPhoneNumberIdError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  WHATSAPP_TEMPLATE_NAME: z
+    .string({ error: whatsappTemplateNameError })
+    .regex(WHATSAPP_TEMPLATE_NAME_PATTERN, whatsappTemplateNameError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  WHATSAPP_TEMPLATE_LANGUAGE: z
+    .string({ error: whatsappTemplateLanguageError })
+    .regex(WHATSAPP_TEMPLATE_LANGUAGE_PATTERN, whatsappTemplateLanguageError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+};
+
+export const REMINDER_ENV_KEYS = Object.keys(reminderEnvShape);
+
+const serverEnvSchema = z.object({
+  DATABASE_URL: z
+    .string({ error: connectionUrlError })
+    .refine(isPostgresConnectionString, { error: connectionUrlError })
+    .refine(notDatabasePlaceholder, { error: stillPlaceholderError }),
+  NODE_ENV: z.enum(["development", "production", "test"]).default("production"),
+  CLERK_SECRET_KEY: z
+    .string({ error: secretKeyError })
+    .regex(CLERK_SECRET_KEY_PATTERN, secretKeyError)
+    .refine(notPlaceholder, { error: stillPlaceholderError }),
+  OWNER_EMAIL: z
+    .string()
+    .trim()
+    .email({ error: "Must be the email address of the single owner" })
+    .refine(notPlaceholder, { error: stillPlaceholderError }),
+  ENABLE_BACKGROUND_JOBS: z
+    .enum(["true", "false"], {
+      error: 'Must be "true" or "false" when set',
+    })
+    .optional(),
+  ...providerEnvShape,
+  ...reminderEnvShape,
+});
+
+// Next.js inlines NEXT_PUBLIC_ variables into the client bundle at build time.
+// ClerkProvider reads its publishable key from process.env itself, so the validated copy is
+// only ever touched by server code, which keeps the build working with no .env present.
+const clientEnvSchema = z.object({
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: z
+    .string({ error: publishableKeyError })
+    .regex(CLERK_PUBLISHABLE_KEY_PATTERN, publishableKeyError)
+    .refine(notPlaceholder, { error: stillPlaceholderError }),
+});
+
+const envSchema = z.object({
+  ...serverEnvSchema.shape,
+  ...clientEnvSchema.shape,
+});
+
