@@ -95,3 +95,76 @@ const notDatabasePlaceholder = (value: string) =>
 // these keys are exactly PROVIDER_ENVIRONMENT_VARIABLES, so the list in that module and the shape in
 // this one cannot drift apart in either direction: a name added there and not here is a variable the
 // application would silently never read, and a name added here and not there is one no proof covers.
+const providerEnvShape = {
+  STRIPE_PUBLISHABLE_KEY: z
+    .string({ error: stripePublishableKeyError })
+    .regex(STRIPE_PUBLISHABLE_KEY_PATTERN, stripePublishableKeyError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  STRIPE_SECRET_KEY: z
+    .string({ error: stripeSecretKeyError })
+    .regex(STRIPE_SECRET_KEY_PATTERN, stripeSecretKeyError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  STRIPE_WEBHOOK_SECRET: z
+    .string({ error: stripeWebhookSecretError })
+    .regex(STRIPE_WEBHOOK_SECRET_PATTERN, stripeWebhookSecretError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  RAZORPAY_KEY_ID: z
+    .string({ error: razorpayKeyIdError })
+    .regex(RAZORPAY_KEY_ID_PATTERN, razorpayKeyIdError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  RAZORPAY_KEY_SECRET: z
+    .string({ error: razorpaySecretError })
+    .min(1, razorpaySecretError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  RAZORPAY_WEBHOOK_SECRET: z
+    .string({ error: razorpayWebhookSecretError })
+    .min(1, razorpayWebhookSecretError)
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+  APP_URL: z
+    .string({ error: appUrlError })
+    .refine(isAbsoluteAppUrl, { error: appUrlError })
+    .refine(notPlaceholder, { error: stillPlaceholderError })
+    .optional(),
+};
+
+// Exported for the drift check above and for nothing else: the values are read through `env`, which
+// resolves them on first use exactly as it resolves every other variable.
+export const PROVIDER_ENV_KEYS = Object.keys(providerEnvShape);
+
+const RESEND_API_KEY_PATTERN = /^re_[A-Za-z0-9_]+$/;
+const BARE_EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const DISPLAY_EMAIL_PATTERN =
+  /^[^<>]{1,120}\s<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>$/;
+
+function isSenderAddress(value: string): boolean {
+  const trimmed = value.trim();
+
+  return (
+    BARE_EMAIL_PATTERN.test(trimmed) || DISPLAY_EMAIL_PATTERN.test(trimmed)
+  );
+}
+
+const resendApiKeyError =
+  "Must be a Resend API key starting with re_, copied from the Resend dashboard";
+const reminderFromEmailError =
+  "Must be a verified sender email address, such as bookings@yourdomain.com or Business Name <bookings@yourdomain.com>";
+const whatsappAccessTokenError =
+  "Must be a Meta System User permanent access token with no whitespace";
+const whatsappPhoneNumberIdError =
+  "Must be the numeric WhatsApp Business Phone Number ID from Meta App Dashboard";
+const whatsappTemplateNameError =
+  "Must be an approved WhatsApp template name using lowercase letters, digits, and underscores";
+const whatsappTemplateLanguageError =
+  "Must be a WhatsApp template language code such as en or en_US";
+
+const WHATSAPP_ACCESS_TOKEN_PATTERN = /^\S{16,}$/;
+const WHATSAPP_PHONE_NUMBER_ID_PATTERN = /^[1-9]\d{4,24}$/;
+const WHATSAPP_TEMPLATE_NAME_PATTERN = /^[a-z0-9_]{1,512}$/;
+const WHATSAPP_TEMPLATE_LANGUAGE_PATTERN = /^[a-z]{2}(?:_[A-Z]{2})?$/;
+
