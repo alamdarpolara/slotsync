@@ -184,3 +184,63 @@ export function BookingPreview() {
                   Window {selectedSlot} is isolated from concurrent visitors
                   while checkout is completed.
                 </p>
+              </div>
+
+              <div className="grid gap-2 rounded-xl border border-border bg-background/60 p-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Slot status</span>
+                  <span className="font-mono text-foreground">pending</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Overlap guard</span>
+                  <span className="font-mono text-chart-2">tstzrange GIST</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Late capture</span>
+                  <span className="text-foreground">Auto-refund armed</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end pt-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setActiveStage("confirmed")}
+                  className="font-medium text-primary underline-offset-4 transition-colors outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+                >
+                  Preview verified confirmation →
+                </button>
+              </div>
+            </motion.div>
+          ) : null}
+
+          {activeStage === "confirmed" ? (
+            <motion.div
+              key="confirmed"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.18 }}
+              className="flex flex-col gap-3.5"
+            >
+              <div className="flex items-start gap-3 rounded-xl border border-chart-2/40 bg-chart-2/10 p-3.5">
+                <CheckCircle2
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0 text-chart-2"
+                />
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm font-semibold text-foreground">
+                    Appointment confirmed via signed webhook
+                  </p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Consultation Session at {selectedSlot} is locked in,
+                    reminders are queued, and calendar export is ready.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-xl border border-border bg-background/60 p-3">
+                  <div className="flex items-center gap-1.5 font-medium text-foreground">
+                    <Sparkles
+                      aria-hidden="true"
+                      className="size-3.5 text-chart-1"
