@@ -375,3 +375,58 @@ export function readInAppSchedulerGate(
     ? { enabled: true, reason: "production_default" }
     : { enabled: false, reason: "non_production_default" };
 }
+
+export type IntegrationStatusSummary = {
+  key: "stripe" | "razorpay" | "email_reminders" | "whatsapp_reminders";
+  label: string;
+  scope: string;
+  configured: boolean;
+};
+
+// Summarises configured external credentials as booleans without exposing secret values.
+export function readIntegrationStatusSummary(): IntegrationStatusSummary[] {
+  const current = readEnv();
+
+  return [
+    {
+      key: "stripe",
+      label: "Stripe Hosted Checkout",
+      scope: "International card checkout, webhooks, and refunds",
+      configured: Boolean(
+        current.STRIPE_SECRET_KEY &&
+        current.STRIPE_WEBHOOK_SECRET &&
+        current.APP_URL,
+      ),
+    },
+    {
+      key: "razorpay",
+      label: "Razorpay Checkout",
+      scope: "Domestic checkout modal, webhooks, and refunds",
+      configured: Boolean(
+        current.RAZORPAY_KEY_ID &&
+        current.RAZORPAY_KEY_SECRET &&
+        current.RAZORPAY_WEBHOOK_SECRET &&
+        current.APP_URL,
+      ),
+    },
+    {
+      key: "email_reminders",
+      label: "Resend Email Dispatch",
+      scope: "24h & 2h transactional email reminders",
+      configured: Boolean(
+        current.RESEND_API_KEY && current.REMINDER_FROM_EMAIL,
+      ),
+    },
+    {
+      key: "whatsapp_reminders",
+      label: "Meta WhatsApp Cloud",
+      scope: "24h & 2h approved template reminders",
+      configured: Boolean(
+        current.WHATSAPP_ACCESS_TOKEN &&
+        current.WHATSAPP_PHONE_NUMBER_ID &&
+        current.WHATSAPP_TEMPLATE_NAME &&
+        current.WHATSAPP_TEMPLATE_LANGUAGE,
+      ),
+    },
+  ];
+}
