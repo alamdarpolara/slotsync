@@ -64,3 +64,63 @@ export function BookingPreview() {
               type="button"
               aria-pressed={isActive}
               onClick={() => setActiveStage(stage.id)}
+              className={cn(
+                "relative flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring",
+                isActive
+                  ? "text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {isActive ? (
+                <motion.span
+                  layoutId="landing-stage-pill"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-lg bg-primary"
+                />
+              ) : null}
+              <span className="relative z-10 font-mono text-[11px]">
+                {stage.step}.
+              </span>
+              <span className="relative z-10">{stage.label}</span>
+            </button>
+          );
+        })}
+      </fieldset>
+
+      <div className="min-h-56">
+        <AnimatePresence mode="wait" initial={false}>
+          {activeStage === "pick" ? (
+            <motion.div
+              key="pick"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.18 }}
+              className="flex flex-col gap-3.5"
+            >
+              <div className="flex items-center justify-between rounded-xl border border-border bg-background/50 px-3.5 py-2.5">
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    Consultation Session
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    45 min · Buffer protected
+                  </p>
+                </div>
+                <Badge variant="secondary" className="tabular-nums">
+                  Thu, 14 Aug
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {SAMPLE_SLOTS.map((slot) => {
+                  const isTaken = slot.state === "taken";
+                  const isChosen = !isTaken && selectedSlot === slot.time;
+                  return (
+                    <button
+                      key={slot.time}
+                      type="button"
+                      onClick={() => {
+                        if (!isTaken) {
+                          setSelectedSlot(slot.time);
+                        }
