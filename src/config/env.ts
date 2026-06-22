@@ -307,3 +307,71 @@ export const env: Env = new Proxy({} as Env, {
   ownKeys() {
     readEnv();
 
+    return Object.keys(envSchema.shape);
+  },
+  getOwnPropertyDescriptor(target, property) {
+    if (typeof property !== "string" || !(property in envSchema.shape)) {
+      return Reflect.getOwnPropertyDescriptor(target, property);
+    }
+
+    return {
+      value: readEnv()[property as keyof Env],
+      enumerable: true,
+      configurable: true,
+      writable: false,
+    };
+  },
+});
+
+export type InAppSchedulerGate = {
+  enabled: boolean;
+  reason:
+    | "non_node_runtime"
+    | "build_phase"
+    | "test_environment"
+    | "disabled_by_env"
+    | "enabled_by_env"
+    | "development_default"
+    | "production_default"
+    | "non_production_default";
+};
+
+// Centralised runtime probe so src/instrumentation.ts never reads process.env directly.
+export function readInAppSchedulerGate(
+  overrides?: Readonly<Record<string, string | undefined>>,
+): InAppSchedulerGate {
+  const source = overrides ?? process.env;
+  const runtime = source.NEXT_RUNTIME;
+
+  if (runtime !== undefined && runtime !== "nodejs") {
+    return { enabled: false, reason: "non_node_runtime" };
+  }
+
+  if (source.NEXT_PHASE === "phase-production-build") {
+    return { enabled: false, reason: "build_phase" };
+  }
+
+  const explicit = source.ENABLE_BACKGROUND_JOBS?.trim().toLowerCase();
+
+  if (explicit === "false") {
+    return { enabled: false, reason: "disabled_by_env" };
+  }
+
+  const nodeEnv = source.NODE_ENV ?? "production";
+
+  if (nodeEnv === "test" && explicit !== "true") {
+    return { enabled: false, reason: "test_environment" };
+  }
+
+  if (explicit === "true") {
+    return { enabled: true, reason: "enabled_by_env" };
+  }
+
+  if (nodeEnv === "development") {
+    return { enabled: true, reason: "development_default" };
+  }
+
+  return nodeEnv === "production"
+    ? { enabled: true, reason: "production_default" }
+    : { enabled: false, reason: "non_production_default" };
+}
