@@ -242,3 +242,68 @@ const envSchema = z.object({
   ...clientEnvSchema.shape,
 });
 
+export const VALIDATED_ENV_KEYS = Object.keys(envSchema.shape);
+
+const clerkConfigProbeSchema = z.object({
+  CLERK_SECRET_KEY: serverEnvSchema.shape.CLERK_SECRET_KEY,
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:
+    clientEnvSchema.shape.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+});
+
+// Safe non-throwing check so build-time prerenders and /sign-in never trigger EnvironmentError
+// when Clerk credentials are absent or unedited placeholders.
+export function isClerkConfigured(
+  overrides?: Readonly<Record<string, string | undefined>>,
+): boolean {
+  return clerkConfigProbeSchema.safeParse(overrides ?? process.env).success;
+}
+
+// Read directly by @clerk/nextjs at runtime and documented in .env.example alongside envSchema keys.
+export const CLERK_FRAMEWORK_ENV_KEYS = [
+  "NEXT_PUBLIC_CLERK_KEYLESS_DISABLED",
+  "NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED",
+  "NEXT_PUBLIC_CLERK_SIGN_IN_URL",
+  "NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL",
+  "NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL",
+] as const;
+
+export type Env = z.infer<typeof envSchema>;
+
+let resolved: Env | undefined;
+
+function readEnv(): Env {
+  if (resolved) {
+    return resolved;
+  }
+
+  const parsed = envSchema.safeParse(process.env);
+
+  if (!parsed.success) {
+    const details = z.prettifyError(parsed.error);
+    throw new EnvironmentError(
+      `Invalid environment variables. Copy .env.example to .env and fill in every value.\n${details}`,
+    );
+  }
+
+  resolved = parsed.data;
+
+  return resolved;
+}
+
+// Resolved on first read so a build without variables still succeeds, then fails loudly at runtime.
+export const env: Env = new Proxy({} as Env, {
+  get(target, property, receiver) {
+    if (typeof property !== "string" || !(property in envSchema.shape)) {
+      return Reflect.get(target, property, receiver);
+    }
+
+    return readEnv()[property as keyof Env];
+  },
+  has(target, property) {
+    return typeof property === "string" && property in envSchema.shape;
+  },
+  // The three traps below delegate to a materialised snapshot so that key enumeration and
+  // property reads either both work or both fail with the same EnvironmentError.
+  ownKeys() {
+    readEnv();
+
