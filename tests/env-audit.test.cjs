@@ -137,3 +137,60 @@ describe("production environment audit (.env.example <-> src/config/env.ts)", ()
         },
       );
 
+      assert.notEqual(run.status, 0);
+
+      for (const refusedKey of [
+        "DATABASE_URL",
+        "CLERK_SECRET_KEY",
+        "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+        "STRIPE_PUBLISHABLE_KEY",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "RAZORPAY_KEY_ID",
+        "RAZORPAY_KEY_SECRET",
+        "RAZORPAY_WEBHOOK_SECRET",
+        "RESEND_API_KEY",
+        "REMINDER_FROM_EMAIL",
+        "WHATSAPP_ACCESS_TOKEN",
+        "WHATSAPP_PHONE_NUMBER_ID",
+        "WHATSAPP_TEMPLATE_NAME",
+        "WHATSAPP_TEMPLATE_LANGUAGE",
+      ]) {
+        assert.match(
+          run.stderr,
+          new RegExp(`\\b${refusedKey}\\b`),
+          `${refusedKey} was not refused on verbatim .env.example`,
+        );
+      }
+
+      // Never echo secret placeholder values back into stderr.
+      for (const secretName of [
+        "RAZORPAY_KEY_SECRET",
+        "RAZORPAY_WEBHOOK_SECRET",
+        "WHATSAPP_ACCESS_TOKEN",
+      ]) {
+        assert.ok(
+          !run.stderr.includes(envFromExample[secretName]),
+          `${secretName} value was echoed into error output`,
+        );
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("restricts direct process.env reads under src/ to src/config/env.ts, src/db/preflight.ts, and Next's NEXT_RUNTIME guard in src/instrumentation.ts", () => {
+    const readers = sourcesInSrc()
+      .filter((file) =>
+        /\bprocess\.env\b/.test(stripComments(readSource(file))),
+      )
+      .map(repoRelative)
+      .sort();
+
+    assert.deepEqual(readers, [
+      "src/config/env.ts",
+      "src/db/preflight.ts",
+      "src/instrumentation.ts",
+    ]);
+  });
+});
