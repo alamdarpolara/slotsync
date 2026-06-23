@@ -81,3 +81,75 @@ function sanitizeValue(value: unknown, depth: number): unknown {
   }
   return scrubLogText(String(value));
 }
+
+function sanitizeObject(
+  fields: Record<string, unknown>,
+  depth: number,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(fields)) {
+    if (raw === undefined) continue;
+    if (SENSITIVE_KEY_PATTERN.test(key)) {
+      out[key] = REDACTED_VALUE;
+      continue;
+    }
+    out[key] = sanitizeValue(raw, depth);
+  }
+  return out;
+}
+
+export function sanitizeLogFields(
+  fields: Record<string, unknown>,
+): Record<string, unknown> {
+  return sanitizeObject(fields, 0);
+}
+
+export function formatStructuredLog(
+  level: LogLevel,
+  event: string,
+  fields: Record<string, unknown> = {},
+  now: Date = new Date(),
+): string {
+  const sanitized = sanitizeLogFields(fields);
+  const record: StructuredLogRecord = {
+    level,
+    event: scrubLogText(event),
+    timestamp: now.toISOString(),
+    ...sanitized,
+  };
+  return JSON.stringify(record);
+}
+
+function defaultConsoleSink(level: LogLevel, line: string): void {
+  if (level === "error") {
+    console.error(line);
+  } else if (level === "warn") {
+    console.warn(line);
+  } else {
+    console.info(line);
+  }
+}
+
+export function createLogger(
+  options: {
+    sink?: LoggerSink;
+    now?: () => Date;
+  } = {},
+): Logger {
+  const sink = options.sink ?? defaultConsoleSink;
+  const clock = options.now ?? (() => new Date());
+
+  return {
+    info(event, fields = {}) {
+      sink("info", formatStructuredLog("info", event, fields, clock()));
+    },
+    warn(event, fields = {}) {
+      sink("warn", formatStructuredLog("warn", event, fields, clock()));
+    },
+    error(event, fields = {}) {
+      sink("error", formatStructuredLog("error", event, fields, clock()));
+    },
+  };
+}
+
+export const logger: Logger = createLogger();
