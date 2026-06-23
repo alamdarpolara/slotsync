@@ -140,3 +140,74 @@ describe("structured no-PII logger (src/lib/logger.ts)", () => {
     assert.equal(parsed.event, "probe.event injected");
   });
 
+  it("emits structured PII-free JSON on default Razorpay and Stripe webhook rejections without echoing body or signature", async () => {
+    const warnings = [];
+    const originalWarn = console.warn;
+    console.warn = (...parts) => warnings.push(parts.join(" "));
+
+    try {
+      const rzpPost = createRazorpayWebhookHandler({ now: () => FIXED_NOW });
+      const stripePost = createStripeWebhookHandler({ now: () => FIXED_NOW });
+
+      const rzpRes = await rzpPost(
+        new Request("https://slotsync.example/api/webhooks/razorpay", {
+          method: "POST",
+          headers: {
+            "x-razorpay-signature": "forged_sig_secret_value",
+            "x-razorpay-event-id": "evt_bad_1",
+          },
+          body: JSON.stringify({
+            customer_email: "attacker.victim@example.com",
+            customer_phone: "+919876543210",
+          }),
+        }),
+      );
+      assert.equal(rzpRes.status, 400);
+
+      const stripeRes = await stripePost(
+        new Request("https://slotsync.example/api/webhooks/stripe", {
+          method: "POST",
+          headers: {
+            "stripe-signature": "t=100,v1=forged_stripe_sig_value",
+          },
+          body: JSON.stringify({
+            customer_details: {
+              name: "Secret Person",
+              email: "secret.person@example.com",
+            },
+          }),
+        }),
+      );
+      assert.equal(stripeRes.status, 400);
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    assert.equal(warnings.length, 2);
+    for (const line of warnings) {
+      assert.equal(line.split("\n").length, 1);
+      const parsed = JSON.parse(line);
+      assert.equal(parsed.level, "warn");
+      assert.equal(parsed.event, "webhook.rejected");
+      assert.ok(!line.includes("forged_sig_secret_value"));
+      assert.ok(!line.includes("forged_stripe_sig_value"));
+      assert.ok(!line.includes("attacker.victim@example.com"));
+      assert.ok(!line.includes("secret.person@example.com"));
+      assert.ok(!line.includes("Secret Person"));
+      assert.ok(!line.includes("+919876543210"));
+    }
+  });
+
+  it("is the only file under src/ that calls console.* directly", () => {
+    const callers = sourcesInSrc()
+      .filter((file) =>
+        /\bconsole\.(?:log|info|warn|error|debug)\s*\(/.test(
+          stripComments(readSource(file)),
+        ),
+      )
+      .map(repoRelative)
+      .sort();
+
+    assert.deepEqual(callers, ["src/lib/logger.ts"]);
+  });
+});
