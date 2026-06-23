@@ -81,3 +81,59 @@ describe("production environment audit (.env.example <-> src/config/env.ts)", ()
       ...CLERK_FRAMEWORK_ENV_KEYS,
     ].sort();
 
+    assert.deepEqual([...activeNames].sort(), expectedActive);
+
+    // Provider and reminder subsets stay disjoint and fully included in VALIDATED_ENV_KEYS.
+    for (const key of PROVIDER_ENV_KEYS) {
+      assert.ok(VALIDATED_ENV_KEYS.includes(key), key);
+      assert.ok(!REMINDER_ENV_KEYS.includes(key), key);
+    }
+    for (const key of REMINDER_ENV_KEYS) {
+      assert.ok(VALIDATED_ENV_KEYS.includes(key), key);
+    }
+  });
+
+  it("contains zero real credentials, zero live-mode prefixes, and gitignores .env* while tracking .env.example", () => {
+    for (const entry of active) {
+      assert.ok(
+        entry.value.length > 0,
+        `${entry.name} must have a non-empty value`,
+      );
+      assert.ok(
+        !LOOKS_LIKE_REAL_SECRET.test(entry.value),
+        `${entry.name} in .env.example resembles a real secret`,
+      );
+      assert.ok(
+        !LIVE_MODE_PREFIX.test(entry.value),
+        `${entry.name} in .env.example carries a live-mode prefix`,
+      );
+    }
+
+    assert.match(GITIGNORE_TEXT, /^\.env\*/m);
+    assert.match(GITIGNORE_TEXT, /^!\.env\.example$/m);
+  });
+
+  it("refuses a verbatim copy of .env.example for every secret and connection placeholder without echoing values", () => {
+    const dir = mkdtempSync(join(tmpdir(), "env-audit-"));
+    const probeEnvPath = join(dir, "verbatim.env");
+    writeFileSync(probeEnvPath, EXAMPLE_TEXT, "utf8");
+
+    const envFromExample = Object.fromEntries(
+      active.map((entry) => [entry.name, entry.value]),
+    );
+
+    try {
+      const run = spawnSync(
+        process.execPath,
+        [
+          `--env-file=${probeEnvPath}`,
+          "-e",
+          'require("./tests/support/load-typescript.cjs").install(); const { env } = require("@/config/env"); void env.DATABASE_URL;',
+        ],
+        {
+          cwd: ROOT,
+          env: { PATH: process.env.PATH, ...envFromExample },
+          encoding: "utf8",
+        },
+      );
+
