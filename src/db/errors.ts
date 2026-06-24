@@ -28,3 +28,58 @@ export type ConflictConstraint =
   | "bookings_hold_token_live_unique"
   | "payments_booking_live_unique"
   | "payments_provider_order_unique";
+
+const CONFLICT_CONSTRAINTS: readonly ConflictConstraint[] = [
+  "date_exceptions_no_overlap",
+  "date_exceptions_one_closed_per_date",
+  "bookings_no_overlap",
+  "bookings_hold_token_live_unique",
+  "payments_booking_live_unique",
+  "payments_provider_order_unique",
+];
+
+export class DbConflictError extends Error {
+  readonly constraint: ConflictConstraint;
+  readonly sqlState: string;
+
+  constructor(constraint: ConflictConstraint, sqlState: string) {
+    super(`The database refused the write: ${constraint}`);
+    this.name = "DbConflictError";
+    // Extending a built-in breaks instanceof when compiling below ES2022.
+    Object.setPrototypeOf(this, DbConflictError.prototype);
+
+    this.constraint = constraint;
+    this.sqlState = sqlState;
+  }
+}
+
+// INSERT ... RETURNING yields the row it wrote, so an empty result means the write never landed.
+export function insertedRow<T>(rows: T[], write: string): T {
+  const [row] = rows;
+
+  if (row === undefined) {
+    throw new Error(`The database reported no row for the ${write}`);
+  }
+
+  return row;
+}
+
+function conflictOf(value: unknown): ConflictConstraint | undefined {
+  return CONFLICT_CONSTRAINTS.find((name) => name === value);
+}
+
+// Drizzle wraps the driver error and leaves the SQLSTATE on its cause; a bare driver error is read
+// directly. Anything else comes back unchanged, so an unexpected violation still surfaces loudly.
+export function classifyWriteError(error: unknown): unknown {
+  const driver = error instanceof DrizzleQueryError ? error.cause : error;
+  const reported = driver as
+    { code?: unknown; constraint?: unknown } | undefined;
+
+  if (typeof reported?.code !== "string") {
+    return error;
+  }
+
+  const constraint = conflictOf(reported.constraint);
+
+  return constraint ? new DbConflictError(constraint, reported.code) : error;
+}
