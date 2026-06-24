@@ -14,3 +14,66 @@ const AUTO_MIGRATE_ADVISORY_LOCK_KEY = 884_201;
 // PostgreSQL SQLSTATEs for missing columns (42703) or missing relations (42P01) when code is ahead of DB.
 const UNDEFINED_SCHEMA_SQLSTATES = new Set(["42703", "42P01"]);
 
+// PostgreSQL SQLSTATEs emitted when an earlier `drizzle-kit push` created objects without recording journal rows.
+const DUPLICATE_SCHEMA_SQLSTATES = new Set(["42701", "42710", "42P07"]);
+
+let inFlightMigration: Promise<{ migrated: boolean }> | null = null;
+
+function extractSqlState(error: unknown): string | undefined {
+  const cause = error instanceof DrizzleQueryError ? error.cause : error;
+  const code = (cause as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+export function isUndefinedSchemaError(error: unknown): boolean {
+  const code = extractSqlState(error);
+  return code !== undefined && UNDEFINED_SCHEMA_SQLSTATES.has(code);
+}
+
+// Idempotent reconciliation for columns/constraints added in recent migrations (0018–0020) so local
+// databases that mixed `db:push` and `db:migrate` still converge cleanly without data loss.
+const IDEMPOTENT_SCHEMA_RECONCILIATION_SQL = `
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'payment_region') THEN
+    CREATE TYPE "public"."payment_region" AS ENUM('india', 'worldwide');
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF to_regclass('public.bookings') IS NOT NULL THEN
+    ALTER TABLE "bookings" ADD COLUMN IF NOT EXISTS "internal_notes" text;
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF to_regclass('public.business_settings') IS NOT NULL THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'business_settings' AND column_name = 'payment_region'
+    ) THEN
+      ALTER TABLE "business_settings" ADD COLUMN "payment_region" "payment_region";
+      UPDATE "business_settings"
+      SET "payment_region" = CASE
+        WHEN to_regclass('public.services') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM "services")
+          AND NOT EXISTS (SELECT 1 FROM "services" WHERE upper(btrim("currency")) <> '${INDIA_REGION_CURRENCY}')
+        THEN 'india'::"payment_region"
+        ELSE 'worldwide'::"payment_region"
+      END;
+      ALTER TABLE "business_settings" ALTER COLUMN "payment_region" SET DEFAULT 'worldwide';
+      ALTER TABLE "business_settings" ALTER COLUMN "payment_region" SET NOT NULL;
+    END IF;
+
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "business_tagline" text DEFAULT '' NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "contact_email" text DEFAULT '' NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "contact_phone" text DEFAULT '' NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "default_clock_format" text DEFAULT '24h' NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "min_booking_notice_minutes" integer DEFAULT 0 NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "max_booking_horizon_days" integer DEFAULT 90 NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "show_booking_insights" boolean DEFAULT true NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "show_visitor_timezone_toggle" boolean DEFAULT true NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "email_reminders_enabled" boolean DEFAULT true NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "whatsapp_reminders_enabled" boolean DEFAULT true NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "cancellation_policy_text" text DEFAULT '' NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "studio_closed" boolean DEFAULT false NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "studio_closure_message" text DEFAULT '' NOT NULL;
