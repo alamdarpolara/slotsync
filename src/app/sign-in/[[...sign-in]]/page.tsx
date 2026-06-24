@@ -76,3 +76,29 @@ export default function SignInPage() {
                 <output className="sr-only">Loading</output>
                 <Skeleton className="h-96 w-full rounded-2xl" />
               </div>
+            }
+          >
+            <SignIn appearance={clerkAppearance} />
+          </Suspense>
+        ) : (
+          <section className="w-full max-w-md space-y-3 rounded-2xl border border-border bg-card p-6 text-center shadow-xs">
+            <h2 className="text-base font-semibold text-card-foreground">
+              Owner sign-in is not configured
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Clerk credentials have not been set in this environment. Public
+              booking remains available on{" "}
+              <Link
+                href={bookHref({})}
+                className="rounded-sm font-medium text-primary underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
+              >
+                {bookHref({})}
+              </Link>
+              .
+            </p>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
