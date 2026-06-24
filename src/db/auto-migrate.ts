@@ -139,3 +139,15 @@ async function runLockedMigration(): Promise<{ migrated: boolean }> {
     client.release();
   }
 }
+
+export async function ensureSchemaMigrated(): Promise<{ migrated: boolean }> {
+  if (inFlightMigration !== null) {
+    return inFlightMigration;
+  }
+
+  inFlightMigration = runLockedMigration().finally(() => {
+    inFlightMigration = null;
+  });
+
+  return inFlightMigration;
+}
