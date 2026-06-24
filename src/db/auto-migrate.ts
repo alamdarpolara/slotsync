@@ -77,3 +77,65 @@ DO $$ BEGIN
     ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "cancellation_policy_text" text DEFAULT '' NOT NULL;
     ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "studio_closed" boolean DEFAULT false NOT NULL;
     ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "studio_closure_message" text DEFAULT '' NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "studio_location_text" text DEFAULT '' NOT NULL;
+    ALTER TABLE "business_settings" ADD COLUMN IF NOT EXISTS "booking_banner_text" text DEFAULT '' NOT NULL;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'business_settings_default_clock_format_valid') THEN
+      ALTER TABLE "business_settings" ADD CONSTRAINT "business_settings_default_clock_format_valid"
+        CHECK ("business_settings"."default_clock_format" IN ('24h', '12h'));
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'business_settings_min_notice_range') THEN
+      ALTER TABLE "business_settings" ADD CONSTRAINT "business_settings_min_notice_range"
+        CHECK ("business_settings"."min_booking_notice_minutes" >= 0 AND "business_settings"."min_booking_notice_minutes" <= 10080);
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'business_settings_max_horizon_range') THEN
+      ALTER TABLE "business_settings" ADD CONSTRAINT "business_settings_max_horizon_range"
+        CHECK ("business_settings"."max_booking_horizon_days" >= 7 AND "business_settings"."max_booking_horizon_days" <= 365);
+    END IF;
+  END IF;
+END $$;
+`;
+
+async function runLockedMigration(): Promise<{ migrated: boolean }> {
+  const pool = getPool();
+  const client = await pool.connect();
+
+  try {
+    await client.query("SELECT pg_advisory_lock($1)", [
+      AUTO_MIGRATE_ADVISORY_LOCK_KEY,
+    ]);
+
+    try {
+      const migrationsFolder = path.join(process.cwd(), "drizzle");
+      const journalPath = path.join(migrationsFolder, "meta", "_journal.json");
+
+      if (existsSync(journalPath)) {
+        try {
+          await migrate(getDb(), { migrationsFolder });
+        } catch (migrationError) {
+          const code = extractSqlState(migrationError);
+          if (code === undefined || !DUPLICATE_SCHEMA_SQLSTATES.has(code)) {
+            throw migrationError;
+          }
+          logger.warn("db.auto_migrate.journal_drift_reconciling", {
+            sqlState: code,
+          });
+        }
+      }
+
+      await client.query(IDEMPOTENT_SCHEMA_RECONCILIATION_SQL);
+      logger.info("db.auto_migrate.completed", {});
+      return { migrated: true };
+    } finally {
+      await client
+        .query("SELECT pg_advisory_unlock($1)", [
+          AUTO_MIGRATE_ADVISORY_LOCK_KEY,
+        ])
+        .catch(() => undefined);
+    }
+  } finally {
+    client.release();
+  }
+}
