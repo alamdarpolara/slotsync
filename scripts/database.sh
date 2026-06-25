@@ -151,3 +151,21 @@ create role "$db_user" login password :'pw' createdb
 SQL
 step "created the role $db_user"
 
+admin -c "create database \"$db_name\" owner \"$db_user\""
+step "created the database $db_name, owned by $db_user"
+
+step "applying the migrations in drizzle/"
+export DATABASE_URL
+if ! quietly npm run --silent db:migrate; then
+  die "the migrations did not apply. drizzle-kit validates the whole environment before it connects, so every value in .env must be filled in, not left as a placeholder."
+fi
+
+migration_files="$(find drizzle -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')"
+applied="$(PGPASSWORD="$db_password" psql -h "$db_host" -p "$db_port" -U "$db_user" -d "$db_name" -Atq -c 'select count(*) from drizzle.__drizzle_migrations')"
+
+[ "$applied" = "$migration_files" ] || die "expected $migration_files applied migrations but found $applied."
+
+tables="$(PGPASSWORD="$db_password" psql -h "$db_host" -p "$db_port" -U "$db_user" -d "$db_name" -Atq -c "select count(*) from information_schema.tables where table_schema = 'public'")"
+
+step "applied $applied of $migration_files migrations; $tables tables in public"
+step "database ready at postgresql://${db_user}:<redacted>@${db_host}:${db_port}/${db_name}"
