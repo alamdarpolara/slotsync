@@ -78,3 +78,70 @@ function reasonOf(error: unknown): string {
   return error.name;
 }
 
+// Read from the process rather than from the validated env, whose own error lists every missing
+// variable at once — including the Clerk keys a database check has no opinion about.
+export function describeConnectionProblem(): string | undefined {
+  const url = process.env.DATABASE_URL;
+
+  if (url === undefined || url.trim() === "") {
+    return `DATABASE_URL is not set, so there is no database to check: copy .env.example to .env and fill in every value, then run ${PROVISION_COMMAND}.`;
+  }
+
+  return undefined;
+}
+
+// One sentence naming the fix, so a missing or unmigrated database does not become a failure per
+// test case. Connects with pg directly: the pool the app uses is lazy, so it cannot answer this.
+export async function checkDatabaseReadiness(): Promise<DatabaseReadiness> {
+  const problem = describeConnectionProblem();
+
+  if (problem !== undefined) {
+    return { ready: false, sentence: problem };
+  }
+
+  const url = process.env.DATABASE_URL as string;
+  const target = describeTarget(url);
+  let pool: Pool;
+
+  try {
+    pool = new Pool({
+      connectionString: url,
+      connectionTimeoutMillis: CONNECTION_TIMEOUT_MILLISECONDS,
+      max: 1,
+    });
+  } catch (error) {
+    return {
+      ready: false,
+      sentence: `DATABASE_URL cannot be used to connect: ${reasonOf(error)}. ${PROVISION_HINT}`,
+    };
+  }
+
+  try {
+    const migrations = await pool.query<{ found: string | null }>(
+      "select to_regclass($1) as found",
+      [MIGRATIONS_TABLE],
+    );
+    const [migrationRow] = migrations.rows;
+
+    if (migrationRow === undefined || migrationRow.found === null) {
+      return {
+        ready: false,
+        sentence: `The database at ${target} has no migrations applied. ${PROVISION_HINT}`,
+      };
+    }
+
+    const present = await pool.query<{ table_name: string }>(
+      "select table_name from information_schema.tables where table_schema = 'public'",
+    );
+    const found = new Set(present.rows.map((row) => row.table_name));
+    const definitions = declaredTableDefinitions();
+    const expected = definitions.map((definition) => definition.name);
+    const missing = expected.filter((table) => !found.has(table));
+
+    if (missing.length > 0) {
+      return {
+        ready: false,
+        sentence: `The database at ${target} is missing ${missing.length} of ${expected.length} tables: ${missing.join(", ")}. ${PROVISION_HINT}`,
+      };
+    }
+
