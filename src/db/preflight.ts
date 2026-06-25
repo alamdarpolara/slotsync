@@ -145,3 +145,45 @@ export async function checkDatabaseReadiness(): Promise<DatabaseReadiness> {
       };
     }
 
+    const presentColumns = await pool.query<{
+      table_name: string;
+      column_name: string;
+    }>(
+      "select table_name, column_name from information_schema.columns where table_schema = 'public'",
+    );
+    const columnSet = new Set(
+      presentColumns.rows.map((row) => `${row.table_name}.${row.column_name}`),
+    );
+    const missingColumns: string[] = [];
+
+    for (const definition of definitions) {
+      for (const column of definition.columns) {
+        const qualified = `${definition.name}.${column}`;
+        if (!columnSet.has(qualified)) {
+          missingColumns.push(qualified);
+        }
+      }
+    }
+
+    if (missingColumns.length > 0) {
+      const sample =
+        missingColumns.length <= 5
+          ? missingColumns.join(", ")
+          : `${missingColumns.slice(0, 5).join(", ")}, and ${missingColumns.length - 5} more`;
+
+      return {
+        ready: false,
+        sentence: `The database at ${target} is missing ${missingColumns.length} schema ${missingColumns.length === 1 ? "column" : "columns"} (${sample}). Run ${MIGRATE_COMMAND} to apply pending migrations.`,
+      };
+    }
+
+    return { ready: true };
+  } catch (error) {
+    return {
+      ready: false,
+      sentence: `Cannot reach the database at ${target}: ${reasonOf(error)}. ${PROVISION_HINT}`,
+    };
+  } finally {
+    await pool.end();
+  }
+}
