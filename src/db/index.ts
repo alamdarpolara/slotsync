@@ -14,3 +14,32 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 // What a query runs on: the pool, or a transaction its caller opened and wants the query inside. A
 // query cannot tell the two apart and never needs to.
 export type DbExecutor = Database | Transaction;
+
+let pool: Pool | undefined;
+let database: Database | undefined;
+
+// Read inside the function: resolving env at module scope would make next build need a database URL.
+export function getPool(): Pool {
+  if (!pool) {
+    pool = new Pool({ connectionString: env.DATABASE_URL });
+  }
+
+  return pool;
+}
+
+export function getDb(): Database {
+  if (!database) {
+    database = drizzle(getPool(), { schema });
+  }
+
+  return database;
+}
+
+export async function closeDb(): Promise<void> {
+  const current = pool;
+  pool = undefined;
+  database = undefined;
+  if (current) {
+    await current.end();
+  }
+}
