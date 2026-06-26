@@ -100,3 +100,41 @@ async function main() {
     max: 1,
   });
 
+  try {
+    const db = drizzle(pool);
+    await migrate(db, { migrationsFolder });
+
+    const countResult = await pool.query(
+      "select count(*)::int as applied from drizzle.__drizzle_migrations",
+    );
+    const appliedMigrations = Number(countResult.rows[0]?.applied ?? 0);
+
+    const readiness = await checkDatabaseReadiness();
+    if (!readiness.ready) {
+      process.stderr.write(
+        `${formatStructuredLog("error", "db.migrations.incomplete", {
+          reason: readiness.sentence,
+        })}\n`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+
+    process.stdout.write(
+      `${formatStructuredLog("info", "db.migrations.completed", {
+        target: describeTarget(rawUrl),
+        appliedMigrations,
+        durationMs: Date.now() - startedAt,
+      })}\n`,
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+main().catch((error) => {
+  process.stderr.write(
+    `${formatStructuredLog("error", "db.migrations.failed", { error })}\n`,
+  );
+  process.exitCode = 1;
+});
