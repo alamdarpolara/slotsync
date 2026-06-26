@@ -16,3 +16,67 @@ const {
   seedBusiness,
   signInAs,
 } = require("./support/harness.cjs");
+const { checkDatabaseReadiness } = require("@/db/preflight");
+const { getSettings } = require("@/db/queries/settings");
+const { readOwnerBookings } = require("@/services/bookings");
+
+const ROOT = join(__dirname, "..");
+
+const DROP_0020_COLUMNS_SQL = `
+  ALTER TABLE "business_settings"
+    DROP CONSTRAINT IF EXISTS "business_settings_default_clock_format_valid",
+    DROP CONSTRAINT IF EXISTS "business_settings_min_notice_range",
+    DROP CONSTRAINT IF EXISTS "business_settings_max_horizon_range",
+    DROP COLUMN IF EXISTS "business_tagline",
+    DROP COLUMN IF EXISTS "contact_email",
+    DROP COLUMN IF EXISTS "contact_phone",
+    DROP COLUMN IF EXISTS "studio_location_text",
+    DROP COLUMN IF EXISTS "booking_banner_text",
+    DROP COLUMN IF EXISTS "studio_closed",
+    DROP COLUMN IF EXISTS "studio_closure_message",
+    DROP COLUMN IF EXISTS "default_clock_format",
+    DROP COLUMN IF EXISTS "min_booking_notice_minutes",
+    DROP COLUMN IF EXISTS "max_booking_horizon_days",
+    DROP COLUMN IF EXISTS "show_booking_insights",
+    DROP COLUMN IF EXISTS "show_visitor_timezone_toggle",
+    DROP COLUMN IF EXISTS "email_reminders_enabled",
+    DROP COLUMN IF EXISTS "whatsapp_reminders_enabled",
+    DROP COLUMN IF EXISTS "cancellation_policy_text";
+`;
+
+after(async () => {
+  await emptyEveryTable();
+  await close();
+});
+
+describe("automatic schema migration & undefined-column self-healing", () => {
+  beforeEach(async () => {
+    await emptyEveryTable();
+    signInAs("owner");
+  });
+
+  it("detects missing columns in checkDatabaseReadiness and self-heals getSettings / readOwnerBookings on 42703", async () => {
+    await seedBusiness("Asia/Kolkata", 30);
+
+    // Simulate a local database that applied 0000..0019 before pulling 0020_expanded_business_settings.sql.
+    await db.execute(sql.raw(DROP_0020_COLUMNS_SQL));
+    await db.execute(
+      sql`DELETE FROM drizzle.__drizzle_migrations WHERE created_at >= 1795963200000`,
+    );
+
+    const unready = await checkDatabaseReadiness();
+    assert.equal(unready.ready, false);
+    assert.match(unready.sentence, /missing 15 schema columns/);
+    assert.match(unready.sentence, /business_settings\.booking_banner_text/);
+    assert.match(unready.sentence, /business_settings\.business_tagline/);
+    assert.match(unready.sentence, /npm run db:migrate/);
+
+    // Calling readOwnerBookings() hits readBusinessContext() -> getSettings() without throwing 42703.
+    const schedule = await readOwnerBookings(
+      {},
+      { now: new Date("2027-06-15T09:00:00.000Z") },
+    );
+    assert.equal(schedule.state, "ready");
+    assert.equal(schedule.business.name, "Acceptance Studio");
+    assert.equal(schedule.business.timezone, "Asia/Kolkata");
+
