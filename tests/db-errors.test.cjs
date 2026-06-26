@@ -150,3 +150,62 @@ describe("the two bookings constraints", () => {
   });
 });
 
+describe("what the classifier was already doing", () => {
+  it("still classifies the two availability names", async () => {
+    await db.delete(schema.dateExceptions);
+    await db.insert(schema.dateExceptions).values({
+      date: "2027-06-15",
+      startsAt: new Date("2027-06-15T14:00:00.000Z"),
+      endsAt: new Date("2027-06-15T15:00:00.000Z"),
+    });
+
+    const overlapping = classifyWriteError(
+      await raising(() =>
+        db.insert(schema.dateExceptions).values({
+          date: "2027-06-15",
+          startsAt: new Date("2027-06-15T14:30:00.000Z"),
+          endsAt: new Date("2027-06-15T15:30:00.000Z"),
+        }),
+      ),
+    );
+
+    assert.ok(overlapping instanceof DbConflictError);
+    assert.equal(overlapping.constraint, "date_exceptions_no_overlap");
+    assert.equal(overlapping.sqlState, "23P01");
+
+    await db.delete(schema.dateExceptions);
+    await db.insert(schema.dateExceptions).values({
+      date: "2027-06-16",
+      startsAt: null,
+      endsAt: null,
+    });
+
+    const secondClosed = classifyWriteError(
+      await raising(() =>
+        db.insert(schema.dateExceptions).values({
+          date: "2027-06-16",
+          startsAt: null,
+          endsAt: null,
+        }),
+      ),
+    );
+
+    assert.ok(secondClosed instanceof DbConflictError);
+    assert.equal(
+      secondClosed.constraint,
+      "date_exceptions_one_closed_per_date",
+    );
+    assert.equal(secondClosed.sqlState, "23505");
+  });
+
+  it("passes a fault through untouched, so it stays loud", async () => {
+    for (const fault of [
+      new Error("the pool is gone"),
+      new TypeError("cannot read properties of undefined"),
+      undefined,
+      null,
+    ]) {
+      assert.equal(classifyWriteError(fault), fault);
+    }
+  });
+
