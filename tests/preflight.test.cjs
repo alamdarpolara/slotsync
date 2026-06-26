@@ -83,3 +83,68 @@ describe("the gate before the suite", () => {
     const { url, password } = absentDatabase();
     const gate = runGate({ ...withoutDatabaseUrl(), DATABASE_URL: url });
 
+    assert.equal(gate.status, 1);
+    assert.equal(gate.lines.length, 1, gate.stderr);
+    assert.match(gate.lines[0], /^database: Cannot reach the database at /);
+    assert.match(gate.lines[0], /localhost:5432\/slotsync_preflight_absent/);
+    assert.match(gate.lines[0], /npm run db:provision/);
+    assert.ok(password.length > 0, "the fixture had a password to hide");
+    assert.ok(
+      !gate.stderr.includes(password),
+      "the sentence quoted the connection it was given",
+    );
+  });
+
+  it("names no variable it was not asked about", () => {
+    const gate = runGate(withoutDatabaseUrl());
+    const output = `${gate.stdout}\n${gate.stderr}`;
+
+    assert.ok(!/clerk/i.test(output), output);
+    assert.ok(!/sk_test|pk_test|NEXT_PUBLIC/.test(output), output);
+    assert.ok(!/EnvironmentError|ZodError/.test(output), output);
+  });
+
+  it("prints no stack trace", () => {
+    const gate = runGate(withoutDatabaseUrl());
+    const output = `${gate.stdout}\n${gate.stderr}`;
+
+    assert.ok(!output.includes("\n    at "), output);
+    assert.ok(!/^\s*stack:/m.test(output), output);
+    assert.ok(!output.includes("node:internal"), output);
+  });
+
+  it("says nothing at all when the database is ready", () => {
+    const gate = runGate({
+      ...withoutDatabaseUrl(),
+      DATABASE_URL: process.env.DATABASE_URL,
+    });
+
+    assert.equal(gate.status, 0, gate.stderr);
+    assert.equal(gate.stderr, "");
+    assert.equal(gate.stdout, "");
+  });
+
+  it("targets explicit tests/*.test.cjs files in package.json so node --test works on both Node 20 and Node 22+", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+    assert.equal(
+      pkg.scripts.test,
+      "node --env-file-if-exists=.env --test-concurrency=1 --test tests/*.test.cjs",
+    );
+
+    const topLevelTests = readdirSync(join(ROOT, "tests")).filter((entry) =>
+      entry.endsWith(".test.cjs"),
+    );
+    assert.ok(topLevelTests.length >= 50);
+
+    // Ensure no nested *.test.cjs files exist in subdirectories where tests/*.test.cjs would miss them.
+    const nestedDirs = readdirSync(join(ROOT, "tests"), {
+      withFileTypes: true,
+    }).filter((entry) => entry.isDirectory());
+    for (const dir of nestedDirs) {
+      const nestedTests = readdirSync(join(ROOT, "tests", dir.name)).filter(
+        (entry) => entry.endsWith(".test.cjs"),
+      );
+      assert.deepEqual(nestedTests, []);
+    }
+  });
+});
