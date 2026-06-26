@@ -81,3 +81,72 @@ describe("the two bookings constraints", () => {
 
     assert.ok(error, "the database refused the second insert");
 
+    const conflict = classifyWriteError(error);
+
+    assert.ok(conflict instanceof DbConflictError);
+    assert.equal(conflict.constraint, "bookings_no_overlap");
+    assert.equal(conflict.sqlState, "23P01");
+    assert.match(conflict.message, /bookings_no_overlap/);
+  });
+
+  it("classifies the token index a real second submit raises", async () => {
+    await db.delete(schema.bookings);
+    await booking({
+      status: "pending",
+      holdExpiresAt: new Date("2027-06-15T14:10:00.000Z"),
+      holdToken: TOKEN,
+    });
+
+    // The same form submitted again, on a different slot: one live hold per token.
+    const error = await raising(() =>
+      booking({
+        startsAt: new Date("2027-06-15T15:00:00.000Z"),
+        endsAt: new Date("2027-06-15T16:00:00.000Z"),
+        status: "pending",
+        holdExpiresAt: new Date("2027-06-15T15:10:00.000Z"),
+        holdToken: TOKEN,
+      }),
+    );
+
+    assert.ok(error, "the database refused the second submit");
+
+    const conflict = classifyWriteError(error);
+
+    assert.ok(conflict instanceof DbConflictError);
+    assert.equal(conflict.constraint, "bookings_hold_token_live_unique");
+    assert.equal(
+      conflict.sqlState,
+      "23505",
+      "the same SQLSTATE an unrelated uniqueness failure raises, which is why the name decides",
+    );
+  });
+
+  it("leaves an unrelated 23505 alone", async () => {
+    // The settings table's boolean primary key admits one row, so a second is a uniqueness failure
+    // that means nothing to a customer and must not be dressed as a field error.
+    const error = await raising(() =>
+      db.insert(schema.businessSettings).values({
+        businessName: "A Second Business",
+        timezone: TIMEZONE,
+        slotIntervalMinutes: INTERVAL,
+        holdMinutes: 10,
+      }),
+    );
+
+    assert.ok(error, "the database refused a second settings row");
+
+    const driver = error.cause ?? error;
+
+    assert.equal(
+      driver.code,
+      "23505",
+      "the case really is a uniqueness failure",
+    );
+
+    const classified = classifyWriteError(error);
+
+    assert.equal(classified instanceof DbConflictError, false);
+    assert.equal(classified, error, "the very object it was given, unchanged");
+  });
+});
+
