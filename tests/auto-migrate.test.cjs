@@ -80,3 +80,51 @@ describe("automatic schema migration & undefined-column self-healing", () => {
     assert.equal(schedule.business.name, "Acceptance Studio");
     assert.equal(schedule.business.timezone, "Asia/Kolkata");
 
+    const healedRow = await getSettings();
+    assert.ok(healedRow);
+    assert.equal(healedRow.businessName, "Acceptance Studio");
+    assert.equal(healedRow.businessTagline, "");
+    assert.equal(healedRow.studioClosed, false);
+    assert.equal(healedRow.studioClosureMessage, "");
+    assert.equal(healedRow.studioLocationText, "");
+    assert.equal(healedRow.bookingBannerText, "");
+    assert.equal(healedRow.defaultClockFormat, "24h");
+    assert.equal(healedRow.minBookingNoticeMinutes, 0);
+    assert.equal(healedRow.maxBookingHorizonDays, 90);
+    assert.equal(healedRow.showBookingInsights, true);
+    assert.equal(healedRow.emailRemindersEnabled, true);
+
+    const readyAgain = await checkDatabaseReadiness();
+    assert.deepEqual(readyAgain, { ready: true });
+  });
+
+  it("reconciles missing columns even when drizzle.__drizzle_migrations drifted and applies pending migrations via predev", async () => {
+    await seedBusiness("Asia/Kolkata", 30);
+
+    // Case A: journal claims 0020 is applied, but columns were dropped or drifted locally.
+    await db.execute(sql.raw(DROP_0020_COLUMNS_SQL));
+    const healed = await getSettings();
+    assert.ok(healed);
+    assert.equal(healed.businessName, "Acceptance Studio");
+    assert.equal(healed.maxBookingHorizonDays, 90);
+    assert.deepEqual(await checkDatabaseReadiness(), { ready: true });
+
+    // Case B: predev script (scripts/migrate-dev.mjs) applies unapplied migrations with exit code 0.
+    await db.execute(sql.raw(DROP_0020_COLUMNS_SQL));
+    await db.execute(
+      sql`DELETE FROM drizzle.__drizzle_migrations WHERE created_at >= 1795963200000`,
+    );
+
+    const predevRun = spawnSync(
+      process.execPath,
+      ["--env-file-if-exists=.env", "scripts/migrate-dev.mjs"],
+      {
+        cwd: ROOT,
+        env: process.env,
+        encoding: "utf8",
+      },
+    );
+    assert.equal(predevRun.status, 0, predevRun.stderr);
+    assert.deepEqual(await checkDatabaseReadiness(), { ready: true });
+  });
+});
