@@ -209,3 +209,45 @@ describe("what the classifier was already doing", () => {
     }
   });
 
+  it("passes through a driver error with a SQLSTATE but no known constraint", async () => {
+    // A check violation the list does not name — bookings_confirmed_has_customer — is a real refusal
+    // by a real rule, and it is still not one a caller can render as a field error until somebody
+    // decides what the customer should be told.
+    await db.delete(schema.bookings);
+    const [hold] = await db
+      .insert(schema.bookings)
+      .values({
+        serviceId: observed.service.id,
+        startsAt: STARTS,
+        endsAt: ENDS,
+        customerName: null,
+        customerEmail: null,
+        customerPhone: null,
+        status: "pending",
+        holdExpiresAt: new Date("2027-06-15T14:10:00.000Z"),
+      })
+      .returning();
+
+    // Confirming a hold that carries no customer: a real refusal by a real rule, and still not one
+    // the classifier may translate, because nobody has decided what a customer is told about it.
+    const error = await raising(() =>
+      db
+        .update(schema.bookings)
+        .set({ status: "confirmed", holdExpiresAt: null })
+        .where(eq(schema.bookings.id, hold.id)),
+    );
+
+    assert.ok(error, "the update was refused");
+
+    const driver = error.cause ?? error;
+
+    assert.equal(driver.code, "23514");
+    assert.equal(driver.constraint, "bookings_confirmed_has_customer");
+    assert.equal(
+      classifyWriteError(error),
+      error,
+      "left for a caller to interpret",
+    );
+    assert.equal(hold.status, "pending", "the row it was written as");
+  });
+});
