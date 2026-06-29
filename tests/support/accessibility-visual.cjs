@@ -170,3 +170,54 @@ function assertNonTextPairs(palettes, pairs, subject) {
   return assertPairs(palettes, pairs, subject, 3, "non-text 3:1");
 }
 
+function assertKeyboardControls(markup, css, { subject, expectedCount }) {
+  const documentMarkup = markup.replace(
+    /<script\b[^>]*>[\s\S]*?<\/script>/gi,
+    "",
+  );
+  const controls = [
+    ...documentMarkup.matchAll(/<([a-z][a-z0-9-]*)\b([^>]*)>/gi),
+  ]
+    .map((match) => {
+      const [, tagName, attributes] = match;
+      return {
+        tagName,
+        tag: `<${tagName}${attributes}>`,
+        index: match.index,
+      };
+    })
+    .filter(({ tagName, tag }) => {
+      const name = tagName.toLowerCase();
+      if (name === "input" && /\btype="hidden"/i.test(tag)) return false;
+      return ["a", "button", "input", "select", "textarea"].includes(name);
+    });
+
+  assert.equal(controls.length, expectedCount, `${subject}: control count`);
+  for (const { tagName, tag, index } of controls) {
+    const name = tagName.toLowerCase();
+    if (name === "a") {
+      assert.match(
+        tag,
+        /\bhref="[^\"]+"/i,
+        `${subject}: anchor has no href: ${tag}`,
+      );
+      if (/\boutline-none\b/.test(tag)) {
+        assert.match(
+          tag,
+          /focus-visible:ring-3.*focus-visible:ring-ring/,
+          `${subject}: link cancels focus without a visible replacement`,
+        );
+      }
+    } else if (/\sdisabled(?:\s|=|>)/i.test(tag)) {
+      const close = documentMarkup.indexOf(`</${tagName}>`, index);
+      const textName =
+        close < 0
+          ? ""
+          : documentMarkup
+              .slice(index + tag.length, close)
+              .replace(/<[^>]*>/g, " ")
+              .replace(/&(?:amp|lt|gt|quot|#39);/g, " ");
+      const accessibleName = `${tag.match(/\baria-label="([^"]+)"/i)?.[1] ?? ""} ${textName}`;
+      assert.match(
+        accessibleName,
+        /wait|waiting|please wait|loading/i,
