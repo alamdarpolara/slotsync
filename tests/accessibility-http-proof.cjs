@@ -228,3 +228,50 @@ async function fetchPage(path, cookie) {
     }
   }
 
+  assertTextPairs(
+    css.palettes,
+    [
+      {
+        label: "dashboard secondary badge and button",
+        foreground: "--secondary-foreground",
+        background: "--secondary",
+      },
+      {
+        label: "dashboard destructive badge and button",
+        foreground: "--destructive-foreground",
+        background: "--destructive",
+      },
+      {
+        label: "dashboard muted text on page",
+        foreground: "--muted-foreground",
+        background: "--background",
+      },
+    ],
+    "HTTP owner dashboard",
+  );
+  assertNonTextPairs(
+    css.palettes,
+    [
+      {
+        label: "dashboard input on page",
+        foreground: "--input",
+        background: "--background",
+      },
+      {
+        label: "dashboard focus ring on page",
+        foreground: "--ring",
+        background: "--background",
+      },
+    ],
+    "HTTP owner dashboard",
+  );
+
+  console.log(
+    "HTTP accessibility acceptance passed: pay-step default and validation states; confirmed and unpaid return states; gated /dashboard routes; dark/light built CSS ratios; sequential keyboard controls and focus indicators.",
+  );
+})()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(close);
