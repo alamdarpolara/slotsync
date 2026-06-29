@@ -96,3 +96,77 @@ function declarations(text, selector) {
   }
   return blocks;
 }
+
+function paletteFrom(text, selector) {
+  const blocks = declarations(text, selector);
+  const palette = {};
+  for (const block of blocks) {
+    for (const declaration of block.split(";")) {
+      const colon = declaration.indexOf(":");
+      if (colon < 0) continue;
+      const name = declaration.slice(0, colon).trim();
+      if (!COLOR_TOKENS.has(name)) continue;
+      const value = declaration.slice(colon + 1).trim();
+      palette[name] = hexColor(value, `${selector} ${name}`);
+    }
+  }
+  return palette;
+}
+
+function rgb(hex) {
+  const digits = hex.slice(1, 7);
+  const full =
+    digits.length === 3
+      ? [...digits].map((digit) => digit + digit).join("")
+      : digits;
+  return [0, 2, 4].map(
+    (offset) => Number.parseInt(full.slice(offset, offset + 2), 16) / 255,
+  );
+}
+
+function linear(value) {
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function luminance(color) {
+  const [r, g, b] = rgb(color).map(linear);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(foreground, background) {
+  const first = luminance(foreground);
+  const second = luminance(background);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+function assertPairs(palettes, pairs, subject, threshold, standard) {
+  const measured = [];
+  for (const [theme, palette] of Object.entries(palettes)) {
+    for (const pair of pairs) {
+      const foreground = palette[pair.foreground];
+      const background = palette[pair.background];
+      assert.ok(foreground, `${theme}: built CSS lacks ${pair.foreground}`);
+      assert.ok(background, `${theme}: built CSS lacks ${pair.background}`);
+      const ratio = contrastRatio(foreground, background);
+      assert.ok(
+        ratio >= threshold,
+        `${subject}, ${theme}, ${pair.label}: ${ratio.toFixed(2)}:1 (${foreground} on ${background}) is below WCAG AA ${standard}`,
+      );
+      measured.push({
+        theme,
+        label: pair.label,
+        ratio: Number(ratio.toFixed(2)),
+      });
+    }
+  }
+  return measured;
+}
+
+function assertTextPairs(palettes, pairs, subject) {
+  return assertPairs(palettes, pairs, subject, 4.5, "4.5:1");
+}
+
+function assertNonTextPairs(palettes, pairs, subject) {
+  return assertPairs(palettes, pairs, subject, 3, "non-text 3:1");
+}
+
