@@ -30,3 +30,13 @@ async function countedStatements(run) {
     pg.Client.prototype.query = original;
   }
 }
+
+const textsOf = (statements) => statements.map((statement) => statement.text);
+
+const matching = (statements, pattern) =>
+  statements.filter((statement) => pattern.test(statement.text)).length;
+
+const firstMatching = (statements, pattern) =>
+  statements.find((statement) => pattern.test(statement.text));
+
+module.exports = { countedStatements, textsOf, matching, firstMatching };
