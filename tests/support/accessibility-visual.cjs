@@ -221,3 +221,74 @@ function assertKeyboardControls(markup, css, { subject, expectedCount }) {
       assert.match(
         accessibleName,
         /wait|waiting|please wait|loading/i,
+        `${subject}: disabled control must announce the wait`,
+      );
+    }
+    const tabindex = tag.match(/\btabindex="(-?\d+)"/i);
+    assert.ok(
+      !tabindex || Number(tabindex[1]) >= 0,
+      `${subject}: removed from sequential keyboard order`,
+    );
+    if (name !== "a") {
+      assert.match(
+        tag,
+        /focus-visible:ring-3/,
+        `${subject}: control lacks a visible focus ring`,
+      );
+      assert.match(
+        tag,
+        /focus-visible:ring-ring/,
+        `${subject}: control focus ring lacks its colour`,
+      );
+    }
+  }
+
+  if (controls.length > 0) {
+    const focus = [...css.matchAll(/:focus-visible\{([^}]*)\}/g)]
+      .map((match) => match[1])
+      .join("\n");
+    assert.match(
+      focus,
+      /outline:\s*var\(--ring-width\)\s+solid\s+var\(--ring\)/,
+      `${subject}: focus indicator outline`,
+    );
+    assert.match(
+      focus,
+      /outline-offset:\s*var\(--ring-offset\)/,
+      `${subject}: focus indicator offset`,
+    );
+  }
+  return controls.length;
+}
+
+function builtCss(root) {
+  const paths = cssFilesUnder(join(root, ".next", "static"));
+  assert.ok(
+    paths.length > 0,
+    "no built CSS; npm run build must run before the visual accessibility test",
+  );
+  const text = paths.map((path) => readFileSync(path, "utf8")).join("\n");
+  const palettes = {
+    dark: paletteFrom(text, ":root"),
+    light: paletteFrom(text, ".light"),
+  };
+  for (const [theme, palette] of Object.entries(palettes)) {
+    for (const token of REQUIRED_TOKENS) {
+      assert.ok(
+        palette[token],
+        `${theme}: built stylesheet is missing ${token}`,
+      );
+    }
+  }
+  return { text, palettes };
+}
+
+module.exports = {
+  assertKeyboardControls,
+  assertNonTextPairs,
+  assertTextPairs,
+  builtCss,
+  declarations,
+  hexColor,
+  paletteFrom,
+};
