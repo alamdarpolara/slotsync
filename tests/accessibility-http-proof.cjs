@@ -80,3 +80,76 @@ async function fetchPage(path, cookie) {
     phone: "+919876543210",
   });
 
+  const plainPay = await fetchPage(`/book/hold/${hold.id}`);
+  const cookieData = {
+    customerName: "12345",
+    customerEmail: "accessibility@example.com",
+    customerPhone: "not-a-number",
+    issues: [
+      {
+        field: "customerName",
+        message: "Must be a name, not a string of digits",
+      },
+      {
+        field: "customerPhone",
+        message:
+          "Must contain only digits, and the spaces, dashes and parentheses that group them",
+      },
+    ],
+  };
+  const errorCookie = `pay-submission.${hold.id}=${encodeURIComponent(JSON.stringify(cookieData))}`;
+  const errorPay = await fetchPage(`/book/hold/${hold.id}`, errorCookie);
+  assert.ok(plainPay.includes("Continue to payment"));
+  assert.ok(errorPay.includes("Must be a name, not a string of digits"));
+  assert.ok(errorPay.includes('aria-describedby="pay-customerName-message"'));
+  assert.ok(errorPay.includes('aria-describedby="pay-customerPhone-message"'));
+  assert.equal((errorPay.match(/<label\b/g) ?? []).length, 3);
+  assertTextPairs(
+    css.palettes,
+    [
+      {
+        label: "page text",
+        foreground: "--foreground",
+        background: "--background",
+      },
+      {
+        label: "card text and field values",
+        foreground: "--card-foreground",
+        background: "--card",
+      },
+      {
+        label: "helper text",
+        foreground: "--muted-foreground",
+        background: "--card",
+      },
+      {
+        label: "field labels",
+        foreground: "--foreground",
+        background: "--card",
+      },
+      {
+        label: "validation errors",
+        foreground: "--destructive",
+        background: "--card",
+      },
+      {
+        label: "primary button",
+        foreground: "--primary-foreground",
+        background: "--primary",
+      },
+    ],
+    "HTTP pay step",
+  );
+  assertNonTextPairs(
+    css.palettes,
+    [
+      { label: "input boundary", foreground: "--input", background: "--card" },
+      { label: "focus ring", foreground: "--ring", background: "--card" },
+    ],
+    "HTTP pay step",
+  );
+  assertKeyboardControls(errorPay, css.text, {
+    subject: "HTTP pay step",
+    expectedCount: 7,
+  });
+
