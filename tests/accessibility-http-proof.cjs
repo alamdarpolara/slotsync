@@ -153,3 +153,78 @@ async function fetchPage(path, cookie) {
     expectedCount: 7,
   });
 
+  const confirmedPage = await fetchPage(`/book/return/${confirmed.id}`);
+  const unpaidPage = await fetchPage(`/book/return/${unpaid.id}`);
+  assert.ok(confirmedPage.includes("Payment confirmed"));
+  assert.ok(unpaidPage.includes("No payment recorded"));
+  assert.equal((confirmedPage.match(/<label\b/g) ?? []).length, 0);
+  assert.doesNotMatch(confirmedPage, /aria-describedby=|aria-invalid=/);
+  assertTextPairs(
+    css.palettes,
+    [
+      {
+        label: "page text",
+        foreground: "--foreground",
+        background: "--background",
+      },
+      {
+        label: "return status",
+        foreground: "--card-foreground",
+        background: "--card",
+      },
+      { label: "booking link", foreground: "--primary", background: "--card" },
+    ],
+    "HTTP return page",
+  );
+  assertNonTextPairs(
+    css.palettes,
+    [{ label: "focus ring", foreground: "--ring", background: "--card" }],
+    "HTTP return page",
+  );
+  assertKeyboardControls(confirmedPage, css.text, {
+    subject: "HTTP confirmed return",
+    expectedCount: 1,
+  });
+  assertKeyboardControls(unpaidPage, css.text, {
+    subject: "HTTP unpaid return",
+    expectedCount: 2,
+  });
+  assert.equal((unpaidPage.match(/<label\b/g) ?? []).length, 0);
+  assert.doesNotMatch(unpaidPage, /aria-describedby=|aria-invalid=/);
+
+  for (const dashboardPath of [
+    "/dashboard",
+    `/dashboard/bookings/${confirmed.id}`,
+    "/dashboard/availability",
+    "/dashboard/services",
+  ]) {
+    const response = await fetch(new URL(dashboardPath, baseUrl), {
+      redirect: "manual",
+    });
+    const location = response.headers.get("location") ?? "";
+    const body = await response.text();
+    const redirectedViaHeader =
+      (response.status === 307 || response.status === 308) &&
+      location.includes("/sign-in");
+    const redirectedViaStream =
+      response.status === 200 &&
+      body.includes("NEXT_REDIRECT") &&
+      body.includes("/sign-in");
+    assert.ok(
+      redirectedViaHeader || redirectedViaStream,
+      `${dashboardPath}: expected sign-in redirect via header or streamed Suspense boundary (status=${response.status})`,
+    );
+    for (const forbidden of [
+      "HTTP Fixture",
+      "http@example.com",
+      "+919876543210",
+      "data-bookings-state",
+      "data-booking-customer",
+      "data-weekly-hours-form",
+      "data-create-service-form",
+    ]) {
+      assert.ok(!location.includes(forbidden));
+      assert.ok(!body.includes(forbidden));
+    }
+  }
+
