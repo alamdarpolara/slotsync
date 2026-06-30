@@ -101,3 +101,63 @@ async function inFlight(tasks, options = {}) {
         return last(...passed);
       };
 
+      return original.apply(this, args);
+    }
+
+    const result = original.apply(this, args);
+
+    if (result && typeof result.then === "function") {
+      return result.then(
+        (value) => {
+          finish();
+
+          return value;
+        },
+        (error) => {
+          finish();
+
+          throw error;
+        },
+      );
+    }
+
+    finish();
+
+    return result;
+  };
+
+  try {
+    const results = await Promise.all(
+      tasks.map((task, index) => tags.run({ index }, task)),
+    );
+
+    // One span per task, from the statements it issued: null when a task touched no database, which is
+    // itself worth seeing rather than hiding behind a zero.
+    const spans = tasks.map((_, index) => {
+      const mine = statements.filter((statement) => statement.index === index);
+      const done = mine.filter((statement) => statement.ended !== null);
+
+      if (done.length === 0) {
+        return { index, started: null, ended: null, statements: 0, ms: null };
+      }
+
+      const started = done.reduce(
+        (earliest, statement) =>
+          statement.started < earliest ? statement.started : earliest,
+        done[0].started,
+      );
+      const ended = done.reduce(
+        (latest, statement) =>
+          statement.ended > latest ? statement.ended : latest,
+        done[0].ended,
+      );
+
+      return {
+        index,
+        started,
+        ended,
+        statements: mine.length,
+        ms: Number(ended - started) / 1e6,
+      };
+    });
+
