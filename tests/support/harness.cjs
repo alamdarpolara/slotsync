@@ -294,3 +294,48 @@ async function addBooking({
 
   return row;
 }
+
+function signInAs(mode) {
+  caller.mode = mode;
+}
+
+function clearRevalidated() {
+  revalidated.length = 0;
+}
+
+async function close() {
+  const client = db.session?.client;
+
+  await client?.end?.();
+}
+
+module.exports = {
+  OWNER_AREA_PATH,
+  STRANGER_EMAIL,
+  addBooking,
+  addService,
+  availabilityActions,
+  availabilityQueries,
+  availabilityService,
+  bookingActions,
+  bookingsService,
+  catalogueService,
+  clearRevalidated,
+  close,
+  counts,
+  db,
+  emptyEveryTable,
+  env,
+  intercepts,
+  ownerService,
+  revalidated,
+  resetRateLimits,
+  schema,
+  seedBusiness,
+  serviceActions,
+  settingsActions,
+  signInAs,
+  stubbedSpecifiers: [...stubs.keys()],
+  time,
+  validation,
+};
