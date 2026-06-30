@@ -17,3 +17,74 @@
 // the parent's services with it: the case that spawned it would pass and the next one would fail for a
 // reason that has nothing to do with it.
 
+require("./load-typescript.cjs").install();
+
+const { writeFileSync } = require("node:fs");
+
+const { inActionScope } = require("./request-scope.cjs");
+
+const { eq } = require("drizzle-orm");
+
+const {
+  addService,
+  close,
+  db,
+  schema,
+  seedBusiness,
+} = require("./harness.cjs");
+
+const { pay } = require("@/app/book/actions/pay");
+const { holdPath } = require("@/lib/links");
+
+const OUT_FILE = process.argv[2];
+
+const KOLKATA = "Asia/Kolkata";
+
+// A day of its own, so a row this process failed to clean up cannot collide with a fixture in the suite
+// that spawned it and turn the next case's failure into a mystery.
+const STARTS_AT = new Date("2027-06-21T05:00:00.000Z");
+const ENDS_AT = new Date("2027-06-21T06:00:00.000Z");
+
+async function main() {
+  let calls = 0;
+
+  // Counted and refused: the whole point of the case is that a provider nobody has credentials for is
+  // answered before anything is sent, so a call here is the case failing loudly rather than quietly
+  // reaching a real provider with whatever the machine had configured.
+  globalThis.fetch = async () => {
+    calls += 1;
+
+    throw new Error("the probe reached the network");
+  };
+
+  const settings = await db.select().from(schema.businessSettings);
+
+  // Seeded only when the parent has not: `seedBusiness` inserts, so calling it again would leave two
+  // settings rows and the case would be about whichever one the read happened to pick.
+  if (settings.length === 0) {
+    await seedBusiness(KOLKATA);
+  }
+
+  const service = await addService({
+    name: "Probe Haircut",
+    durationMinutes: 60,
+    price: 120000,
+    currency: "INR",
+  });
+
+  const [hold] = await db
+    .insert(schema.bookings)
+    .values({
+      serviceId: service.id,
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+      status: "pending",
+      holdExpiresAt: new Date(Date.now() + 600_000),
+      customerName: null,
+      customerEmail: null,
+      customerPhone: null,
+    })
+    .returning();
+
+  const form = new FormData();
+
