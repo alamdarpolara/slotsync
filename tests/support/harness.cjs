@@ -90,3 +90,80 @@ auth.protect = async () => {
 
   return { userId: currentUserId() };
 };
+
+const stubs = new Map([
+  // Standing in for a signed-in stranger. Creating a real second Clerk user is not permitted.
+  //
+  // `clerkMiddleware` is here because `src/proxy.ts` calls it at module scope, and the two write paths
+  // import the rate-limit bucket from that file rather than copying it. Nothing in the suite is testing
+  // Clerk's middleware, so the stub answers with the shape Next asks a proxy for — a function — and the
+  // bucket beside it loads for real, which is the point: a case that imported a copy of the limiter
+  // would be testing the copy.
+  [
+    "@clerk/nextjs/server",
+    {
+      auth,
+      currentUser: async () => currentAccount(),
+      clerkMiddleware: () => () => {},
+    },
+  ],
+  // revalidatePath throws "Invariant: static generation store missing" outside a request scope.
+  [
+    "next/cache",
+    {
+      revalidatePath(path) {
+        revalidated.push(path);
+      },
+    },
+  ],
+]);
+
+const load = Module._load;
+
+Module._load = function (request, ...rest) {
+  if (stubs.has(request)) {
+    intercepts.set(request, (intercepts.get(request) ?? 0) + 1);
+
+    return stubs.get(request);
+  }
+
+  return load.call(this, request, ...rest);
+};
+
+// The rate-limit bucket, required for the same reason the actions require it: it is exported from
+// `src/proxy.ts` and imported rather than copied, so the suite and the two write paths are counting in
+// one map. Resetting it per case is what keeps that shared map from turning one file's counts into
+// another file's failure — the budget is twenty requests per key per ten minutes, and an action suite
+// that posts thirty times would otherwise spend a budget it was never testing.
+const { resetRateLimits } = require("@/proxy");
+
+beforeEach(async () => {
+  await resetRateLimits();
+});
+
+// requireOwner binds Clerk when its own module is first evaluated, so this follows the stubs above.
+const ownerService = require("@/services/owner");
+
+// Run direct harness action calls inside Next's action request store without adding a module stub,
+// while preserving any outer inActionScope that supplied custom requestHeaders.
+function wrapActionModule(actions) {
+  return Object.fromEntries(
+    Object.entries(actions).map(([name, fn]) => [
+      name,
+      typeof fn === "function"
+        ? async (...args) => {
+            if (hasActionScope()) {
+              return fn(...args);
+            }
+
+            const { result } = await inActionScope(
+              { path: OWNER_AREA_PATH },
+              () => fn(...args),
+            );
+
+            return result;
+          }
+        : fn,
+    ]),
+  );
+}
