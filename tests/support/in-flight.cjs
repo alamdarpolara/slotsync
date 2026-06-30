@@ -29,3 +29,75 @@
 // long as the one in front of it takes to commit, and a transaction that arrives after the commit runs
 // it for no time at all. Both are correct outcomes of one race.
 
+const { AsyncLocalStorage } = require("node:async_hooks");
+
+const pg = require("pg");
+
+const tags = new AsyncLocalStorage();
+
+// The largest number of [started, ended) intervals covering a single instant. Ends are ordered before
+// starts at the same instant, so two intervals that only touch are not counted as overlapping.
+function peakOverlap(spans) {
+  const events = [];
+
+  for (const span of spans) {
+    if (span.started === null || span.ended === null) continue;
+
+    events.push({ at: span.started, delta: 1 });
+    events.push({ at: span.ended, delta: -1 });
+  }
+
+  events.sort((a, b) =>
+    a.at < b.at ? -1 : a.at > b.at ? 1 : a.delta - b.delta,
+  );
+
+  let live = 0;
+  let peak = 0;
+
+  for (const event of events) {
+    live += event.delta;
+
+    if (live > peak) peak = live;
+  }
+
+  return peak;
+}
+
+const milliseconds = (span) => Number(span.ended - span.started) / 1e6;
+
+// Runs every task, and reports what overlapped. `matching` picks the statements whose durations are
+// worth reporting separately — the advisory lock, for a hold — and does not affect the measurement.
+async function inFlight(tasks, options = {}) {
+  const pattern = options.matching ?? null;
+  const statements = [];
+  const original = pg.Client.prototype.query;
+
+  pg.Client.prototype.query = function (...args) {
+    const query = args[0];
+    const text = typeof query === "string" ? query : String(query?.text ?? "");
+    const tag = tags.getStore();
+    const started = process.hrtime.bigint();
+    const record = {
+      index: tag === undefined ? -1 : tag.index,
+      text,
+      started,
+      ended: null,
+    };
+
+    statements.push(record);
+
+    const finish = () => {
+      record.ended = process.hrtime.bigint();
+    };
+
+    // The driver is called both ways: a transaction's own client answers with a promise, and a query
+    // sent to the pool arrives with a callback for pg to invoke when the client is free.
+    const last = args[args.length - 1];
+
+    if (typeof last === "function") {
+      args[args.length - 1] = (...passed) => {
+        finish();
+
+        return last(...passed);
+      };
+
