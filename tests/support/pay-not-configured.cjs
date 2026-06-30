@@ -147,3 +147,25 @@ async function main() {
 
   await tidy(service.id, hold.id);
 }
+
+// The two rows this process added, and nothing else. In a finally of its own, because a probe that
+// failed halfway and left a hold behind would fail a case in the suite that spawned it.
+async function tidy(serviceId, holdId) {
+  try {
+    await db
+      .delete(schema.payments)
+      .where(eq(schema.payments.bookingId, holdId));
+    await db.delete(schema.bookings).where(eq(schema.bookings.id, holdId));
+    await db.delete(schema.services).where(eq(schema.services.id, serviceId));
+  } finally {
+    await close();
+  }
+}
+
+main().catch(async (error) => {
+  writeFileSync(OUT_FILE, `${JSON.stringify({ failed: String(error) })}\n`);
+
+  await close();
+
+  process.exitCode = 1;
+});
