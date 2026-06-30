@@ -233,3 +233,64 @@ async function seedBusiness(timezone, slotIntervalMinutes = 30) {
 
   return row;
 }
+
+// A direct insert, so a test can store a row the actions would refuse.
+async function addService({
+  name,
+  durationMinutes,
+  bufferMinutes = 0,
+  price = 1000,
+  currency = "INR",
+  active = true,
+}) {
+  const [row] = await db
+    .insert(schema.services)
+    .values({
+      name,
+      durationMinutes,
+      bufferMinutes,
+      price,
+      currency,
+      active,
+    })
+    .returning();
+
+  return row;
+}
+
+// The three details every existing call site gets, kept as the default because
+// bookings_confirmed_has_customer refuses a confirmed row that lacks them and most of this suite's
+// rows are confirmed. A hold the picker has just made has none of the three, and the pay step's whole
+// business is the difference between the two, so a fixture has to be able to write either: pass
+// `customer: null` for a row nobody has typed into yet, or one of these three for a row somebody has.
+const DEFAULT_CUSTOMER = {
+  name: "Acceptance Customer",
+  email: "customer@example.com",
+  phone: "0000000000",
+};
+
+// bookings_hold_invariant ties pending to an expiry, so the status decides that column.
+async function addBooking({
+  serviceId,
+  startsAt,
+  endsAt,
+  status = "confirmed",
+  holdExpiresAt,
+  customer = DEFAULT_CUSTOMER,
+}) {
+  const [row] = await db
+    .insert(schema.bookings)
+    .values({
+      serviceId,
+      startsAt: new Date(startsAt),
+      endsAt: new Date(endsAt),
+      customerName: customer === null ? null : customer.name,
+      customerEmail: customer === null ? null : customer.email,
+      customerPhone: customer === null ? null : customer.phone,
+      status,
+      holdExpiresAt: status === "pending" ? new Date(holdExpiresAt) : null,
+    })
+    .returning();
+
+  return row;
+}
