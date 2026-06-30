@@ -88,3 +88,62 @@ async function main() {
 
   const form = new FormData();
 
+  form.set("holdId", hold.id);
+  form.set("serviceId", service.id);
+  form.set("date", "2027-06-21");
+  form.set("customerName", "Probe Customer");
+  form.set("customerEmail", "probe@example.com");
+  form.set("customerPhone", "9876543210");
+
+  const warnings = [];
+  const reported = console.warn;
+
+  console.warn = (...parts) => warnings.push(parts.join(" "));
+
+  let location = null;
+  let returned = false;
+
+  try {
+    await inActionScope({ path: holdPath(hold.id) }, async () => {
+      const error = await pay(form).then(
+        () => null,
+        (thrown) => thrown,
+      );
+
+      if (error === null) {
+        returned = true;
+
+        return;
+      }
+
+      location = String(error.digest).split(";")[2];
+    });
+  } finally {
+    console.warn = reported;
+  }
+
+  const payments = await db
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.bookingId, hold.id));
+  const [booking] = await db
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.id, hold.id));
+
+  writeFileSync(
+    OUT_FILE,
+    `${JSON.stringify({
+      holdId: hold.id,
+      location,
+      returned,
+      warnings,
+      calls,
+      payments: payments.length,
+      bookingStatus: booking?.status ?? null,
+      customerName: booking?.customerName ?? null,
+    })}\n`,
+  );
+
+  await tidy(service.id, hold.id);
+}
