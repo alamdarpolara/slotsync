@@ -161,3 +161,31 @@ async function inFlight(tasks, options = {}) {
       };
     });
 
+    return {
+      results,
+      spans,
+      statements,
+      // Statements the tag could not reach, which is what a query sent straight to the pool looks like
+      // from here. A case that measures a race wants this to be zero.
+      unattributed: statements.filter((statement) => statement.index === -1)
+        .length,
+      peakInFlight: peakOverlap(spans),
+      // The matching statements' own durations, tagged with the task that issued each one.
+      waits: statements
+        .filter(
+          (statement) =>
+            statement.ended !== null &&
+            pattern !== null &&
+            pattern.test(statement.text),
+        )
+        .map((statement) => ({
+          index: statement.index,
+          ms: milliseconds(statement),
+        })),
+    };
+  } finally {
+    pg.Client.prototype.query = original;
+  }
+}
+
+module.exports = { inFlight, peakOverlap };
