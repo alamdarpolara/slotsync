@@ -167,3 +167,69 @@ function wrapActionModule(actions) {
     ]),
   );
 }
+
+const availabilityActions = wrapActionModule(
+  require("@/app/dashboard/actions/availability"),
+);
+const bookingActions = wrapActionModule(
+  require("@/app/dashboard/actions/bookings"),
+);
+const serviceActions = wrapActionModule(
+  require("@/app/dashboard/actions/services"),
+);
+const settingsActions = wrapActionModule(
+  require("@/app/dashboard/actions/settings"),
+);
+
+// Referencing tables first: payments and reminders point at bookings, and bookings at services.
+const TABLES = [
+  schema.rateLimitBuckets,
+  schema.payments,
+  schema.reminders,
+  schema.webhookEvents,
+  schema.bookings,
+  schema.businessSettings,
+  schema.weeklyHours,
+  schema.dateExceptions,
+  schema.services,
+];
+
+async function counts() {
+  const [weekly, exceptions, services, settings, bookings] = await Promise.all(
+    [
+      schema.weeklyHours,
+      schema.dateExceptions,
+      schema.services,
+      schema.businessSettings,
+      schema.bookings,
+    ].map((table) => db.select().from(table)),
+  );
+
+  return {
+    weekly: weekly.length,
+    exceptions: exceptions.length,
+    services: services.length,
+    settings: settings.length,
+    bookings: bookings.length,
+  };
+}
+
+async function emptyEveryTable() {
+  for (const table of TABLES) {
+    await db.delete(table);
+  }
+}
+
+async function seedBusiness(timezone, slotIntervalMinutes = 30) {
+  const [row] = await db
+    .insert(schema.businessSettings)
+    .values({
+      businessName: "Acceptance Studio",
+      timezone,
+      slotIntervalMinutes,
+      holdMinutes: 10,
+    })
+    .returning();
+
+  return row;
+}
