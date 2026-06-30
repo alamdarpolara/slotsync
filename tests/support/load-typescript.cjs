@@ -22,3 +22,48 @@ const compilerOptions = {
   // have it, and `npm run typecheck` stays the only gate that reads the JSX types.
   jsx: ts.JsxEmit.ReactJSX,
 };
+
+// Mirrors the "@/*" path in tsconfig.json, so a require resolves exactly as an import would.
+function resolveFromSourceRoot(request) {
+  if (!request.startsWith("@/")) {
+    return undefined;
+  }
+
+  const base = path.join(SOURCE_ROOT, request.slice("@/".length));
+
+  return [`${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")].find(
+    (candidate) => existsSync(candidate),
+  );
+}
+
+function install() {
+  const resolveFilename = Module._resolveFilename;
+
+  // Anything that is not an "@/…" specifier, or one that does not exist, keeps the normal resolver
+  // so a genuine module error still reports the real specifier.
+  Module._resolveFilename = function (request, ...rest) {
+    const mapped = resolveFromSourceRoot(request);
+
+    return mapped === undefined
+      ? resolveFilename.call(this, request, ...rest)
+      : mapped;
+  };
+
+  // Both halves of the source, because a component is a `.tsx` file and the suite renders components:
+  // the pay step's markup is asserted from what this transpiler produces rather than from a
+  // description of it. One hook for the two extensions rather than two copies of the same four lines,
+  // so a change to the compiler options cannot reach one and miss the other.
+  const transpile = (module, filename) => {
+    const { outputText } = ts.transpileModule(readFileSync(filename, "utf8"), {
+      compilerOptions,
+      fileName: filename,
+    });
+
+    module._compile(outputText, filename);
+  };
+
+  require.extensions[".ts"] = transpile;
+  require.extensions[".tsx"] = transpile;
+}
+
+module.exports = { install };
