@@ -14,3 +14,28 @@
 
 require("./load-typescript.cjs").install();
 
+const { checkDatabaseReadiness } = require("@/db/preflight");
+
+// The same prefix the harness uses, so the sentence reads the same whichever gate produced it.
+function refuse(sentence) {
+  process.stderr.write(`database: ${sentence}\n`);
+  process.exit(1);
+}
+
+checkDatabaseReadiness().then(
+  (readiness) => {
+    if (!readiness.ready) {
+      refuse(readiness.sentence);
+    }
+  },
+  (error) => {
+    // The check answers with a sentence for everything it can reach, so this is the case where it
+    // could not run at all — still one line, still no stack trace, still no variable it was not
+    // asked about.
+    refuse(
+      `the readiness check did not run: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  },
+);
