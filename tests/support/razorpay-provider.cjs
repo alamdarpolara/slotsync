@@ -76,3 +76,67 @@ function sign(rawBody, secret = WEBHOOK_SECRET) {
   return createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
 }
 
+// Razorpay's webhook body: the event name and its own timestamp at the top level, and the facts nested
+// two levels down inside `payload.payment.entity`.
+function deliveryBody(event, createdAt) {
+  const isRefund =
+    event.eventType === "refund.processed" ||
+    event.eventType === "refund.failed" ||
+    event.eventType === "refund.speed_changed";
+
+  const body = {
+    entity: "event",
+    account_id: "acc_scripted_one",
+    event: event.eventType,
+    contains: isRefund ? ["payment", "refund"] : ["payment"],
+    created_at: Math.floor(createdAt.getTime() / 1000),
+  };
+
+  if (event.providerEventId !== undefined && event.inBodyId !== false) {
+    body.id = event.providerEventId;
+  }
+
+  if (event.entity !== null) {
+    const paymentId = event.providerPaymentId ?? PAYMENT_ID;
+    const paymentAmount = event.paymentAmount ?? event.amount;
+
+    body.payload = {
+      payment: {
+        entity: {
+          id: paymentId,
+          entity: "payment",
+          order_id: event.providerOrderId ?? ORDER_ID,
+          amount: paymentAmount,
+          currency: event.currency,
+          status: event.eventType === "payment.failed" ? "failed" : "captured",
+          captured: event.eventType !== "payment.failed",
+          method: "upi",
+        },
+      },
+      ...(isRefund
+        ? {
+            refund: {
+              entity: {
+                id: event.providerRefundId ?? REFUND_ID,
+                entity: "refund",
+                amount: event.amount,
+                currency: event.currency,
+                payment_id: paymentId,
+                status:
+                  event.eventType === "refund.failed" ? "failed" : "processed",
+              },
+            },
+          }
+        : {}),
+    };
+  }
+
+  return JSON.stringify(body);
+}
+
+function razorpayDeliveries({ now = () => PINNED_NOW } = {}) {
+  const build = (event, options = {}) => {
+    const overrides = { ...CAPTURED_FACTS, ...event };
+    const createdAt = options.createdAt ?? now();
+    const sent = deliveryBody(overrides, createdAt);
+
