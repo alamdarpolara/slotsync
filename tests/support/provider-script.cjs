@@ -138,3 +138,34 @@ function createProviderScript(options) {
         );
       }
 
+      queue.push(answerFor(shape));
+
+      return reason;
+    },
+    // Queue an exact response, for a case that needs a body the table does not carry.
+    respond(response) {
+      queue.push(response);
+    },
+    // Queue an exact rejection.
+    reject(error) {
+      queue.push({ throws: error });
+    },
+    // The contract's hook: make the next call fail with this reason. A reason this script cannot produce
+    // is an error here rather than a silent pass, and the implementation declares those up front.
+    failWith(failure) {
+      const shape = SHAPES.find(
+        (key) => REASON_FOR_SHAPE[key] === failure.reason,
+      );
+
+      if (shape === undefined) {
+        throw new Error(
+          `${failure.reason} is not a shape a transport can produce. Declare it in the implementation's unscriptable map instead.`,
+        );
+      }
+
+      queue.push(answerFor(shape));
+    },
+  };
+}
+
+module.exports = { REASON_FOR_SHAPE, SHAPES, createProviderScript };
