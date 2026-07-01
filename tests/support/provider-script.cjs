@@ -85,3 +85,56 @@ function createProviderScript(options) {
   const queue = [];
   const requests = [];
 
+  const transport = async (request) => {
+    // Every request the provider built, answered or not. A proof about what was sent — the URL, the
+    // content type, the absence of a customer detail — is a proof about these.
+    requests.push(request);
+
+    const next = queue.shift();
+
+    if (next === undefined) {
+      return echo(request);
+    }
+
+    if (next.throws !== undefined) {
+      throw next.throws;
+    }
+
+    return { status: next.status, body: next.body };
+  };
+
+  function answerFor(shape) {
+    if (shape === "timeout") {
+      return timeoutError();
+    }
+
+    if (shape === "unreachable") {
+      return unreachableError();
+    }
+
+    const body = BODIES[shape];
+
+    if (body === undefined) {
+      throw new Error(
+        `no scripted shape named ${shape}. Known: ${SHAPES.join(", ")}.`,
+      );
+    }
+
+    return body;
+  }
+
+  return {
+    transport,
+    // The requests this script saw, oldest first.
+    requests,
+    // Queue one shape and answer with the reason it must produce, so a case can assert the mapping by
+    // name rather than repeating the table.
+    script(shape) {
+      const reason = REASON_FOR_SHAPE[shape];
+
+      if (reason === undefined) {
+        throw new Error(
+          `no scripted shape named ${shape}. Known: ${SHAPES.join(", ")}.`,
+        );
+      }
+
