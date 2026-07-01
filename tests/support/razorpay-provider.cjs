@@ -140,3 +140,70 @@ function razorpayDeliveries({ now = () => PINNED_NOW } = {}) {
     const createdAt = options.createdAt ?? now();
     const sent = deliveryBody(overrides, createdAt);
 
+    // A tampered delivery is one digit of the amount changed after signing, with the JSON left
+    // well-formed: a tampered body and a malformed one are different refusals, and only this one proves
+    // the signature is checked against the bytes rather than against whatever a parse made of them.
+    const arriving =
+      options.tamper === true
+        ? sent.replace(
+            `"amount":${overrides.amount}`,
+            `"amount":${overrides.amount + 1}`,
+          )
+        : sent;
+
+    if (options.tamper === true && arriving === sent) {
+      throw new Error("the tamper fixture did not change the body it signed");
+    }
+
+    return {
+      rawBody: arriving,
+      signature:
+        options.omitSignature === true ? undefined : sign(sent, options.secret),
+      eventIdHeader:
+        options.omitEventIdHeader === true
+          ? undefined
+          : overrides.providerEventId,
+      receivedAt: options.receivedAt ?? new Date(createdAt.getTime() + 1000),
+    };
+  };
+
+  return {
+    facts: CAPTURED_FACTS,
+    refundFacts: REFUNDED_FACTS,
+    refundFailedFacts: REFUND_FAILED_FACTS,
+    unrelatedEventType: UNRELATED_EVENT_TYPE,
+    valid: () => build({}),
+    refunded: () => build(REFUNDED_FACTS),
+    refundFailed: () => build(REFUND_FAILED_FACTS),
+    partialRefund: (refundAmount) =>
+      build({
+        ...REFUNDED_FACTS,
+        providerEventId: "event_scripted_partial_refund",
+        amount: refundAmount,
+        paymentAmount: CAPTURED_FACTS.amount,
+      }),
+    speedChanged: () =>
+      build({
+        ...REFUNDED_FACTS,
+        providerEventId: "event_scripted_speed_changed",
+        eventType: "refund.speed_changed",
+        kind: "unrecognised",
+      }),
+    tampered: () => build({}, { tamper: true }),
+    unsigned: () => build({}, { omitSignature: true }),
+    wrongSecret: () => build({}, { secret: `${WEBHOOK_SECRET}_rotated` }),
+    // A day and an hour, which is outside Razorpay's day-wide event window and inside nothing else this
+    // feature measures.
+    stale: () =>
+      build(
+        {},
+        {
+          createdAt: new Date(now().getTime() - 25 * 60 * 60 * 1000),
+          receivedAt: now(),
+        },
+      ),
+    // Signed correctly over bytes that are not an event at all: the signature passes, and then the body
+    // has no `created_at` and no payload, which is a different refusal from a bad signature.
+    malformed: () => {
+      const rawBody = JSON.stringify({ not: "an event" });
+
