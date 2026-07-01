@@ -84,3 +84,53 @@ function providerDeliveries(signer) {
 
       return {
         rawBody,
+        signature: signer.sign(rawBody),
+        eventIdHeader: "event_contract_malformed",
+        receivedAt: new Date(),
+      };
+    },
+    // Verified, and carrying no amount at all — an event about something other than a capture.
+    noAmount: () =>
+      build(
+        { omitEventIdHeader: true },
+        {
+          providerEventId: "event_contract_no_amount",
+          eventType: FAKE_EVENT_TYPES.expired,
+          kind: "expired",
+          amount: undefined,
+          currency: undefined,
+        },
+      ),
+    // Verified, and about an order this application never made.
+    unknownOrder: () =>
+      build(
+        {},
+        {
+          providerEventId: "event_contract_unknown_order",
+          providerOrderId: "order_never_made",
+        },
+      ),
+    // Verified, an event type it has no rule for.
+    unrecognised: () =>
+      build(
+        { omitEventIdHeader: true },
+        {
+          providerEventId: "event_contract_unrecognised",
+          eventType: FAKE_EVENT_TYPES.unrelated,
+          kind: "unrecognised",
+        },
+      ),
+    // The same event delivered twice, which is what a provider's retry looks like.
+    replayOf: () => build({}),
+  };
+}
+
+module.exports = {
+  CAPTURED_FACTS,
+  ORDER_ID,
+  PAYMENT_ID,
+  REFUNDED_FACTS,
+  REFUND_FAILED_FACTS,
+  REFUND_ID,
+  providerDeliveries,
+};
