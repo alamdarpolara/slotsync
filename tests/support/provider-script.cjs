@@ -21,3 +21,67 @@ const REASON_FOR_SHAPE = {
   redirect: "unavailable",
   informational: "unavailable",
 };
+
+const SHAPES = Object.keys(REASON_FOR_SHAPE);
+
+function timeoutError() {
+  const error = new Error("The operation was aborted due to timeout");
+
+  error.name = "TimeoutError";
+
+  return { throws: error };
+}
+
+function unreachableError() {
+  const error = new Error("fetch failed");
+
+  error.cause = { code: "ECONNREFUSED" };
+
+  return { throws: error };
+}
+
+function createProviderScript(options) {
+  const { echo } = options;
+  const answers = options.answers ?? {};
+
+  const BODIES = {
+    refused: answers.refused ?? {
+      status: 400,
+      body: JSON.stringify({
+        error: {
+          code: "BAD_REQUEST_ERROR",
+          description: "The amount is below the minimum",
+        },
+      }),
+    },
+    unavailable: answers.unavailable ?? {
+      status: 503,
+      body: JSON.stringify({
+        error: { description: "Service temporarily unavailable" },
+      }),
+    },
+    // A 200 whose body is not the shape that was claimed. In practice this is an HTML page from a proxy,
+    // which is why the default is HTML rather than broken JSON.
+    malformed: answers.malformed ?? {
+      status: 200,
+      body: "<html><head><title>502 Bad Gateway</title></head></html>",
+    },
+    duplicate: answers.duplicate ?? {
+      status: 400,
+      body: JSON.stringify({
+        error: {
+          code: "BAD_REQUEST_ERROR",
+          description:
+            "Duplicate request. This request has already been processed.",
+        },
+      }),
+    },
+    // A redirect, which `fetchTransport` refuses to follow and which is in no band a caller can act on.
+    redirect: { status: 302, body: "" },
+    // An answer that has not arrived yet.
+    informational: { status: 100, body: "" },
+  };
+
+  const queue = [];
+  const requests = [];
+
