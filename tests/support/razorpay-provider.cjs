@@ -261,3 +261,79 @@ function createRazorpayScript() {
       if (refundMatch !== null) {
         const nextStatus = scriptedRefundStatuses.shift() ?? "processed";
 
+        return {
+          status: 200,
+          body: JSON.stringify({
+            id: `rfnd_scripted_${Math.random().toString(36).slice(2, 10)}`,
+            entity: "refund",
+            amount: sent.amount,
+            currency: "INR",
+            payment_id: decodeURIComponent(refundMatch[1]),
+            notes: sent.notes ?? {},
+            receipt: sent.receipt ?? null,
+            acquirer_data: { arn: null },
+            created_at: Math.floor(Date.now() / 1000),
+            batch_id: null,
+            status: nextStatus,
+            speed_processed: "normal",
+            speed_requested: "normal",
+          }),
+        };
+      }
+
+      return {
+        status: 200,
+        body: JSON.stringify({
+          id: `order_scripted_${Math.random().toString(36).slice(2, 10)}`,
+          entity: "order",
+          amount: sent.amount,
+          amount_paid: 0,
+          amount_due: sent.amount,
+          currency: sent.currency,
+          offer_id: null,
+          status: "created",
+          attempts: 0,
+          notes: sent.notes ?? [],
+          created_at: Math.floor(Date.now() / 1000),
+        }),
+      };
+    },
+    answers: {
+      // Razorpay gives the duplicate-receipt refusal no code of its own, so it is recognised by the
+      // sentence in its own documentation.
+      duplicate: {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: "BAD_REQUEST_ERROR",
+            description:
+              "An order with the same receipt value has already been created on this account",
+            source: "business",
+            step: "payment_initiation",
+            reason: "input_validation_failed",
+          },
+        }),
+      },
+      refused: {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: "BAD_REQUEST_ERROR",
+            description: "The amount must be at least INR 1.00",
+            source: "business",
+            step: "payment_initiation",
+            reason: "input_validation_failed",
+            field: "amount",
+          },
+        }),
+      },
+    },
+  });
+
+  return {
+    ...script,
+    refundWithStatus(status) {
+      scriptedRefundStatuses.push(status === "settled" ? "processed" : status);
+    },
+  };
+}
