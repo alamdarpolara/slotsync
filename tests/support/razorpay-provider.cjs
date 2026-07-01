@@ -337,3 +337,69 @@ function createRazorpayScript() {
     },
   };
 }
+
+function createRazorpayImplementation() {
+  const script = createRazorpayScript();
+
+  const provider = createRazorpayProvider(script.transport, {
+    now: () => PINNED_NOW,
+  });
+  const orders = [];
+  const refunds = [];
+
+  return {
+    key: "razorpay",
+    label: "RazorpayProvider on a scripted transport",
+    // The provider itself, with the order requests recorded on the way in: the contract's no-PII case
+    // reads what a caller handed over, and only the caller has that.
+    provider: {
+      ...provider,
+      createOrder: (order) => {
+        orders.push(order);
+
+        return provider.createOrder(order);
+      },
+      createRefund: (refund) => {
+        refunds.push(refund);
+
+        return provider.createRefund(refund);
+      },
+    },
+    deliveries: () => razorpayDeliveries(),
+    script: (shape) => script.script(shape),
+    respond: (response) => script.respond(response),
+    failWith: (failure) => script.failWith(failure),
+    failRefundWith: (failure) => script.failWith(failure),
+    refundWithStatus: (status) => script.refundWithStatus(status),
+    ordersOf: () => orders,
+    refundsOf: () => refunds,
+    transportRequests: () => script.requests,
+    // Construction is where a missing credential is discovered, and a real provider throws there rather
+    // than answering a typed refusal — so the contract cannot script this reason through a transport. The
+    // behaviour is asserted in the file named here, and the contract fails if that file does not exist.
+    unscriptable: { not_configured: "tests/razorpay.test.cjs" },
+    credentials: { KEY_ID, KEY_SECRET, WEBHOOK_SECRET },
+    headerNames: {
+      signature: RAZORPAY_SIGNATURE_HEADER,
+      eventId: RAZORPAY_EVENT_ID_HEADER,
+    },
+    sign,
+  };
+}
+
+module.exports = {
+  CAPTURED_FACTS,
+  KEY_ID,
+  KEY_SECRET,
+  ORDER_ID,
+  PAYMENT_ID,
+  REFUNDED_FACTS,
+  REFUND_FAILED_FACTS,
+  REFUND_ID,
+  UNRELATED_EVENT_TYPE,
+  WEBHOOK_SECRET,
+  createRazorpayImplementation,
+  createRazorpayScript,
+  razorpayDeliveries,
+  sign,
+};
