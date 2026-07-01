@@ -207,3 +207,57 @@ function razorpayDeliveries({ now = () => PINNED_NOW } = {}) {
     malformed: () => {
       const rawBody = JSON.stringify({ not: "an event" });
 
+      return {
+        rawBody,
+        signature: sign(rawBody),
+        eventIdHeader: "event_scripted_malformed",
+        receivedAt: now(),
+      };
+    },
+    // Verified, and carrying no payment entity, so no amount: an event about something other than a
+    // payment. `refund.created` is a real one Razorpay sends.
+    noAmount: () =>
+      build(
+        {
+          providerEventId: "event_scripted_no_amount",
+          eventType: "refund.created",
+          kind: "unrecognised",
+          entity: null,
+        },
+        { omitEventIdHeader: true },
+      ),
+    unknownOrder: () =>
+      build({
+        providerEventId: "event_scripted_unknown_order",
+        providerOrderId: "order_never_made",
+      }),
+    unrecognised: () =>
+      build(
+        {
+          providerEventId: "event_scripted_unrecognised",
+          eventType: UNRELATED_EVENT_TYPE,
+          kind: "unrecognised",
+        },
+        { omitEventIdHeader: true },
+      ),
+    replayOf: () => build({}),
+  };
+}
+
+// An implementation record for the contract, and the extras `tests/razorpay.test.cjs` needs to assert the
+// request that went out.
+// The script both the contract and the order path run against: Razorpay's own success shape and its own
+// two refusals. Extracted rather than copied, because a second echo is a second opinion about what
+// Razorpay answers with, and the two would drift into proving different things.
+function createRazorpayScript() {
+  const scriptedRefundStatuses = [];
+
+  const script = createProviderScript({
+    // Razorpay's own success shape: `id`, `entity`, `amount`, `currency`, `status: "created"`.
+    echo(request) {
+      const sent = readJson(request.body ?? "") ?? {};
+      const refundMatch = /\/payments\/([^/]+)\/refund$/.exec(request.url);
+
+      if (refundMatch !== null) {
+        const nextStatus = scriptedRefundStatuses.shift() ?? "processed";
+
