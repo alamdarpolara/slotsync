@@ -15,3 +15,64 @@ const {
   RAZORPAY_SIGNATURE_HEADER,
   createRazorpayProvider,
 } = require("@/services/payments/razorpay");
+const { readJson } = require("@/services/payments/transport");
+
+const { createProviderScript } = require("./provider-script.cjs");
+
+const KEY_ID = "rzp_test_ScriptedKeyId";
+const KEY_SECRET = "scripted_key_secret_not_a_credential";
+const WEBHOOK_SECRET = "scripted_webhook_secret_not_a_credential";
+
+// Assigned before anything reads `env`, which resolves the whole schema on first access and memoises it:
+// a variable set afterwards is one the resolved object never had, and a case would then be testing
+// whatever the machine happened to have rather than what this file says.
+process.env.RAZORPAY_KEY_ID = KEY_ID;
+process.env.RAZORPAY_KEY_SECRET = KEY_SECRET;
+process.env.RAZORPAY_WEBHOOK_SECRET = WEBHOOK_SECRET;
+
+const ORDER_ID = "order_contract_one";
+const PAYMENT_ID = "pay_scripted_one";
+const REFUND_ID = "rfnd_scripted_one";
+const PINNED_NOW = new Date("2027-06-15T10:00:00.000Z");
+
+// The facts a captured delivery carries, which are the four confirmation needs plus the event's own name.
+const CAPTURED_FACTS = {
+  providerEventId: "event_scripted_one",
+  providerPaymentId: PAYMENT_ID,
+  eventType: "payment.captured",
+  kind: "captured",
+  providerOrderId: ORDER_ID,
+  amount: 120000,
+  currency: "INR",
+};
+
+const REFUNDED_FACTS = {
+  providerEventId: "event_scripted_refund_settled",
+  eventType: "refund.processed",
+  kind: "refunded",
+  providerPaymentId: PAYMENT_ID,
+  providerRefundId: REFUND_ID,
+  amount: 120000,
+  currency: "INR",
+};
+
+const REFUND_FAILED_FACTS = {
+  providerEventId: "event_scripted_refund_failed",
+  eventType: "refund.failed",
+  kind: "refund_failed",
+  providerPaymentId: PAYMENT_ID,
+  providerRefundId: REFUND_ID,
+  amount: 120000,
+  currency: "INR",
+};
+
+// Razorpay sends an event type this application has no rule for, and `order.paid` is the honest choice:
+// it means roughly what `payment.captured` means, and it is left unrecognised on purpose because its
+// amount lives at `payload.order.entity` rather than `payload.payment.entity`. A fixture that invented an
+// event name would not be proving the decision.
+const UNRELATED_EVENT_TYPE = "order.paid";
+
+function sign(rawBody, secret = WEBHOOK_SECRET) {
+  return createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
+}
+
