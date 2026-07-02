@@ -17,3 +17,73 @@
 // pulled `next/headers` in earlier would leave every render below failing an invariant instead of
 // producing markup.
 
+const { renderToReadableStream } = require("react-dom/server");
+
+const { inActionScope } = require("./request-scope.cjs");
+
+// The stream yields bytes, and a case reads text.
+async function readAll(stream) {
+  const decoder = new TextDecoder();
+  let markup = "";
+
+  for await (const chunk of stream) {
+    markup +=
+      typeof chunk === "string"
+        ? chunk
+        : decoder.decode(chunk, { stream: true });
+  }
+
+  return markup + decoder.decode();
+}
+
+// One render of one element, inside a request for `path` carrying `cookieHeader`.
+//
+// `render` is a function rather than an element so that the element is constructed inside the scope:
+// a page reads its cookies when it is called, and building it outside the scope would build it with no
+// request in front of it.
+async function renderedMarkup(options) {
+  const { path, cookieHeader, render } = options;
+
+  const { result } = await inActionScope({ path, cookieHeader }, async () => {
+    let faulted = null;
+
+    const stream = await renderToReadableStream(render(), {
+      // React recovers from a component that throws by rendering what it can and reporting the error
+      // here, which in a suite would look like markup that is simply missing a part — the one failure
+      // a markup case must not mistake for a passing one.
+      onError(error) {
+        faulted = error;
+      },
+    });
+
+    // The whole tree rather than the first chunk: a page that suspends streams the rest later, and a
+    // case reading only what had arrived would assert on half a page and call it the page.
+    await stream.allReady;
+
+    if (faulted !== null) {
+      throw faulted;
+    }
+
+    return readAll(stream);
+  });
+
+  return result;
+}
+
+// Every opening tag of one element, as the renderer wrote it. The lookahead is what keeps `<input` from
+// also matching a hypothetical `<inputgroup`, and a closing tag never matches because its name is
+// preceded by a slash rather than followed by one of these.
+function tagsOf(markup, name) {
+  return markup.match(new RegExp(`<${name}(?=[\\s/>])[^>]*>`, "g")) ?? [];
+}
+
+// One attribute's value out of one opening tag, or null when the tag does not carry it. Quoted because
+// every value this renderer writes is quoted, so a case asks for an attribute and not for a syntax; and
+// matched without regard to case because HTML attribute names are case-insensitive while the renderer's
+// are not always — React's server output spells the autocomplete prop `autoComplete`, which a browser
+// reads as `autocomplete` and a case has to be able to ask for by either name.
+function attributeOf(tag, name) {
+  const match = tag.match(new RegExp(`\\b${name}="([^"]*)"`, "i"));
+
+  return match === null ? null : match[1];
+}
