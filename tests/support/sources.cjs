@@ -80,3 +80,40 @@ function stripComments(source) {
       continue;
     }
 
+    if (char === "/" && next === "/") {
+      while (index < source.length && source[index] !== "\n") {
+        index += 1;
+      }
+
+      continue;
+    }
+
+    if (char === "/" && next === "*") {
+      index += 2;
+
+      while (
+        index < source.length &&
+        !(source[index] === "*" && source[index + 1] === "/")
+      ) {
+        index += 1;
+      }
+
+      index += 2;
+      continue;
+    }
+
+    out += char;
+    index += 1;
+  }
+
+  return out;
+}
+
+module.exports = {
+  ROOT,
+  readSource,
+  repoRelative,
+  sourcesInSrc,
+  sourcesUnder,
+  stripComments,
+};
