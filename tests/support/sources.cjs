@@ -14,3 +14,69 @@
 // reads the code. Every such scan also asserts the pair that makes it mean something: the raw text still
 // holds the name, and the stripped text does not.
 
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..", "..");
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
+
+// Depth-first over every directory, so a route segment added later is scanned from the day it exists.
+function sourcesUnder(directory) {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(directory, entry.name);
+
+    if (entry.isDirectory()) {
+      return sourcesUnder(full);
+    }
+
+    return SOURCE_FILE.test(entry.name) ? [full] : [];
+  });
+}
+
+// The src/ tree, which is where every scan below looks: tests are allowed to mention anything.
+function sourcesInSrc() {
+  return sourcesUnder(path.join(ROOT, "src"));
+}
+
+const repoRelative = (absolute) =>
+  path.relative(ROOT, absolute).split(path.sep).join("/");
+
+const readSource = (absolute) => fs.readFileSync(absolute, "utf8");
+
+// Quote state is tracked so that a `//` inside a string survives: `"https://api.stripe.com/v1"` is an
+// endpoint this repository names in code, and a stripper that cut it would turn a real finding into a
+// silent pass. Regex literals are not tracked, which is safe for these scans because none of the
+// patterns searched for can be produced by mistaking a regex for a comment.
+function stripComments(source) {
+  let out = "";
+  let quote = null;
+  let index = 0;
+
+  while (index < source.length) {
+    const char = source[index];
+    const next = source[index + 1];
+
+    if (quote !== null) {
+      out += char;
+
+      if (char === "\\") {
+        out += next ?? "";
+        index += 2;
+        continue;
+      }
+
+      if (char === quote) {
+        quote = null;
+      }
+
+      index += 1;
+      continue;
+    }
+
+    if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+      out += char;
+      index += 1;
+      continue;
+    }
+
