@@ -268,3 +268,57 @@ function createScriptedProvider(options = {}) {
       : { ok: false, failure: call.failure };
   }
 
+  return {
+    label: `a provider on a scripted transport (${name})`,
+    provider: {
+      name,
+      verifyDelivery: (delivery) => signer.verifyDelivery(delivery),
+      createOrder,
+      createRefund,
+      supportsCurrency: (currency) => signer.supportsCurrency(currency),
+      // Not part of the interface, and the reason a contract case can assert what a refused delivery left
+      // behind.
+      verified: signer.verified,
+    },
+    deliveries: () => providerDeliveries(signer),
+    script: (shape) => script.script(shape),
+    failWith: (failure) => {
+      if (failure.reason === "not_configured") {
+        notConfigured = true;
+
+        return;
+      }
+
+      script.failWith(failure);
+    },
+    failRefundWith: (failure) => {
+      if (failure.reason === "not_configured") {
+        notConfigured = true;
+
+        return;
+      }
+
+      script.failWith(failure);
+    },
+    refundWithStatus: (status) => {
+      scriptedRefundStatuses.push(status);
+    },
+    // The order requests this provider was handed. Its own array and not the signer's: the signer
+    // verifies deliveries and is never asked to create an order, so a provider that recorded its requests
+    // there would record nothing at all — which is what the contract caught when this file was written.
+    ordersOf: () => orders,
+    refundsOf: () => refunds,
+    // The requests the transport actually saw, so a proof can assert the seam was used and only the seam.
+    transportRequests: () => script.requests,
+    respond: (response) => script.respond(response),
+    reject: (error) => script.reject(error),
+  };
+}
+
+module.exports = {
+  API_URL,
+  REASON_FOR_SHAPE,
+  REFUND_API_URL,
+  SHAPES,
+  createScriptedProvider,
+};
