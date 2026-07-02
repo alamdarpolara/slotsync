@@ -220,3 +220,51 @@ function createScriptedProvider(options = {}) {
             return undefined;
           }
 
+          if (
+            typeof amount !== "number" ||
+            !Number.isInteger(amount) ||
+            amount !== refund.amount
+          ) {
+            return undefined;
+          }
+
+          if (
+            typeof currency !== "string" ||
+            currency.trim().toUpperCase() !== expectedCurrency
+          ) {
+            return undefined;
+          }
+
+          if (status !== "settled" && status !== "pending") {
+            return undefined;
+          }
+
+          return {
+            providerRefundId: id,
+            status,
+            amount,
+            currency: expectedCurrency,
+          };
+        },
+        isDuplicate(_status, body) {
+          const code = readJson(body)?.error?.code;
+
+          return (
+            code === "ORDER_ALREADY_EXISTS" || code === "REFUND_ALREADY_EXISTS"
+          );
+        },
+        refusalMessage(status, body) {
+          const description = readJson(body)?.error?.description;
+
+          return typeof description === "string"
+            ? description
+            : `The provider refused the refund (${status})`;
+        },
+      },
+    );
+
+    return call.ok
+      ? { ok: true, refund: call.value }
+      : { ok: false, failure: call.failure };
+  }
+
