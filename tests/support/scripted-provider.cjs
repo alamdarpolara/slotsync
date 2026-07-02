@@ -73,3 +73,79 @@ function createScriptedProvider(options = {}) {
   // already exercises. What is scripted here is the outbound call.
   const signer = createFakeProvider({ name, currencies: options.currencies });
 
+  const script = createProviderScript({
+    echo: echoedResponse,
+    // Its own duplicate marker, because the shared default carries Razorpay's real one and this
+    // provider's `isDuplicate` looks for a code of its own. A provider recognising another provider's
+    // error vocabulary is exactly the leak the script exists to keep out.
+    answers: {
+      duplicate: {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: "ORDER_ALREADY_EXISTS",
+            description: "An order with this receipt exists",
+          },
+        }),
+      },
+    },
+  });
+  const orders = [];
+  const refunds = [];
+  const scriptedRefundStatuses = [];
+
+  // A credential this provider needs is not there. Reached before any call is made, which is why it is
+  // not one of the transport's shapes: no request is built and no network is touched.
+  let notConfigured = false;
+
+  async function createOrder(order) {
+    // Recorded whether or not it succeeded, because the call was made either way and a proof about how
+    // many times a provider was asked is a proof about the requests, not the answers.
+    orders.push(order);
+
+    if (notConfigured) {
+      return {
+        ok: false,
+        failure: {
+          reason: "not_configured",
+          message: "SCRIPTED_SECRET_KEY is not set",
+        },
+      };
+    }
+
+    const call = await callProvider(
+      script.transport,
+      jsonRequest({
+        url: API_URL,
+        headers: { authorization: "Basic c2NyaXB0ZWQ6c2NyaXB0ZWQ=" },
+        value: {
+          amount: order.amount,
+          currency: order.currency.trim().toUpperCase(),
+          receipt: order.bookingId,
+          notes: { description: order.description },
+          // Which shape to answer with, so one implementation can serve both routing branches.
+          __redirect: options.redirectUrl === true ? "url" : "none",
+        },
+      }),
+      {
+        read(body) {
+          const fields = readJson(body);
+
+          if (fields === undefined) {
+            return undefined;
+          }
+
+          const { id, amount, currency, checkout_url: checkoutUrl } = fields;
+
+          if (typeof id !== "string" || id.length === 0) {
+            return undefined;
+          }
+
+          if (typeof amount !== "number" || !Number.isInteger(amount)) {
+            return undefined;
+          }
+
+          if (typeof currency !== "string") {
+            return undefined;
+          }
+
