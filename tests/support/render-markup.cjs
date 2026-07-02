@@ -87,3 +87,17 @@ function attributeOf(tag, name) {
 
   return match === null ? null : match[1];
 }
+
+// What an element wraps, for a case that has to read a sentence out of the element carrying it rather
+// than out of the page as a whole: an `aria-describedby` is a promise about one element, and a label's
+// text is the name a screen reader gives the field it belongs to.
+function insideOf(markup, name, attribute, value) {
+  const pattern = new RegExp(
+    `<${name}[^>]*\\b${attribute}="${value}"[^>]*>([\\s\\S]*?)</${name}>`,
+  );
+  const match = markup.match(pattern);
+
+  return match === null ? null : match[1];
+}
+
+module.exports = { attributeOf, insideOf, renderedMarkup, tagsOf };
