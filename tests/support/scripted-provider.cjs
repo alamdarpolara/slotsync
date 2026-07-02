@@ -149,3 +149,74 @@ function createScriptedProvider(options = {}) {
             return undefined;
           }
 
+          return {
+            providerOrderId: id,
+            amount,
+            currency: currency.toUpperCase(),
+            redirectUrl: typeof checkoutUrl === "string" ? checkoutUrl : null,
+          };
+        },
+        isDuplicate(_status, body) {
+          return readJson(body)?.error?.code === "ORDER_ALREADY_EXISTS";
+        },
+        refusalMessage(status, body) {
+          const description = readJson(body)?.error?.description;
+
+          return typeof description === "string"
+            ? description
+            : `The provider refused the request (${status})`;
+        },
+      },
+    );
+
+    return call.ok
+      ? { ok: true, order: call.value }
+      : { ok: false, failure: call.failure };
+  }
+
+  async function createRefund(refund) {
+    refunds.push(refund);
+
+    if (notConfigured) {
+      return {
+        ok: false,
+        failure: {
+          reason: "not_configured",
+          message: "SCRIPTED_SECRET_KEY is not set",
+        },
+      };
+    }
+
+    const expectedCurrency = refund.currency.trim().toUpperCase();
+    const nextStatus = scriptedRefundStatuses.shift() ?? "settled";
+
+    const call = await callProvider(
+      script.transport,
+      jsonRequest({
+        url: REFUND_API_URL,
+        headers: {
+          authorization: "Basic c2NyaXB0ZWQ6c2NyaXB0ZWQ=",
+          "idempotency-key": refund.idempotencyKey,
+        },
+        value: {
+          payment_id: refund.providerPaymentId,
+          amount: refund.amount,
+          currency: expectedCurrency,
+          notes: { booking_id: refund.bookingId },
+          __status: nextStatus,
+        },
+      }),
+      {
+        read(body) {
+          const fields = readJson(body);
+
+          if (fields === undefined) {
+            return undefined;
+          }
+
+          const { id, amount, currency, status } = fields;
+
+          if (typeof id !== "string" || id.length === 0) {
+            return undefined;
+          }
+
