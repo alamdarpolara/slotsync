@@ -89,3 +89,17 @@ function cookieOf(setCookie) {
     raw: setCookie,
   };
 }
+
+// The Cookie header a browser would send back for a Set-Cookie it was given: the pair, and none of the
+// attributes. A case that replays one is doing what a browser does between the redirect and the page.
+function replayOf(setCookie) {
+  return setCookie.split(";")[0];
+}
+
+// True when a request store is already active in this async context so callers do not overwrite
+// custom requestHeaders supplied by an outer inActionScope.
+function hasActionScope() {
+  return workUnitAsyncStorage.getStore() !== undefined;
+}
+
+module.exports = { cookieOf, hasActionScope, inActionScope, replayOf };
