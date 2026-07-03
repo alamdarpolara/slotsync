@@ -131,3 +131,72 @@ function stripeDelivery(options = {}) {
                 options.paymentId ?? COMPLETED_FACTS.providerPaymentId,
               amount_total:
                 options.amount === undefined
+                  ? COMPLETED_FACTS.amount
+                  : options.amount,
+              currency: options.wireCurrency ?? "usd",
+              status: options.sessionStatus ?? "complete",
+              client_reference_id:
+                options.bookingId ?? "3f2b8c1e-6d4a-4f5b-9c2e-8a1d0e7f6b5c",
+              metadata: {
+                booking_id:
+                  options.bookingId ?? "3f2b8c1e-6d4a-4f5b-9c2e-8a1d0e7f6b5c",
+              },
+            };
+
+  const rawBody =
+    options.rawBody ??
+    eventBody(
+      {
+        providerEventId:
+          options.providerEventId ?? COMPLETED_FACTS.providerEventId,
+        eventType,
+        created: timestamp,
+      },
+      dataObject,
+    );
+
+  // The signature covers the bytes that were SENT; the bytes that ARRIVE are changed afterwards when a
+  // tamper is asked for. The other order is not a tampered delivery at all but a correctly signed one,
+  // and a fixture built that way makes the case that matters pass for the wrong reason.
+  const signedBody = options.tamper
+    ? rawBody.replace(
+        /"amount(?:_total)?":\d+/,
+        (matched) =>
+          `${matched.slice(0, matched.indexOf(":") + 1)}${COMPLETED_FACTS.amount + 1}`,
+      )
+    : rawBody;
+
+  if (options.tamper && signedBody === rawBody) {
+    throw new Error("the tamper fixture did not change the body it signed");
+  }
+
+  const secret = options.secret ?? WEBHOOK_SECRET;
+  const signatures = options.signatures ?? [
+    stripeSignature(options.tamper ? rawBody : signedBody, timestamp, secret),
+  ];
+
+  const parts = [
+    `t=${options.timestamp === undefined ? timestamp : options.timestamp}`,
+  ];
+
+  if (options.omitSignature !== true) {
+    for (const value of signatures) {
+      parts.push(`v1=${value}`);
+    }
+
+    for (const value of options.v0 ?? []) {
+      parts.push(`v0=${value}`);
+    }
+  }
+
+  return {
+    rawBody: options.tamper ? signedBody : rawBody,
+    signature: options.omitSignature === true ? undefined : parts.join(","),
+    // Stripe sends no event-identifier header, so the body's own id is the normal source.
+    eventIdHeader: options.eventIdHeader,
+    receivedAt: options.receivedAt ?? new Date(created.getTime() + 1000),
+    timestamp,
+    rawSent: rawBody,
+  };
+}
+
