@@ -66,3 +66,68 @@ const REFUND_FAILED_FACTS = {
   amount: 120000,
   currency: "USD",
 };
+
+// A real Stripe event this application has no rule for, and deliberately so: `payment_intent.succeeded`
+// carries its amount at `data.object.amount` where `checkout.session.completed` carries it at
+// `data.object.amount_total`, so accepting it would mean a second place to read an amount from.
+const UNRELATED_EVENT_TYPE = "payment_intent.succeeded";
+
+// `Stripe-Signature` over `${t}.${rawBody}`, hex, keyed with the signing secret.
+function stripeSignature(rawBody, timestamp, secret = WEBHOOK_SECRET) {
+  return createHmac("sha256", secret)
+    .update(`${timestamp}.${rawBody}`, "utf8")
+    .digest("hex");
+}
+
+function eventBody(event, session) {
+  return JSON.stringify({
+    id: event.providerEventId,
+    object: "event",
+    api_version: "2026-11-18.endive",
+    created: event.created,
+    type: event.eventType,
+    livemode: false,
+    data: { object: session },
+    pending_webhooks: 1,
+    request: { id: "req_scripted_one", idempotency_key: null },
+  });
+}
+
+// Build one delivery. Every knob the Stripe-specific cases need is here, because the six categories the
+// contract asks for are not the only things worth asserting about this scheme.
+function stripeDelivery(options = {}) {
+  const created = options.created ?? PINNED_NOW;
+  const timestamp = Math.floor(created.getTime() / 1000);
+  const eventType = options.eventType ?? COMPLETED_FACTS.eventType;
+  const isRefund = eventType.startsWith("refund.");
+
+  const dataObject =
+    options.dataObject !== undefined
+      ? options.dataObject
+      : options.session === null
+        ? null
+        : isRefund
+          ? {
+              id: options.refundId ?? REFUND_ID,
+              object: "refund",
+              payment_intent: options.paymentId ?? PAYMENT_ID,
+              amount:
+                options.amount === undefined
+                  ? COMPLETED_FACTS.amount
+                  : options.amount,
+              currency: options.wireCurrency ?? "usd",
+              status:
+                options.refundStatus ??
+                (eventType === "refund.failed" ? "failed" : "succeeded"),
+              metadata: {
+                booking_id:
+                  options.bookingId ?? "3f2b8c1e-6d4a-4f5b-9c2e-8a1d0e7f6b5c",
+              },
+            }
+          : {
+              id: options.sessionId ?? SESSION_ID,
+              object: "checkout.session",
+              payment_intent:
+                options.paymentId ?? COMPLETED_FACTS.providerPaymentId,
+              amount_total:
+                options.amount === undefined
