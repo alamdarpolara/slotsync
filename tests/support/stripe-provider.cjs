@@ -272,3 +272,49 @@ function createStripeScript() {
         const status = scriptedRefundStatuses.shift() ?? "succeeded";
         const currency = nextRefundCurrency;
 
+        return {
+          status: 200,
+          body: JSON.stringify({
+            id: refundId,
+            object: "refund",
+            amount: Number(sent.amount),
+            currency,
+            payment_intent: sent.payment_intent,
+            status,
+            metadata: { booking_id: sent["metadata[booking_id]"] },
+          }),
+        };
+      }
+
+      const sessionId = `cs_test_scripted_${Math.random().toString(36).slice(2, 10)}`;
+
+      return {
+        status: 200,
+        body: JSON.stringify({
+          id: sessionId,
+          object: "checkout.session",
+          amount_total: Number(sent["line_items[0][price_data][unit_amount]"]),
+          currency: sent["line_items[0][price_data][currency]"],
+          status: "open",
+          url: `https://checkout.stripe.com/c/pay/${sessionId}`,
+          client_reference_id: sent.client_reference_id,
+          expires_at: Number(sent.expires_at),
+          metadata: { booking_id: sent["metadata[booking_id]"] },
+        }),
+      };
+    },
+    answers: {
+      // Stripe's duplicate-shaped refusal is an idempotency key reused with different parameters. No key
+      // is sent today, for the reason recorded in `stripe.ts`.
+      duplicate: {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            type: "invalid_request_error",
+            code: "idempotency_key_in_use",
+            message:
+              "Keys for idempotent requests can only be used with the same properties they were first used with.",
+          },
+        }),
+      },
+      refused: {
