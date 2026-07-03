@@ -200,3 +200,75 @@ function stripeDelivery(options = {}) {
   };
 }
 
+function stripeDeliveries() {
+  return {
+    facts: COMPLETED_FACTS,
+    refundFacts: REFUNDED_FACTS,
+    refundFailedFacts: REFUND_FAILED_FACTS,
+    unrelatedEventType: UNRELATED_EVENT_TYPE,
+    valid: () => stripeDelivery(),
+    refunded: () =>
+      stripeDelivery({
+        providerEventId: REFUNDED_FACTS.providerEventId,
+        eventType: REFUNDED_FACTS.eventType,
+        refundStatus: "succeeded",
+      }),
+    refundFailed: () =>
+      stripeDelivery({
+        providerEventId: REFUND_FAILED_FACTS.providerEventId,
+        eventType: REFUND_FAILED_FACTS.eventType,
+        refundStatus: "failed",
+      }),
+    tampered: () => stripeDelivery({ tamper: true }),
+    unsigned: () => stripeDelivery({ omitSignature: true }),
+    wrongSecret: () => stripeDelivery({ secret: `${WEBHOOK_SECRET}Rolled` }),
+    // Six minutes apart, which is outside Stripe's 300-second tolerance and inside every other window
+    // this feature uses — so the case is about the tolerance and not about a day passing.
+    stale: () =>
+      stripeDelivery({
+        created: PINNED_NOW,
+        receivedAt: new Date(PINNED_NOW.getTime() + 360_000),
+      }),
+    // Signed correctly over bytes that are not an event: verified, and then not the shape claimed.
+    malformed: () =>
+      stripeDelivery({ rawBody: JSON.stringify({ not: "an event" }) }),
+    // An expired session carries no amount at all, which is the honest shape rather than a zero.
+    noAmount: () =>
+      stripeDelivery({
+        providerEventId: "evt_scripted_expired",
+        eventType: "checkout.session.expired",
+        sessionStatus: "expired",
+        amount: null,
+        eventIdHeader: undefined,
+      }),
+    unknownOrder: () =>
+      stripeDelivery({
+        providerEventId: "evt_scripted_unknown",
+        sessionId: "order_never_made",
+      }),
+    unrecognised: () =>
+      stripeDelivery({
+        providerEventId: "evt_scripted_unrecognised",
+        eventType: UNRELATED_EVENT_TYPE,
+      }),
+    replayOf: () => stripeDelivery(),
+  };
+}
+
+// Extracted for the same reason as its Razorpay counterpart: the order path injects a transport, and a
+// second copy of Stripe's success shape would be a second opinion about what Stripe answers with.
+function createStripeScript() {
+  const scriptedRefundStatuses = [];
+  let nextRefundCurrency = "usd";
+
+  const script = createProviderScript({
+    // Stripe's own success shape: a session id, a URL to send the customer to, and the amount and currency
+    // it computed from the line items.
+    echo(request) {
+      const sent = readForm(request.body ?? "") ?? {};
+
+      if (request.url.endsWith("/refunds")) {
+        const refundId = `re_scripted_${Math.random().toString(36).slice(2, 10)}`;
+        const status = scriptedRefundStatuses.shift() ?? "succeeded";
+        const currency = nextRefundCurrency;
+
