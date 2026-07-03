@@ -318,3 +318,81 @@ function createStripeScript() {
         }),
       },
       refused: {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            type: "invalid_request_error",
+            code: "parameter_invalid",
+            message: "Invalid currency: usd is not supported for this account.",
+          },
+        }),
+      },
+      unavailable: {
+        status: 500,
+        body: JSON.stringify({
+          error: {
+            type: "api_error",
+            message: "Something went wrong on our end",
+          },
+        }),
+      },
+    },
+  });
+
+  return {
+    ...script,
+    expectRefundCurrency(currency) {
+      if (typeof currency === "string" && currency.trim().length > 0) {
+        nextRefundCurrency = currency.trim().toLowerCase();
+      }
+    },
+    refundWithStatus(status) {
+      scriptedRefundStatuses.push(status === "settled" ? "succeeded" : status);
+    },
+  };
+}
+
+function createStripeImplementation(options = {}) {
+  const script = createStripeScript();
+
+  const provider = createStripeProvider(script.transport, {
+    now: () => options.now ?? PINNED_NOW,
+  });
+  const orders = [];
+  const refunds = [];
+
+  return {
+    key: "stripe",
+    label: "StripeProvider on a scripted transport",
+    provider: {
+      ...provider,
+      createOrder: (order) => {
+        orders.push(order);
+
+        return provider.createOrder(order);
+      },
+      createRefund: (refund) => {
+        refunds.push(refund);
+        script.expectRefundCurrency(refund.currency);
+
+        return provider.createRefund(refund);
+      },
+    },
+    deliveries: () => stripeDeliveries(),
+    script: (shape) => script.script(shape),
+    respond: (response) => script.respond(response),
+    failWith: (failure) => script.failWith(failure),
+    failRefundWith: (failure) => script.failWith(failure),
+    refundWithStatus: (status) => script.refundWithStatus(status),
+    ordersOf: () => orders,
+    refundsOf: () => refunds,
+    transportRequests: () => script.requests,
+    unscriptable: { not_configured: "tests/stripe.test.cjs" },
+    credentials: { SECRET_KEY, WEBHOOK_SECRET, APP_URL },
+    pinnedNow: PINNED_NOW,
+    headerName: STRIPE_SIGNATURE_HEADER,
+    // The low-level builder, so a case can make a delivery the six categories do not cover.
+    delivery: stripeDelivery,
+    sign: stripeSignature,
+  };
+}
