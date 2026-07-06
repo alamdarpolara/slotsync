@@ -85,3 +85,68 @@ export function formatStoredPrice(
   return `${currency.trim()} ${minorUnits}`.trim();
 }
 
+// Whole unit names, longest first: 90 is "1 hour 30 minutes". A locale Intl does not know is a
+// programming error rather than stored data, so it is left to throw where a currency code is not.
+export function formatDuration(
+  minutes: number,
+  locale: string = DEFAULT_LOCALE,
+): string {
+  const unit = (name: "hour" | "minute", value: number): string =>
+    new Intl.NumberFormat(locale, {
+      style: "unit",
+      unit: name,
+      unitDisplay: "long",
+    }).format(value);
+
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR);
+  const remainder = minutes % MINUTES_PER_HOUR;
+
+  if (hours === 0) {
+    return unit("minute", remainder);
+  }
+
+  return remainder === 0
+    ? unit("hour", hours)
+    : `${unit("hour", hours)} ${unit("minute", remainder)}`;
+}
+
+// A local date as a full day, such as "Tuesday, November 24, 2026". It is read as a UTC noon instant
+// and formatted in UTC, because parsing a bare date in the host's zone moves half the world's dates
+// by a day. An impossible date is refused before it reaches here — the link schema rejects
+// 2027-02-29 — so the only failure this reports is a caller passing something that is not a date.
+export function formatDate(
+  date: string,
+  locale: string = DEFAULT_LOCALE,
+): string {
+  const instant = new Date(`${date}T12:00:00Z`);
+
+  if (Number.isNaN(instant.getTime())) {
+    throw new RangeError(`${date} is not a calendar date`);
+  }
+
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "full",
+    timeZone: "UTC",
+  }).format(instant);
+}
+
+// A zone's long name with that instant's offset, such as "India Standard Time (GMT+05:30)". The
+// offset is what keeps the label honest across a transition, where the name alone would not say
+// which half of the year it came from. A zone whose long name already is an offset is not repeated.
+// A zone Intl does not know throws here rather than being guessed at: the settings row is checked
+// before a page renders one, so an unknown zone cannot reach this formatter.
+export function formatZoneLabel(
+  timezone: string,
+  instant: Date,
+  locale: string = DEFAULT_LOCALE,
+): string {
+  const zoneName = (style: "long" | "longOffset"): string =>
+    new Intl.DateTimeFormat(locale, { timeZone: timezone, timeZoneName: style })
+      .formatToParts(instant)
+      .find((part) => part.type === "timeZoneName")?.value ?? "";
+
+  const name = zoneName("long");
+  const offset = zoneName("longOffset");
+
+  return offset === "" || offset === name ? name : `${name} (${offset})`;
+}
