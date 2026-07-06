@@ -66,3 +66,69 @@ export type OwnerCatalogueRead = {
 const NOT_FOUND_CODE = "not_found";
 const NOT_FOUND_MESSAGE = "No service has that identifier";
 
+export async function createService(
+  input: unknown,
+): Promise<ValidationResult<ServiceRow>> {
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return rejected(...context.issues);
+  }
+
+  // The duration has to fit the booking grid, and only the settings row knows how wide it is.
+  const parsed = parseWith(
+    createServiceSchemaForInterval(context.settings.slotIntervalMinutes),
+    input,
+  );
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  // Duration, buffer and price were checked here, so the column checks are a backstop and not the
+  // reason a caller is told no.
+  return success(
+    await insertService({
+      ...parsed.data,
+      currency:
+        parsed.data.currency ??
+        defaultCurrencyForRegion(context.settings.paymentRegion),
+    }),
+  );
+}
+
+export async function updateService(
+  input: unknown,
+): Promise<ValidationResult<ServiceRow>> {
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return rejected(...context.issues);
+  }
+
+  const parsed = parseWith(
+    updateServiceSchemaForInterval(context.settings.slotIntervalMinutes),
+    input,
+  );
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const { id, ...patch } = parsed.data;
+
+  // The schema already required an identifier; this narrows it for the compiler.
+  if (id === undefined) {
+    return rejected(
+      issue("id", "missing_id", "Must say which service to update"),
+    );
+  }
+
+  const updated = await patchService(id, patch);
+
+  if (!updated) {
+    return rejected(issue("id", NOT_FOUND_CODE, NOT_FOUND_MESSAGE));
+  }
+
+  return success(updated);
+}
