@@ -143,3 +143,37 @@ export async function listServicesWithLedgerActivity(
       .where(inArray(bookings.serviceId, serviceIds)),
   ]);
 
+  const activeLedgerServiceIds = new Set<string>([
+    ...bookingRows.map((row) => row.serviceId),
+    ...paymentRows.map((row) => row.serviceId),
+  ]);
+
+  return serviceRows.map((row) => ({
+    ...row,
+    hasBookingsOrPayments: activeLedgerServiceIds.has(row.id),
+  }));
+}
+
+export async function updateServiceCurrency(
+  id: string,
+  currency: string,
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor.update(services).set({ currency }).where(eq(services.id, id));
+}
+
+export async function deleteServiceById(
+  id: string,
+  executor: DbExecutor = getDb(),
+): Promise<boolean> {
+  try {
+    const removed = await executor
+      .delete(services)
+      .where(eq(services.id, id))
+      .returning({ id: services.id });
+
+    return removed.length > 0;
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
