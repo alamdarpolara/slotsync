@@ -88,3 +88,31 @@ export const toggleServiceActiveSchema = z.object({
 export const deleteServiceSchema = z.object({
   id: serviceIdSchema,
 });
+
+export type DeleteServiceInput = z.infer<typeof deleteServiceSchema>;
+
+// The interval comes from business_settings, which this layer never reads, so it is passed in.
+function durationFitsTheGrid(intervalMinutes: number) {
+  return {
+    message: `Must be a whole number of ${intervalMinutes}-minute slots`,
+    path: ["durationMinutes"],
+  };
+}
+
+// A duration that is not a whole number of intervals leaves a remainder no booking can ever fill.
+export function createServiceSchemaForInterval(intervalMinutes: number) {
+  return createServiceSchema.refine(
+    (service) => service.durationMinutes % intervalMinutes === 0,
+    durationFitsTheGrid(intervalMinutes),
+  );
+}
+
+// A patch that leaves the duration alone has nothing to check; the stored value already fitted.
+export function updateServiceSchemaForInterval(intervalMinutes: number) {
+  return updateServiceSchema.refine(
+    (patch) =>
+      patch.durationMinutes === undefined ||
+      patch.durationMinutes % intervalMinutes === 0,
+    durationFitsTheGrid(intervalMinutes),
+  );
+}
