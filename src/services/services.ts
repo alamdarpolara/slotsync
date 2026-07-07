@@ -132,3 +132,74 @@ export async function updateService(
 
   return success(updated);
 }
+
+export async function toggleServiceActive(
+  input: unknown,
+): Promise<ValidationResult<ServiceRow>> {
+  const parsed = parseWith(toggleServiceActiveSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const toggled = await setServiceActive(parsed.data.id, parsed.data.active);
+
+  if (!toggled) {
+    return rejected(issue("id", NOT_FOUND_CODE, NOT_FOUND_MESSAGE));
+  }
+
+  return success(toggled);
+}
+
+export type DeletedService = {
+  deletedId: string;
+};
+
+export async function deleteService(
+  input: unknown,
+): Promise<ValidationResult<DeletedService>> {
+  const parsed = parseWith(deleteServiceSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const { id } = parsed.data;
+
+  return getDb().transaction(async (executor) => {
+    const existing = await getService(id, executor);
+
+    if (existing === undefined) {
+      return rejected(issue("id", NOT_FOUND_CODE, NOT_FOUND_MESSAGE));
+    }
+
+    const totalBookings = await countBookingsForService(id, executor);
+
+    if (totalBookings > 0) {
+      return rejected(
+        issue(
+          "id",
+          "service_has_bookings",
+          "Cannot delete a service with booking history; retire it instead so historical records stay intact",
+        ),
+      );
+    }
+
+    try {
+      const removed = await deleteServiceById(id, executor);
+
+      if (!removed) {
+        return rejected(issue("id", NOT_FOUND_CODE, NOT_FOUND_MESSAGE));
+      }
+
+      return success({ deletedId: id });
+    } catch (error) {
+      const cause =
+        error !== null && typeof error === "object" && "cause" in error
+          ? (error as { cause?: unknown }).cause
+          : error;
+      const code =
+        cause !== null && typeof cause === "object" && "code" in cause
+          ? (cause as { code?: unknown }).code
+          : undefined;
+
