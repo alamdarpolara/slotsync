@@ -89,3 +89,65 @@ describe("a price from an integer count of minor units", () => {
   it("shows a customer nothing when there is no code at all", () => {
     const { text, warnings } = watched(() => formatPrice(1234, "", EN_US));
 
+    assert.equal(text, null);
+    assert.equal(formatStoredPrice(1234, ""), "1234");
+    assert.deepEqual(warnings, []);
+  });
+
+  it("leaves the separators to the locale and the amount alone", () => {
+    assert.match(formatPrice(123_450, "INR", "de-DE"), /1\.234,50/);
+    assert.match(formatPrice(100_000_000, "INR", "en-IN"), /10,00,000\.00/);
+  });
+
+  it("uses the documented locale when the caller does not name one", () => {
+    assert.equal(
+      formatPrice(123_450, "INR"),
+      formatPrice(123_450, "INR", EN_US),
+    );
+  });
+});
+
+describe("which currency codes have an exponent to divide by", () => {
+  // The money half of the module, cut out by anchors so a refactor that moves them fails here
+  // instead of quietly scanning nothing.
+  const source = readFileSync(
+    join(__dirname, "..", "src", "lib", "format.ts"),
+    "utf8",
+  );
+  const start = source.indexOf("const KNOWN_CURRENCY_CODES");
+  const end = source.indexOf("// Whole unit names");
+  const moneyHalf = source.slice(start, end);
+
+  it("knows the codes in circulation and not the ones that are not", () => {
+    for (const code of ["INR", "USD", "JPY", "KWD", "CLP", "BHD"]) {
+      assert.equal(isKnownCurrency(code), true, code);
+    }
+
+    for (const code of ["XYZ", "AAA", "XTS", "XAU"]) {
+      assert.equal(isKnownCurrency(code), false, code);
+    }
+  });
+
+  it("treats a padded, lower-case, over-long or empty value as unknown", () => {
+    for (const code of ["IN ", "inr", "INRR", "", "123"]) {
+      assert.equal(isKnownCurrency(code), false, JSON.stringify(code));
+    }
+  });
+
+  it("names no currency code in its own source", () => {
+    assert.ok(moneyHalf.length > 400, "the money half was found");
+
+    // String literals only: the comments name INR, JPY and KWD in prose, which is documentation
+    // rather than a rule the code follows.
+    const literals = [
+      ...moneyHalf.matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`/g),
+    ].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
+
+    assert.deepEqual(
+      literals.filter((value) => /^[A-Z]{3}$/.test(value)),
+      [],
+      "a code list in this file could only drift from Intl's",
+    );
+    assert.match(moneyHalf, /Intl\.supportedValuesOf\("currency"\)/);
+  });
+
