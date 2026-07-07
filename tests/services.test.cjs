@@ -165,3 +165,67 @@ describe("updating a service", () => {
   });
 });
 
+describe("a duration that does not fit the booking grid", () => {
+  it("refuses a duration that is not a whole number of slot intervals", async () => {
+    const result = await serviceActions.createService({
+      ...haircut,
+      name: "Shave",
+      durationMinutes: 45,
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.equal(result.issues[0].path, "durationMinutes");
+    assert.match(result.issues[0].message, /whole number of 30-minute slots/);
+  });
+
+  it("refuses an update that would break the interval", async () => {
+    const result = await serviceActions.updateService({
+      id: observed.created.data.id,
+      durationMinutes: 45,
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.equal(result.issues[0].path, "durationMinutes");
+  });
+
+  it("accepts an update that leaves the duration alone", async () => {
+    const result = await serviceActions.updateService({
+      id: observed.created.data.id,
+      bufferMinutes: 15,
+    });
+
+    assert.equal(result.status, "ok");
+    assert.equal(result.data.durationMinutes, 60);
+  });
+
+  it("still wrote only the one service", async () => {
+    assert.equal((await counts()).services, 1);
+  });
+});
+
+describe("the owner read path", () => {
+  it("lists a deactivated service too, because the owner manages the whole catalogue", async () => {
+    const off = await serviceActions.toggleServiceActive({
+      id: observed.created.data.id,
+      active: false,
+    });
+
+    assert.equal(off.data.active, false);
+
+    const list = await catalogueService.listServicesForOwner();
+
+    assert.equal(list.length, 1);
+    assert.equal(list[0].id, observed.created.data.id);
+  });
+
+  it("reports the price the last update stored", async () => {
+    const [service] = await catalogueService.listServicesForOwner();
+
+    assert.equal(service.price, 70000);
+  });
+
+  it("takes no input, so there is nothing to validate and no second authorization path", () => {
+    assert.equal(catalogueService.listServicesForOwner.length, 0);
+  });
+});
+
