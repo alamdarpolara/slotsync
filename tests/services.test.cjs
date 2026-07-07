@@ -298,3 +298,74 @@ describe("a currency code the price cannot be formatted from", () => {
     assert.equal(result.issues[0].path, "currency");
   });
 
+  it("refuses a lower-case code for its shape rather than for the catalogue", async () => {
+    const result = await serviceActions.createService({
+      ...haircut,
+      name: "Token",
+      currency: "inr",
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.match(result.issues[0].message, /three-letter currency code/);
+  });
+
+  it("wrote nothing while refusing", async () => {
+    assert.equal((await counts()).services, 1);
+  });
+
+  it("accepts a code with no minor unit, because the exponent is Intl's", async () => {
+    const result = await serviceActions.createService({
+      ...haircut,
+      name: "Trim",
+      price: 1234,
+      currency: "JPY",
+    });
+
+    assert.equal(result.status, "ok", JSON.stringify(result));
+    assert.equal(result.data.currency, "JPY");
+    assert.equal(result.data.price, 1234);
+  });
+
+  it("accepts a code with three for the same reason", async () => {
+    const result = await serviceActions.updateService({
+      id: observed.created.data.id,
+      currency: "KWD",
+    });
+
+    assert.equal(result.status, "ok", JSON.stringify(result));
+    assert.equal(result.data.currency, "KWD");
+  });
+
+  it("flags stored unformattable currencies and off-grid durations on the owner read path once per read", async () => {
+    await db.delete(schema.services);
+
+    const healthy = await addService({
+      name: "Alpha Trim",
+      durationMinutes: 60,
+      price: 65000,
+      currency: "INR",
+      active: true,
+    });
+    const badCurrencyOne = await addService({
+      name: "Beta Token",
+      durationMinutes: 30,
+      price: 12500,
+      currency: "XYZ",
+      active: true,
+    });
+    const badCurrencyRetired = await addService({
+      name: "Gamma Voucher",
+      durationMinutes: 30,
+      price: 500,
+      currency: "XYZ",
+      active: false,
+    });
+    const paddedAndOffGrid = await addService({
+      name: "Delta Custom",
+      durationMinutes: 45,
+      price: 900,
+      currency: "IN",
+      active: true,
+    });
+
+    const findings = [];
