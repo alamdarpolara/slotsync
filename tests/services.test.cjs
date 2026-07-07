@@ -229,3 +229,72 @@ describe("the owner read path", () => {
   });
 });
 
+describe("a business that has not been set up", () => {
+  before(async () => {
+    await db.delete(schema.businessSettings);
+  });
+
+  it("refuses to create a service rather than guess an interval", async () => {
+    const result = await serviceActions.createService({
+      ...haircut,
+      name: "Shave",
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.equal(result.issues[0].code, "settings_missing");
+  });
+
+  it("refuses to update a service for the same reason", async () => {
+    const result = await serviceActions.updateService({
+      id: observed.created.data.id,
+      price: 1,
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.equal(result.issues[0].code, "settings_missing");
+  });
+
+  it("still toggles a service, because the flag does not depend on the grid", async () => {
+    const result = await serviceActions.toggleServiceActive({
+      id: observed.created.data.id,
+      active: true,
+    });
+
+    assert.equal(result.status, "ok");
+  });
+});
+
+describe("a currency code the price cannot be formatted from", () => {
+  // The previous block deleted the settings row, and the interval it carries is what a create is
+  // validated against, so it comes back before anything here is written.
+  before(async () => {
+    await seedBusiness(TIMEZONE);
+  });
+
+  after(async () => {
+    await db.delete(schema.services);
+  });
+
+  it("refuses a code that is three letters and means nothing", async () => {
+    const result = await serviceActions.createService({
+      ...haircut,
+      name: "Token",
+      currency: "XYZ",
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.equal(result.issues[0].path, "currency");
+    assert.match(result.issues[0].message, /recognised currency code/);
+  });
+
+  it("refuses the same code in an update whose every other field is sound", async () => {
+    const result = await serviceActions.updateService({
+      id: observed.created.data.id,
+      currency: "XYZ",
+      price: 70000,
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.equal(result.issues[0].path, "currency");
+  });
+
