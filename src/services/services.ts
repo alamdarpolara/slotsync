@@ -203,3 +203,67 @@ export async function deleteService(
           ? (cause as { code?: unknown }).code
           : undefined;
 
+      if (code === "23503") {
+        return rejected(
+          issue(
+            "id",
+            "service_has_bookings",
+            "Cannot delete a service with booking history; retire it instead so historical records stay intact",
+          ),
+        );
+      }
+
+      throw error;
+    }
+  });
+}
+
+function warnUnformattablePrices(finding: OwnerUnformattablePrices): void {
+  const services =
+    finding.serviceCount === 1
+      ? "1 service"
+      : `${finding.serviceCount} services`;
+
+  logger.warn("catalogue.unformattable_prices", {
+    serviceCount: finding.serviceCount,
+    codes: finding.codes,
+    message: `Owner catalogue cannot format a price for ${services}: no exponent is known for ${finding.codes.join(", ")}. Stored as ${finding.storedPrices.join(", ")}.`,
+  });
+}
+
+function projectOwnerServices(
+  rows: ServiceRow[],
+  slotIntervalMinutes: number | null,
+  bookingCounts: ReadonlyMap<string, number>,
+  options: OwnerServicesOptions,
+): OwnerServiceRow[] {
+  const projected = rows.map((row) => {
+    const formattedPrice = formatPrice(row.price, row.currency);
+
+    return {
+      ...row,
+      priceFormattable: formattedPrice !== null,
+      formattedPrice,
+      storedPriceLabel: formatStoredPrice(row.price, row.currency),
+      fitsGrid:
+        slotIntervalMinutes === null
+          ? null
+          : fitsSlotGrid(row.durationMinutes, slotIntervalMinutes),
+      bookingCount: bookingCounts.get(row.id) ?? 0,
+    };
+  });
+
+  const unformattable = projected.filter(
+    (service) => !service.priceFormattable,
+  );
+
+  if (unformattable.length > 0) {
+    (options.onUnformattablePrices ?? warnUnformattablePrices)({
+      codes: [...new Set(unformattable.map((service) => service.currency))],
+      serviceCount: unformattable.length,
+      storedPrices: unformattable.map((service) => service.storedPriceLabel),
+    });
+  }
+
+  return projected;
+}
