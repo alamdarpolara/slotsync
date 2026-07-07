@@ -267,3 +267,49 @@ function projectOwnerServices(
 
   return projected;
 }
+
+export async function readOwnerCatalogue(
+  options: OwnerServicesOptions = {},
+): Promise<OwnerCatalogueRead> {
+  const [rows, settings] = await Promise.all([
+    listServices({ activeOnly: false }),
+    readBusinessSettings(),
+  ]);
+  const bookingCounts = await countBookingsByServiceIds(
+    rows.map((row) => row.id),
+  );
+  const slotIntervalMinutes = settings ? settings.slotIntervalMinutes : null;
+  const paymentRegion = settings?.paymentRegion ?? null;
+
+  return {
+    business: {
+      configured: settings !== undefined && isKnownTimezone(settings.timezone),
+      businessName: settings?.businessName ?? null,
+      timezone: settings?.timezone ?? null,
+      slotIntervalMinutes,
+    },
+    paymentRegion,
+    defaultCurrency: defaultCurrencyForRegion(paymentRegion ?? "worldwide"),
+    services: projectOwnerServices(
+      rows,
+      slotIntervalMinutes,
+      bookingCounts,
+      options,
+    ),
+  };
+}
+
+// The owner manages the whole catalogue, so this lists the services hidden from the public page too.
+// A server component reads it behind its own requireOwner(); it is deliberately not an action, so
+// there is one authorization path for the read rather than two.
+export async function listServicesForOwner(
+  options: OwnerServicesOptions = {},
+): Promise<OwnerServiceRow[]> {
+  return (await readOwnerCatalogue(options)).services;
+}
+
+// The public page offers what a customer can book, so a retired service is not in this list and no
+// template can render one by accident. The query already filters; this is the name for that half.
+export async function listBookableServices(): Promise<ServiceRow[]> {
+  return listServices({ activeOnly: true });
+}
