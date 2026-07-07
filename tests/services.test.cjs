@@ -91,3 +91,77 @@ describe("creating a service", () => {
     assert.equal(result.issues[0].path, "bufferMinutes");
   });
 });
+
+describe("toggling a service", () => {
+  it("deactivates it", async () => {
+    observed.off = await serviceActions.toggleServiceActive({
+      id: observed.created.data.id,
+      active: false,
+    });
+
+    assert.equal(observed.off.status, "ok");
+    assert.equal(observed.off.data.active, false);
+  });
+
+  it("returns it to the state it started in when toggled twice", async () => {
+    const on = await serviceActions.toggleServiceActive({
+      id: observed.created.data.id,
+      active: true,
+    });
+
+    assert.equal(on.status, "ok");
+    assert.equal(on.data.active, observed.created.data.active);
+  });
+
+  it("sets the flag the caller asked for rather than flipping what is stored", async () => {
+    const again = await serviceActions.toggleServiceActive({
+      id: observed.created.data.id,
+      active: true,
+    });
+
+    assert.equal(again.data.active, true);
+  });
+});
+
+describe("updating a service", () => {
+  it("lets the owner update a price", async () => {
+    observed.updated = await serviceActions.updateService({
+      id: observed.created.data.id,
+      price: 70000,
+    });
+
+    assert.equal(observed.updated.status, "ok");
+    assert.equal(observed.updated.data.price, 70000);
+  });
+
+  it("leaves the other fields alone", () => {
+    assert.equal(observed.updated.data.name, "Haircut");
+    assert.equal(observed.updated.data.durationMinutes, 60);
+    assert.equal(observed.updated.data.bufferMinutes, 10);
+  });
+
+  it("refuses a malformed identifier before it reaches the database", async () => {
+    const result = await serviceActions.updateService({
+      id: "not-a-uuid",
+      price: 1,
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.equal(result.issues[0].path, "id");
+  });
+
+  it("reports a service that does not exist as a field issue", async () => {
+    const result = await serviceActions.updateService({
+      id: ABSENT_ID,
+      price: 1,
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.equal(result.issues[0].code, "not_found");
+  });
+
+  it("wrote only the one service", async () => {
+    assert.equal((await counts()).services, 1);
+  });
+});
+
