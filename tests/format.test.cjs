@@ -204,3 +204,52 @@ describe("which currency codes have an exponent to divide by", () => {
   });
 });
 
+describe("a duration from a count of minutes", () => {
+  it("names half an hour in minutes", () => {
+    assert.equal(formatDuration(30), "30 minutes");
+  });
+
+  it("names an hour as an hour, not as sixty minutes", () => {
+    assert.equal(formatDuration(60), "1 hour");
+  });
+
+  it("names both parts of an hour and a half", () => {
+    assert.equal(formatDuration(90), "1 hour 30 minutes");
+  });
+
+  it("leaves out a part that is zero", () => {
+    assert.equal(formatDuration(45), "45 minutes");
+    assert.equal(formatDuration(120), "2 hours");
+    assert.equal(formatDuration(0), "0 minutes");
+  });
+
+  it("follows the locale in the unit names too", () => {
+    assert.equal(formatDuration(90, "de-DE"), "1 Stunde 30 Minuten");
+  });
+});
+
+describe("a local date as a full day", () => {
+  it("names the weekday, the month and the year", () => {
+    assert.equal(formatDate("2027-06-15", EN_US), "Tuesday, June 15, 2027");
+  });
+
+  it("keeps the day it was given across a year boundary", () => {
+    // A bare date parsed in the host's zone would show the 31st of December where the process runs
+    // west of UTC, so the year boundary is where a shift would be visible.
+    assert.equal(formatDate("2027-01-01", EN_US), "Friday, January 1, 2027");
+    assert.equal(
+      formatDate("2026-12-31", EN_US),
+      "Thursday, December 31, 2026",
+    );
+  });
+
+  it("follows the locale in the day and month names", () => {
+    assert.equal(formatDate("2027-06-15", "de-DE"), "Dienstag, 15. Juni 2027");
+  });
+
+  it("refuses something that is not a date at all", () => {
+    assert.throws(() => formatDate("banana", EN_US), RangeError);
+    assert.throws(() => formatDate("", EN_US), RangeError);
+  });
+});
+
