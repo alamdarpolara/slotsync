@@ -253,3 +253,44 @@ describe("a local date as a full day", () => {
   });
 });
 
+describe("a zone named with the offset it has at an instant", () => {
+  const KOLKATA = "Asia/Kolkata";
+  const NEW_YORK = "America/New_York";
+
+  it("gives the long name and the offset together", () => {
+    assert.equal(
+      formatZoneLabel(KOLKATA, new Date("2027-06-15T06:30:00Z"), EN_US),
+      "India Standard Time (GMT+05:30)",
+    );
+  });
+
+  it("answers with the offset that instant has, not the zone's usual one", () => {
+    assert.equal(
+      formatZoneLabel(NEW_YORK, new Date("2027-01-15T17:00:00Z"), EN_US),
+      "Eastern Standard Time (GMT-05:00)",
+    );
+    assert.equal(
+      formatZoneLabel(NEW_YORK, new Date("2027-06-15T16:00:00Z"), EN_US),
+      "Eastern Daylight Time (GMT-04:00)",
+    );
+  });
+
+  it("does not repeat an offset that already is the name", () => {
+    assert.equal(
+      formatZoneLabel("Etc/GMT-5", new Date("2027-06-15T07:00:00Z"), EN_US),
+      "GMT+05:00",
+    );
+  });
+
+  it("refuses a zone Intl does not know rather than guessing", () => {
+    assert.throws(
+      () =>
+        formatZoneLabel(
+          "Mars/Olympus",
+          new Date("2027-06-15T12:00:00Z"),
+          EN_US,
+        ),
+      RangeError,
+    );
+  });
+});
