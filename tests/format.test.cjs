@@ -151,3 +151,56 @@ describe("which currency codes have an exponent to divide by", () => {
     assert.match(moneyHalf, /Intl\.supportedValuesOf\("currency"\)/);
   });
 
+  it("formats every code Intl supports, taking each exponent from Intl", () => {
+    const codes = Intl.supportedValuesOf("currency");
+
+    assert.ok(codes.length > 100, `${codes.length} codes`);
+
+    const exponents = new Set();
+
+    for (const code of codes) {
+      assert.equal(isKnownCurrency(code), true, code);
+
+      const formatter = new Intl.NumberFormat(EN_US, {
+        style: "currency",
+        currency: code,
+      });
+      const digits = formatter.resolvedOptions().maximumFractionDigits;
+
+      exponents.add(digits);
+      assert.equal(
+        formatPrice(123_456, code, EN_US),
+        formatter.format(123_456 / 10 ** digits),
+        code,
+      );
+    }
+
+    // Three different exponents across the catalogue, none of them written down here.
+    assert.deepEqual([...exponents].sort(), [0, 2, 3]);
+  });
+
+  it("leaves a yen amount whole", () => {
+    assert.equal(formatPrice(1234, "JPY", EN_US), "¥1,234");
+    assert.equal(formatPrice(0, "JPY", EN_US), "¥0");
+  });
+
+  it("does the same for zero-decimal codes this file never mentions", () => {
+    // A code Intl shows as its own symbol is separated from the amount by a no-break space, which
+    // is ICU's punctuation rather than this module's: the stored label below uses a plain one.
+    assert.equal(formatPrice(123_456, "CLP", EN_US), "CLP\u00A0123,456");
+    assert.equal(formatPrice(123_456, "RWF", EN_US), "RWF\u00A0123,456");
+  });
+
+  it("divides by a thousand for three-decimal codes it never mentions either", () => {
+    assert.equal(formatPrice(123_456, "BHD", EN_US), "BHD\u00A0123.456");
+    assert.equal(formatPrice(123_456, "OMR", EN_US), "OMR\u00A0123.456");
+  });
+
+  it("puts a plain space in the stored label, so the two are distinguishable", () => {
+    const stored = formatStoredPrice(123_450, "XYZ");
+
+    assert.ok(!stored.includes("\u00A0"), JSON.stringify(stored));
+    assert.equal(stored, "XYZ 123450");
+  });
+});
+
