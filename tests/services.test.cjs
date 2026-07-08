@@ -369,3 +369,76 @@ describe("a currency code the price cannot be formatted from", () => {
     });
 
     const findings = [];
+    const catalogue = await catalogueService.readOwnerCatalogue({
+      onUnformattablePrices: (finding) => findings.push(finding),
+    });
+
+    assert.deepEqual(catalogue.business, {
+      configured: true,
+      businessName: "Acceptance Studio",
+      timezone: TIMEZONE,
+      slotIntervalMinutes: 30,
+    });
+    assert.equal(catalogue.services.length, 4);
+
+    // Reported once for the whole read, with distinct codes in catalogue order and undivided labels.
+    assert.equal(findings.length, 1);
+    assert.deepEqual(findings[0], {
+      codes: ["XYZ", "IN "],
+      serviceCount: 3,
+      storedPrices: ["XYZ 12500", "IN 900", "XYZ 500"],
+    });
+
+    const byId = new Map(catalogue.services.map((row) => [row.id, row]));
+
+    assert.equal(byId.get(healthy.id).priceFormattable, true);
+    assert.equal(byId.get(healthy.id).formattedPrice, "₹650.00");
+    assert.equal(byId.get(healthy.id).storedPriceLabel, "INR 65000");
+    assert.equal(byId.get(healthy.id).fitsGrid, true);
+
+    assert.equal(byId.get(badCurrencyOne.id).priceFormattable, false);
+    assert.equal(byId.get(badCurrencyOne.id).formattedPrice, null);
+    assert.equal(byId.get(badCurrencyOne.id).storedPriceLabel, "XYZ 12500");
+    assert.equal(byId.get(badCurrencyOne.id).fitsGrid, true);
+
+    assert.equal(byId.get(badCurrencyRetired.id).active, false);
+    assert.equal(byId.get(badCurrencyRetired.id).priceFormattable, false);
+
+    assert.equal(byId.get(paddedAndOffGrid.id).priceFormattable, false);
+    assert.equal(byId.get(paddedAndOffGrid.id).storedPriceLabel, "IN 900");
+    assert.equal(byId.get(paddedAndOffGrid.id).fitsGrid, false);
+  });
+
+  it("clears the owner warnings once the stored row is repaired, and reports fitsGrid null when unconfigured", async () => {
+    await db.delete(schema.services);
+
+    const broken = await addService({
+      name: "Legacy Cut",
+      durationMinutes: 45,
+      price: 50000,
+      currency: "XYZ",
+      active: true,
+    });
+
+    const repaired = await serviceActions.updateService({
+      id: broken.id,
+      durationMinutes: 60,
+      currency: "INR",
+    });
+
+    assert.equal(repaired.status, "ok", JSON.stringify(repaired));
+
+    const cleanFindings = [];
+    const afterRepair = await catalogueService.listServicesForOwner({
+      onUnformattablePrices: (finding) => cleanFindings.push(finding),
+    });
+
+    assert.equal(cleanFindings.length, 0);
+    assert.equal(afterRepair.length, 1);
+    assert.equal(afterRepair[0].priceFormattable, true);
+    assert.equal(afterRepair[0].formattedPrice, "₹500.00");
+    assert.equal(afterRepair[0].fitsGrid, true);
+
+    await db.delete(schema.businessSettings);
+    const unconfigured = await catalogueService.readOwnerCatalogue();
+
