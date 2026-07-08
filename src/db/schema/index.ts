@@ -1,2 +1,3 @@
 // Barrel for the schema layer; domain modules join these exports as they arrive.
 export * from "./helpers";
+export * from "./services";
