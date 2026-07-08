@@ -442,3 +442,8 @@ describe("a currency code the price cannot be formatted from", () => {
     await db.delete(schema.businessSettings);
     const unconfigured = await catalogueService.readOwnerCatalogue();
 
+    assert.equal(unconfigured.business.configured, false);
+    assert.equal(unconfigured.business.slotIntervalMinutes, null);
+    assert.equal(unconfigured.services[0].fitsGrid, null);
+  });
+});
