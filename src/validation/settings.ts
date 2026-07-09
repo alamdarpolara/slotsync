@@ -79,3 +79,64 @@ export const holdMinutesSchema = z
   .min(MIN_HOLD_MINUTES, `Must be at least ${MIN_HOLD_MINUTES} minutes`)
   .max(MAX_HOLD_MINUTES, `Must be ${MAX_HOLD_MINUTES} minutes or fewer`);
 
+export const minBookingNoticeMinutesSchema = z
+  .number({ error: "Must be a whole number of minutes" })
+  .int("Must be a whole number of minutes")
+  .min(0, "Must be 0 minutes or more")
+  .max(
+    MAX_BOOKING_NOTICE_MINUTES,
+    `Must be ${MAX_BOOKING_NOTICE_MINUTES} minutes (7 days) or fewer`,
+  );
+
+export const maxBookingHorizonDaysSchema = z
+  .number({ error: "Must be a whole number of days" })
+  .int("Must be a whole number of days")
+  .min(
+    MIN_BOOKING_HORIZON_DAYS,
+    `Must be at least ${MIN_BOOKING_HORIZON_DAYS} days`,
+  )
+  .max(
+    MAX_BOOKING_HORIZON_DAYS,
+    `Must be ${MAX_BOOKING_HORIZON_DAYS} days or fewer`,
+  );
+
+export const paymentRegionSchema = z.enum(PAYMENT_REGIONS, {
+  error: "Must choose India or Worldwide",
+});
+
+export const defaultClockFormatSchema = z.enum(CLOCK_FORMATS, {
+  error: "Must choose 24h or 12h",
+});
+
+export const cancellationPolicyTextSchema = z
+  .string({ error: "Must be text" })
+  .trim()
+  .max(280, "Must be 280 characters or fewer");
+
+export const updateBusinessSettingsSchema = z.object({
+  businessName: businessNameSchema,
+  businessTagline: businessTaglineSchema.optional(),
+  contactEmail: optionalContactEmailSchema.optional(),
+  contactPhone: optionalContactPhoneSchema.optional(),
+  studioLocationText: studioLocationTextSchema.optional(),
+  bookingBannerText: bookingBannerTextSchema.optional(),
+  studioClosed: z.boolean().optional(),
+  studioClosureMessage: studioClosureMessageSchema.optional(),
+  timezone: businessTimezoneSchema,
+  paymentRegion: paymentRegionSchema.optional(),
+  defaultClockFormat: defaultClockFormatSchema.optional(),
+  slotIntervalMinutes: slotIntervalMinutesSchema,
+  holdMinutes: holdMinutesSchema,
+  minBookingNoticeMinutes: minBookingNoticeMinutesSchema.optional(),
+  maxBookingHorizonDays: maxBookingHorizonDaysSchema.optional(),
+  showBookingInsights: z.boolean().optional(),
+  showVisitorTimezoneToggle: z.boolean().optional(),
+  emailRemindersEnabled: z.boolean().optional(),
+  whatsappRemindersEnabled: z.boolean().optional(),
+  cancellationPolicyText: cancellationPolicyTextSchema.optional(),
+  confirmBookedServiceCurrencyChange: z.boolean().optional(),
+});
+
+export type UpdateBusinessSettingsInput = z.infer<
+  typeof updateBusinessSettingsSchema
+>;
