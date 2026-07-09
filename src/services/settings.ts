@@ -92,3 +92,68 @@ export type OwnerSettingsRead = {
     inAppRunning: boolean;
   };
 };
+
+function computeBookedServiceImpact(
+  ledgerServices: readonly ServiceLedgerActivityRow[],
+): Record<PaymentRegion, BookedServiceRegionImpact> {
+  const impactFor = (region: PaymentRegion): BookedServiceRegionImpact => {
+    const affected = ledgerServices.filter(
+      (svc) =>
+        svc.hasBookingsOrPayments &&
+        resolveServiceCurrencyForRegion(region, svc.currency) !==
+          svc.currency.trim().toUpperCase(),
+    );
+    return {
+      count: affected.length,
+      serviceNames: affected.map((svc) => svc.name),
+    };
+  };
+
+  return {
+    india: impactFor("india"),
+    worldwide: impactFor("worldwide"),
+  };
+}
+
+export async function readOwnerSettings(
+  options: { now?: Date } = {},
+): Promise<OwnerSettingsRead> {
+  const now = options.now ?? new Date();
+  const [stored, allServices, ledgerServices] = await Promise.all([
+    getSettings(),
+    listServices({ activeOnly: false }),
+    listServicesWithLedgerActivity(),
+  ]);
+  const gate = readInAppSchedulerGate();
+  const bookedServiceImpact = computeBookedServiceImpact(ledgerServices);
+
+  if (stored === undefined) {
+    return {
+      configured: false,
+      values: {
+        businessName: "",
+        businessTagline: "",
+        contactEmail: "",
+        contactPhone: "",
+        studioLocationText: "",
+        bookingBannerText: "",
+        studioClosed: false,
+        studioClosureMessage: "",
+        timezone: "UTC",
+        paymentRegion: inferPaymentRegionFromCurrencies(
+          allServices.map((svc) => svc.currency),
+        ),
+        defaultClockFormat: "24h",
+        slotIntervalMinutes: 30,
+        holdMinutes: HOLD_MINUTES,
+        minBookingNoticeMinutes: DEFAULT_MIN_BOOKING_NOTICE_MINUTES,
+        maxBookingHorizonDays: DEFAULT_MAX_BOOKING_HORIZON_DAYS,
+        showBookingInsights: true,
+        showVisitorTimezoneToggle: true,
+        emailRemindersEnabled: true,
+        whatsappRemindersEnabled: true,
+        cancellationPolicyText: "",
+      },
+      zoneLabel: null,
+      today: null,
+      misalignedServicesCount: 0,
