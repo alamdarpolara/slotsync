@@ -222,3 +222,77 @@ export async function readOwnerSettings(
   };
 }
 
+export async function saveBusinessSettings(
+  input: unknown,
+  options: { now?: Date } = {},
+): Promise<ValidationResult<SavedBusinessSettings>> {
+  const parsed = parseWith(updateBusinessSettingsSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const now = options.now ?? new Date();
+
+  return getDb().transaction(async (executor) => {
+    const [existing, ledgerServices] = await Promise.all([
+      getSettings(executor),
+      listServicesWithLedgerActivity(executor),
+    ]);
+
+    const targetRegion: PaymentRegion =
+      parsed.data.paymentRegion ??
+      existing?.paymentRegion ??
+      inferPaymentRegionFromCurrencies(
+        ledgerServices.map((svc) => svc.currency),
+      );
+
+    let updatedServicesCount = 0;
+
+    if (parsed.data.paymentRegion !== undefined) {
+      const pendingChanges = ledgerServices
+        .map((svc) => ({
+          svc,
+          nextCurrency: resolveServiceCurrencyForRegion(
+            targetRegion,
+            svc.currency,
+          ),
+        }))
+        .filter(
+          ({ svc, nextCurrency }) =>
+            nextCurrency !== svc.currency.trim().toUpperCase(),
+        );
+
+      const bookedChanges = pendingChanges.filter(
+        ({ svc }) => svc.hasBookingsOrPayments,
+      );
+
+      if (
+        bookedChanges.length > 0 &&
+        parsed.data.confirmBookedServiceCurrencyChange !== true
+      ) {
+        const names = bookedChanges
+          .map(({ svc }) => `“${svc.name}”`)
+          .join(", ");
+        const verb =
+          bookedChanges.length === 1 ? "already has" : "already have";
+
+        return rejected(
+          issue(
+            "paymentRegion",
+            "confirm_booked_service_currency_change",
+            `Warning: ${names} ${verb} bookings or payments. Confirm before switching payment region so their currency is updated for future bookings while past payment records stay unchanged.`,
+          ),
+        );
+      }
+
+      for (const change of pendingChanges) {
+        await updateServiceCurrency(
+          change.svc.id,
+          change.nextCurrency,
+          executor,
+        );
+        updatedServicesCount += 1;
+      }
+    }
+
