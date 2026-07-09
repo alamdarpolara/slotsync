@@ -72,3 +72,40 @@ export async function readBusinessContext(
   const clockFormat: ClockFormat =
     settings.defaultClockFormat === "12h" ? "12h" : "24h";
 
+  return {
+    ok: true,
+    settings: {
+      businessName: settings.businessName,
+      businessTagline: settings.businessTagline ?? "",
+      contactEmail: settings.contactEmail ?? "",
+      contactPhone: settings.contactPhone ?? "",
+      studioLocationText: settings.studioLocationText ?? "",
+      bookingBannerText: settings.bookingBannerText ?? "",
+      studioClosed: settings.studioClosed ?? false,
+      studioClosureMessage: settings.studioClosureMessage ?? "",
+      timezone: settings.timezone,
+      paymentRegion: settings.paymentRegion,
+      defaultClockFormat: clockFormat,
+      slotIntervalMinutes: settings.slotIntervalMinutes,
+      holdMinutes:
+        Number.isInteger(settings.holdMinutes) && settings.holdMinutes > 0
+          ? settings.holdMinutes
+          : HOLD_MINUTES,
+      minBookingNoticeMinutes:
+        Number.isInteger(settings.minBookingNoticeMinutes) &&
+        settings.minBookingNoticeMinutes >= 0
+          ? settings.minBookingNoticeMinutes
+          : DEFAULT_MIN_BOOKING_NOTICE_MINUTES,
+      maxBookingHorizonDays:
+        Number.isInteger(settings.maxBookingHorizonDays) &&
+        settings.maxBookingHorizonDays >= 7
+          ? settings.maxBookingHorizonDays
+          : DEFAULT_MAX_BOOKING_HORIZON_DAYS,
+      showBookingInsights: settings.showBookingInsights ?? true,
+      showVisitorTimezoneToggle: settings.showVisitorTimezoneToggle ?? true,
+      emailRemindersEnabled: settings.emailRemindersEnabled ?? true,
+      whatsappRemindersEnabled: settings.whatsappRemindersEnabled ?? true,
+      cancellationPolicyText: settings.cancellationPolicyText ?? "",
+    },
+  };
+}
