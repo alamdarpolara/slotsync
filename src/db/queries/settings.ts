@@ -65,3 +65,65 @@ export async function upsertSettings(
   try {
     const existing = await getSettings(executor);
 
+    if (existing !== undefined) {
+      const [updated] = await executor
+        .update(businessSettings)
+        .set({
+          businessName: input.businessName,
+          businessTagline: input.businessTagline,
+          contactEmail: input.contactEmail,
+          contactPhone: input.contactPhone,
+          studioLocationText: input.studioLocationText,
+          bookingBannerText: input.bookingBannerText,
+          studioClosed: input.studioClosed,
+          studioClosureMessage: input.studioClosureMessage,
+          timezone: input.timezone,
+          paymentRegion: input.paymentRegion,
+          defaultClockFormat: input.defaultClockFormat,
+          slotIntervalMinutes: input.slotIntervalMinutes,
+          holdMinutes: input.holdMinutes,
+          minBookingNoticeMinutes: input.minBookingNoticeMinutes,
+          maxBookingHorizonDays: input.maxBookingHorizonDays,
+          showBookingInsights: input.showBookingInsights,
+          showVisitorTimezoneToggle: input.showVisitorTimezoneToggle,
+          emailRemindersEnabled: input.emailRemindersEnabled,
+          whatsappRemindersEnabled: input.whatsappRemindersEnabled,
+          cancellationPolicyText: input.cancellationPolicyText,
+        })
+        .where(eq(businessSettings.id, existing.id))
+        .returning();
+
+      return updated ?? existing;
+    }
+
+    const inserted = await executor
+      .insert(businessSettings)
+      .values({
+        businessName: input.businessName,
+        businessTagline: input.businessTagline,
+        contactEmail: input.contactEmail,
+        contactPhone: input.contactPhone,
+        studioLocationText: input.studioLocationText,
+        bookingBannerText: input.bookingBannerText,
+        studioClosed: input.studioClosed,
+        studioClosureMessage: input.studioClosureMessage,
+        timezone: input.timezone,
+        paymentRegion: input.paymentRegion,
+        defaultClockFormat: input.defaultClockFormat,
+        slotIntervalMinutes: input.slotIntervalMinutes,
+        holdMinutes: input.holdMinutes,
+        minBookingNoticeMinutes: input.minBookingNoticeMinutes,
+        maxBookingHorizonDays: input.maxBookingHorizonDays,
+        showBookingInsights: input.showBookingInsights,
+        showVisitorTimezoneToggle: input.showVisitorTimezoneToggle,
+        emailRemindersEnabled: input.emailRemindersEnabled,
+        whatsappRemindersEnabled: input.whatsappRemindersEnabled,
+        cancellationPolicyText: input.cancellationPolicyText,
+      })
+      .returning();
+
+    return insertedRow(inserted, "business settings insert");
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
