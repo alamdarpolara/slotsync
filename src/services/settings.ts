@@ -157,3 +157,68 @@ export async function readOwnerSettings(
       zoneLabel: null,
       today: null,
       misalignedServicesCount: 0,
+      bookedServiceImpact,
+      timezones: supportedTimezones(),
+      integrations: readIntegrationStatusSummary(),
+      scheduler: {
+        inAppGateEnabled: gate.enabled,
+        inAppGateReason: gate.reason,
+        inAppRunning: isInAppSchedulerRunning(),
+      },
+    };
+  }
+
+  const validZone = isKnownTimezone(stored.timezone);
+  const today = validZone ? todayIn(stored.timezone, now) : null;
+  const zoneLabel =
+    validZone && today !== null ? zoneLabelFor(stored.timezone, today) : null;
+  const holdMinutes =
+    Number.isInteger(stored.holdMinutes) && stored.holdMinutes > 0
+      ? stored.holdMinutes
+      : HOLD_MINUTES;
+  const misalignedServicesCount = allServices.filter(
+    (svc) => svc.durationMinutes % stored.slotIntervalMinutes !== 0,
+  ).length;
+  const defaultClockFormat: ClockFormat =
+    stored.defaultClockFormat === "12h" ? "12h" : "24h";
+
+  return {
+    configured: validZone,
+    values: {
+      businessName: stored.businessName,
+      businessTagline: stored.businessTagline ?? "",
+      contactEmail: stored.contactEmail ?? "",
+      contactPhone: stored.contactPhone ?? "",
+      studioLocationText: stored.studioLocationText ?? "",
+      bookingBannerText: stored.bookingBannerText ?? "",
+      studioClosed: stored.studioClosed ?? false,
+      studioClosureMessage: stored.studioClosureMessage ?? "",
+      timezone: stored.timezone,
+      paymentRegion: stored.paymentRegion,
+      defaultClockFormat,
+      slotIntervalMinutes: stored.slotIntervalMinutes,
+      holdMinutes,
+      minBookingNoticeMinutes:
+        stored.minBookingNoticeMinutes ?? DEFAULT_MIN_BOOKING_NOTICE_MINUTES,
+      maxBookingHorizonDays:
+        stored.maxBookingHorizonDays ?? DEFAULT_MAX_BOOKING_HORIZON_DAYS,
+      showBookingInsights: stored.showBookingInsights ?? true,
+      showVisitorTimezoneToggle: stored.showVisitorTimezoneToggle ?? true,
+      emailRemindersEnabled: stored.emailRemindersEnabled ?? true,
+      whatsappRemindersEnabled: stored.whatsappRemindersEnabled ?? true,
+      cancellationPolicyText: stored.cancellationPolicyText ?? "",
+    },
+    zoneLabel,
+    today,
+    misalignedServicesCount,
+    bookedServiceImpact,
+    timezones: supportedTimezones(),
+    integrations: readIntegrationStatusSummary(),
+    scheduler: {
+      inAppGateEnabled: gate.enabled,
+      inAppGateReason: gate.reason,
+      inAppRunning: isInAppSchedulerRunning(),
+    },
+  };
+}
+
