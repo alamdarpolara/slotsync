@@ -288,3 +288,16 @@ describe("Features 1 & 6 — /dashboard/settings Day-1 bootstrap, holdMinutes pr
     assert.equal(sweepRun.status, "ok");
     assert.equal(typeof sweepRun.data.expiredHolds, "number");
 
+    const markup = await renderedMarkup({
+      path: DASHBOARD_SETTINGS_PATH,
+      render: () =>
+        React.createElement(OwnerSettingsRoute, {
+          onUpdateSettings: settingsActions.updateBusinessSettings,
+          onRunMaintenanceSweeps: settingsActions.runOwnerMaintenanceSweeps,
+        }),
+    });
+    assert.ok(markup.includes('data-settings-misaligned-services="true"'));
+    assert.ok(markup.includes('data-integrations-status=""'));
+    assert.ok(markup.includes('data-maintenance-sweeps-form=""'));
+  });
+});
