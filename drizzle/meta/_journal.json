@@ -8,6 +8,13 @@
       "when": 1795460688689,
       "tag": "0000_ancient_cyclops",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795460896542,
+      "tag": "0001_naive_lady_vermin",
+      "breakpoints": true
     }
   ]
 }
