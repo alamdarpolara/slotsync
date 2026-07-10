@@ -87,3 +87,68 @@ describe("Bug 1 — background sweep scheduler bootstrap & PostgreSQL advisory l
     );
   });
 
+  it("boots registerInstrumentation idempotently on globalThis and contains startup errors safely", async () => {
+    await resetInAppScheduler();
+    assert.equal(isInAppSchedulerRunning(), false);
+
+    let customStartCalls = 0;
+    const disabled = await registerInstrumentation({
+      envOverrides: { NODE_ENV: "production", ENABLE_BACKGROUND_JOBS: "false" },
+      start: async () => {
+        customStartCalls += 1;
+        return { started: true };
+      },
+    });
+    assert.equal(disabled.enabled, false);
+    assert.equal(disabled.started, false);
+    assert.equal(customStartCalls, 0);
+
+    const first = ensureInAppSchedulerStarted({
+      intervals: {
+        holdsMs: 600_000,
+        remindersMs: 600_000,
+        webhooksAndRefundsMs: 600_000,
+        paymentReconciliationMs: 600_000,
+      },
+      sweeps: {
+        holds: async () => ({ expiredCount: 0 }),
+        reminders: async () => ({
+          attempted: 0,
+          sent: 0,
+          retryableFailed: 0,
+          permanentlyFailed: 0,
+          skipped: 0,
+          unconfiguredChannels: [],
+          outcomes: [],
+        }),
+        webhooksAndRefunds: async () => ({
+          strandedWebhooksFlagged: 0,
+          refunds: { attempted: 0, refunded: 0, pending: 0, failed: 0 },
+        }),
+        paymentReconciliation: async () => ({ flaggedCount: 0 }),
+      },
+    });
+    const second = ensureInAppSchedulerStarted({
+      intervals: {
+        holdsMs: 600_000,
+        remindersMs: 600_000,
+        webhooksAndRefundsMs: 600_000,
+        paymentReconciliationMs: 600_000,
+      },
+    });
+    assert.equal(first.started, true);
+    assert.equal(second.started, false);
+    assert.equal(isInAppSchedulerRunning(), true);
+    await resetInAppScheduler();
+    assert.equal(isInAppSchedulerRunning(), false);
+
+    const faulted = await registerInstrumentation({
+      envOverrides: { NODE_ENV: "production", ENABLE_BACKGROUND_JOBS: "true" },
+      start: async () => {
+        throw new Error("Simulated boot fault");
+      },
+    });
+    assert.equal(faulted.enabled, true);
+    assert.equal(faulted.started, false);
+  });
+
