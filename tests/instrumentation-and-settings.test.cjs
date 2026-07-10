@@ -152,3 +152,76 @@ describe("Bug 1 — background sweep scheduler bootstrap & PostgreSQL advisory l
     assert.equal(faulted.started, false);
   });
 
+  it("serializes concurrent sweeps with session-scoped non-blocking PostgreSQL advisory locks", async () => {
+    let releaseFirst;
+    const firstAcquired = new Promise((resolve) => {
+      releaseFirst = resolve;
+    });
+    let enteredFirst = false;
+    let enteredSecond = false;
+
+    const lockKey = 9901;
+    const runnerOne = withSweepAdvisoryLock(lockKey, async () => {
+      enteredFirst = true;
+      await firstAcquired;
+      return "winner";
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const runnerTwoResult = await withSweepAdvisoryLock(lockKey, async () => {
+      enteredSecond = true;
+      return "duplicate";
+    });
+
+    releaseFirst();
+    const runnerOneResult = await runnerOne;
+
+    assert.equal(enteredFirst, true);
+    assert.equal(enteredSecond, false);
+    assert.deepEqual(runnerOneResult, { acquiredLock: true, value: "winner" });
+    assert.deepEqual(runnerTwoResult, { acquiredLock: false });
+
+    const runnerThreeResult = await withSweepAdvisoryLock(
+      lockKey,
+      async () => "next-tick",
+    );
+    assert.deepEqual(runnerThreeResult, {
+      acquiredLock: true,
+      value: "next-tick",
+    });
+  });
+});
+
+describe("Features 1 & 6 — /dashboard/settings Day-1 bootstrap, holdMinutes propagation, and system health", () => {
+  beforeEach(async () => {
+    await emptyEveryTable();
+    await resetRateLimits();
+    signInAs("owner");
+  });
+
+  it("bootstraps an unconfigured database from /dashboard/settings, propagates holdMinutes to /book holds, and detects off-grid services", async () => {
+    const initialRead = await readOwnerSettings();
+    assert.equal(initialRead.configured, false);
+
+    signInAs("stranger");
+    const deniedSave = await settingsActions.updateBusinessSettings({
+      businessName: "Intruder",
+      timezone: "Asia/Kolkata",
+      slotIntervalMinutes: 30,
+      holdMinutes: 15,
+    });
+    assert.equal(deniedSave.status, "denied");
+    const deniedSweep = await settingsActions.runOwnerMaintenanceSweeps();
+    assert.equal(deniedSweep.status, "denied");
+
+    signInAs("owner");
+
+    const badZone = await settingsActions.updateBusinessSettings({
+      businessName: "Patan Clinic",
+      timezone: "Mars/Olympus_Mons",
+      slotIntervalMinutes: 30,
+      holdMinutes: 20,
+    });
+    assert.equal(badZone.status, "invalid");
+
