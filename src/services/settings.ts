@@ -296,3 +296,65 @@ export async function saveBusinessSettings(
       }
     }
 
+    if (
+      existing !== undefined &&
+      isKnownTimezone(existing.timezone) &&
+      existing.timezone !== parsed.data.timezone
+    ) {
+      const timedExceptions = await listTimedExceptionBlocks(executor);
+
+      if (timedExceptions.length > 0) {
+        const reanchored: DateExceptionRow[] = [];
+
+        for (const row of timedExceptions) {
+          if (row.startsAt === null || row.endsAt === null) {
+            continue;
+          }
+
+          const opensWall = utcToLocal(existing.timezone, row.startsAt);
+          const closesWall = utcToLocal(existing.timezone, row.endsAt);
+
+          if (opensWall.date !== row.date || closesWall.date !== row.date) {
+            reanchored.push(row);
+            continue;
+          }
+
+          const nextStart = localToUtc(
+            parsed.data.timezone,
+            row.date,
+            opensWall.time,
+          );
+          const nextEnd = localToUtc(
+            parsed.data.timezone,
+            row.date,
+            closesWall.time,
+          );
+
+          if (
+            nextStart.status === "missing" ||
+            nextEnd.status === "missing" ||
+            nextEnd.instant <= nextStart.instant
+          ) {
+            return rejected(
+              issue(
+                "timezone",
+                "exception_time_missing_in_timezone",
+                `Custom exception hours on ${row.date} (${opensWall.time}–${closesWall.time}) do not occur cleanly in ${parsed.data.timezone}; adjust or remove that date exception before switching timezones.`,
+              ),
+            );
+          }
+
+          reanchored.push({
+            ...row,
+            startsAt: nextStart.instant,
+            endsAt: nextEnd.instant,
+          });
+        }
+
+        await replaceTimedExceptionBlocks(reanchored, executor);
+      }
+    }
+
+    const existingClock: ClockFormat =
+      existing?.defaultClockFormat === "12h" ? "12h" : "24h";
+
