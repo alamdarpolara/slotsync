@@ -358,3 +358,63 @@ export async function saveBusinessSettings(
     const existingClock: ClockFormat =
       existing?.defaultClockFormat === "12h" ? "12h" : "24h";
 
+    const saved = await upsertSettings(
+      {
+        businessName: parsed.data.businessName,
+        businessTagline:
+          parsed.data.businessTagline ?? existing?.businessTagline ?? "",
+        contactEmail: parsed.data.contactEmail ?? existing?.contactEmail ?? "",
+        contactPhone: parsed.data.contactPhone ?? existing?.contactPhone ?? "",
+        studioLocationText:
+          parsed.data.studioLocationText ?? existing?.studioLocationText ?? "",
+        bookingBannerText:
+          parsed.data.bookingBannerText ?? existing?.bookingBannerText ?? "",
+        studioClosed:
+          parsed.data.studioClosed ?? existing?.studioClosed ?? false,
+        studioClosureMessage:
+          parsed.data.studioClosureMessage ??
+          existing?.studioClosureMessage ??
+          "",
+        timezone: parsed.data.timezone,
+        paymentRegion: targetRegion,
+        defaultClockFormat: parsed.data.defaultClockFormat ?? existingClock,
+        slotIntervalMinutes: parsed.data.slotIntervalMinutes,
+        holdMinutes: parsed.data.holdMinutes,
+        minBookingNoticeMinutes:
+          parsed.data.minBookingNoticeMinutes ??
+          existing?.minBookingNoticeMinutes ??
+          DEFAULT_MIN_BOOKING_NOTICE_MINUTES,
+        maxBookingHorizonDays:
+          parsed.data.maxBookingHorizonDays ??
+          existing?.maxBookingHorizonDays ??
+          DEFAULT_MAX_BOOKING_HORIZON_DAYS,
+        showBookingInsights:
+          parsed.data.showBookingInsights ??
+          existing?.showBookingInsights ??
+          true,
+        showVisitorTimezoneToggle:
+          parsed.data.showVisitorTimezoneToggle ??
+          existing?.showVisitorTimezoneToggle ??
+          true,
+        emailRemindersEnabled:
+          parsed.data.emailRemindersEnabled ??
+          existing?.emailRemindersEnabled ??
+          true,
+        whatsappRemindersEnabled:
+          parsed.data.whatsappRemindersEnabled ??
+          existing?.whatsappRemindersEnabled ??
+          true,
+        cancellationPolicyText:
+          parsed.data.cancellationPolicyText ??
+          existing?.cancellationPolicyText ??
+          "",
+      },
+      executor,
+    );
+    const today = todayIn(saved.timezone, now);
+    const savedClock: ClockFormat =
+      saved.defaultClockFormat === "12h" ? "12h" : "24h";
+
+    return success({
+      businessName: saved.businessName,
+      businessTagline: saved.businessTagline,
