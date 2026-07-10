@@ -225,3 +225,66 @@ describe("Features 1 & 6 — /dashboard/settings Day-1 bootstrap, holdMinutes pr
     });
     assert.equal(badZone.status, "invalid");
 
+    const created = await settingsActions.updateBusinessSettings({
+      businessName: "Patan Studio",
+      timezone: "Asia/Kolkata",
+      slotIntervalMinutes: 30,
+      holdMinutes: 20,
+    });
+    assert.equal(created.status, "ok");
+    assert.equal(created.data.businessName, "Patan Studio");
+    assert.equal(created.data.holdMinutes, 20);
+
+    await availabilityActions.updateWeeklyHours([
+      { weekday: 1, hours: { opens: "09:00", closes: "17:00" } },
+    ]);
+    const service = await addService({
+      name: "Consultation",
+      durationMinutes: 60,
+      price: 50000,
+      currency: "INR",
+    });
+
+    const now = new Date("2027-08-09T02:00:00.000Z"); // Monday 2027-08-09 07:30 IST
+    const bookingPage = await readBookingPage(
+      { status: "valid", query: { service: service.id, date: "2027-08-09" } },
+      { now },
+    );
+    assert.equal(bookingPage.holdMinutes, 20);
+
+    const held = await holdSlot(
+      {
+        serviceId: service.id,
+        startsAt: new Date("2027-08-09T04:30:00.000Z"),
+        holdToken: "11111111-1111-4111-8111-111111111111",
+      },
+      { now },
+    );
+    assert.equal(held.status, "held");
+    assert.equal(
+      held.hold.holdExpiresAt.getTime() - now.getTime(),
+      20 * 60_000,
+    );
+
+    const updated = await settingsActions.updateBusinessSettings({
+      businessName: "Patan Studio Pro",
+      timezone: "Asia/Kolkata",
+      slotIntervalMinutes: 45,
+      holdMinutes: 15,
+    });
+    assert.equal(updated.status, "ok");
+
+    const afterUpdate = await readOwnerSettings({ now });
+    assert.equal(afterUpdate.configured, true);
+    assert.equal(afterUpdate.misalignedServicesCount, 1);
+
+    const integrations = readIntegrationStatusSummary();
+    assert.equal(integrations.length, 4);
+    const serialized = JSON.stringify(integrations);
+    assert.ok(!serialized.includes("sk_"));
+    assert.ok(!serialized.includes("whsec_"));
+
+    const sweepRun = await settingsActions.runOwnerMaintenanceSweeps();
+    assert.equal(sweepRun.status, "ok");
+    assert.equal(typeof sweepRun.data.expiredHolds, "number");
+
