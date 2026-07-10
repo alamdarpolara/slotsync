@@ -418,3 +418,53 @@ export async function saveBusinessSettings(
     return success({
       businessName: saved.businessName,
       businessTagline: saved.businessTagline,
+      contactEmail: saved.contactEmail,
+      contactPhone: saved.contactPhone,
+      studioLocationText: saved.studioLocationText,
+      bookingBannerText: saved.bookingBannerText,
+      studioClosed: saved.studioClosed,
+      studioClosureMessage: saved.studioClosureMessage,
+      timezone: saved.timezone,
+      paymentRegion: saved.paymentRegion,
+      defaultClockFormat: savedClock,
+      slotIntervalMinutes: saved.slotIntervalMinutes,
+      holdMinutes: saved.holdMinutes,
+      minBookingNoticeMinutes: saved.minBookingNoticeMinutes,
+      maxBookingHorizonDays: saved.maxBookingHorizonDays,
+      showBookingInsights: saved.showBookingInsights,
+      showVisitorTimezoneToggle: saved.showVisitorTimezoneToggle,
+      emailRemindersEnabled: saved.emailRemindersEnabled,
+      whatsappRemindersEnabled: saved.whatsappRemindersEnabled,
+      cancellationPolicyText: saved.cancellationPolicyText,
+      zoneLabel: zoneLabelFor(saved.timezone, today),
+      updatedServicesCount,
+    });
+  });
+}
+
+export type MaintenanceSweepExecution = {
+  expiredHolds: number;
+  remindersSent: number;
+  remindersFailed: number;
+  refundedCount: number;
+  strandedWebhooksFlagged: number;
+  stuckPaymentsFlagged: number;
+};
+
+export async function triggerOwnerMaintenanceSweeps(
+  options: { now?: Date } = {},
+): Promise<MaintenanceSweepExecution> {
+  const report: ScheduledSweepReport = await runScheduledSweeps({
+    now: options.now,
+  });
+
+  return {
+    expiredHolds: report.holds.expiredCount,
+    remindersSent: report.reminders.sent,
+    remindersFailed:
+      report.reminders.retryableFailed + report.reminders.permanentlyFailed,
+    refundedCount: report.webhooksAndRefunds.refunds.refunded,
+    strandedWebhooksFlagged: report.webhooksAndRefunds.strandedWebhooksFlagged,
+    stuckPaymentsFlagged: report.paymentReconciliation.flaggedCount,
+  };
+}
