@@ -208,3 +208,53 @@
           "notNull": true
         },
         "hold_minutes": {
+          "name": "hold_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "business_settings_slot_interval_minutes_sane": {
+          "name": "business_settings_slot_interval_minutes_sane",
+          "value": "\"business_settings\".\"slot_interval_minutes\" > 0 AND \"business_settings\".\"slot_interval_minutes\" <= 1440"
+        },
+        "business_settings_hold_minutes_positive": {
+          "name": "business_settings_hold_minutes_positive",
+          "value": "\"business_settings\".\"hold_minutes\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
