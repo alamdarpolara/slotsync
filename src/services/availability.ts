@@ -286,3 +286,74 @@ export async function updateExceptionBlock(
       const start = localToUtc(timezone, date, startsAt);
       const end = localToUtc(timezone, date, endsAt);
 
+      if (start.status === "missing") {
+        return rejected(
+          issue("startsAt", MISSING_TIME_CODE, MISSING_TIME_MESSAGE),
+        );
+      }
+
+      if (end.status === "missing") {
+        return rejected(
+          issue("endsAt", MISSING_TIME_CODE, MISSING_TIME_MESSAGE),
+        );
+      }
+
+      if (end.instant <= start.instant) {
+        return rejected(
+          issue("endsAt", "ends_before_start", "Must end after it starts"),
+        );
+      }
+
+      const clash = others.find(
+        (row) =>
+          row.startsAt !== null &&
+          row.endsAt !== null &&
+          rangesOverlap(start.instant, end.instant, row.startsAt, row.endsAt),
+      );
+
+      if (clash) {
+        return rejected(issue("startsAt", OVERLAP_CODE, OVERLAP_MESSAGE));
+      }
+
+      nextInput = { date, startsAt: start.instant, endsAt: end.instant };
+      ambiguousLocalTime =
+        start.status === "ambiguous" || end.status === "ambiguous";
+    }
+
+    try {
+      const updated = await updateExceptionBlockById(id, nextInput, executor);
+
+      if (updated === undefined) {
+        return rejected(
+          issue("", "not_found", "No exception block has that identifier"),
+        );
+      }
+
+      return success({ block: updated, ambiguousLocalTime });
+    } catch (error) {
+      if (error instanceof DbConflictError) {
+        return rejected(...conflictIssues(error));
+      }
+
+      throw error;
+    }
+  });
+}
+
+const WEEKDAY_NAMES: ReadonlyArray<string> = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+export type OwnerWeekdaySchedule = {
+  weekday: number;
+  dayName: string;
+  isOpen: boolean;
+  opens: string;
+  closes: string;
+};
