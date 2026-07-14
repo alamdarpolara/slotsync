@@ -218,3 +218,71 @@ export async function removeExceptionBlock(
 
 export type UpdatedExceptionBlock = AddedExceptionBlock;
 
+export async function updateExceptionBlock(
+  input: unknown,
+): Promise<ValidationResult<AddedExceptionBlock>> {
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return rejected(...context.issues);
+  }
+
+  const timezone = context.settings.timezone;
+  const parsed = parseWith(
+    updateExceptionBlockNotPastSchema(todayIn(timezone)),
+    input,
+  );
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const { id, date, startsAt, endsAt } = parsed.data;
+
+  return getDb().transaction(async (executor) => {
+    const current = await getExceptionBlockById(id, executor);
+
+    if (current === undefined) {
+      return rejected(
+        issue("", "not_found", "No exception block has that identifier"),
+      );
+    }
+
+    const others = (await listExceptionBlocksOn(date, executor)).filter(
+      (row) => row.id !== id,
+    );
+    const closedAlready = others.some((row) => row.startsAt === null);
+
+    let nextInput: ExceptionBlockInput;
+    let ambiguousLocalTime = false;
+
+    if (startsAt === undefined || endsAt === undefined) {
+      if (closedAlready) {
+        return rejected(issue("date", CLOSED_CODE, CLOSED_MESSAGE));
+      }
+
+      if (others.length > 0) {
+        return rejected(
+          issue(
+            "date",
+            "date_has_hours",
+            "This date already has opening hours; remove them before closing it",
+          ),
+        );
+      }
+
+      nextInput = { date, startsAt: null, endsAt: null };
+    } else {
+      if (closedAlready) {
+        return rejected(
+          issue(
+            "date",
+            CLOSED_CODE,
+            "This date is already closed; remove the closure before adding hours",
+          ),
+        );
+      }
+
+      const start = localToUtc(timezone, date, startsAt);
+      const end = localToUtc(timezone, date, endsAt);
+
