@@ -148,3 +148,21 @@ export async function listTimedExceptionBlocks(
     .orderBy(asc(dateExceptions.date), asc(dateExceptions.startsAt));
 }
 
+export async function replaceTimedExceptionBlocks(
+  rows: DateExceptionRow[],
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor
+    .delete(dateExceptions)
+    .where(
+      and(isNotNull(dateExceptions.startsAt), isNotNull(dateExceptions.endsAt)),
+    );
+
+  if (rows.length > 0) {
+    try {
+      await executor.insert(dateExceptions).values(rows);
+    } catch (error) {
+      throw classifyWriteError(error);
+    }
+  }
+}
