@@ -427,3 +427,31 @@ export async function readOwnerAvailability(
     };
   });
 
+  const exceptions: OwnerExceptionItem[] = storedExceptions.map((row) => {
+    const isClosed = row.startsAt === null || row.endsAt === null;
+
+    return {
+      id: row.id,
+      date: row.date,
+      isClosed,
+      localStartsAt:
+        row.startsAt === null ? null : utcToLocal(timezone, row.startsAt).time,
+      localEndsAt:
+        row.endsAt === null ? null : utcToLocal(timezone, row.endsAt).time,
+      zoneLabel: zoneLabelFor(timezone, row.date),
+    };
+  });
+
+  return {
+    state: "ready",
+    business: {
+      name: businessName,
+      timezone,
+      slotIntervalMinutes,
+      today,
+      zoneLabel: zoneLabelFor(timezone, today),
+    },
+    week,
+    exceptions,
+  };
+}
