@@ -89,3 +89,67 @@ export const exceptionBlockSchema = z
       });
     }
   });
+
+// Today is a parameter rather than a clock read, so this layer stays pure and the service layer
+// supplies the business timezone's idea of today. ISO dates order correctly as plain text.
+export function exceptionBlockNotPastSchema(today: string) {
+  return exceptionBlockSchema.superRefine((block, context) => {
+    if (block.date < today) {
+      context.addIssue({
+        code: "custom",
+        path: ["date"],
+        message: "Must be today or later",
+      });
+    }
+  });
+}
+
+export const exceptionIdSchema = z.uuid({
+  error: "Must be the identifier of an existing exception",
+});
+
+export const updateExceptionBlockSchema = z
+  .object({
+    id: exceptionIdSchema,
+    date: localDateSchema,
+    startsAt: timeSchema.optional(),
+    endsAt: timeSchema.optional(),
+  })
+  .superRefine((block, context) => {
+    const hasStart = block.startsAt !== undefined;
+    const hasEnd = block.endsAt !== undefined;
+
+    if (hasStart !== hasEnd) {
+      context.addIssue({
+        code: "custom",
+        path: [hasStart ? "endsAt" : "startsAt"],
+        message: "Must set both times, or neither to close the date",
+      });
+
+      return;
+    }
+
+    if (
+      hasStart &&
+      hasEnd &&
+      (block.endsAt as string) <= (block.startsAt as string)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["endsAt"],
+        message: "Must end after it starts",
+      });
+    }
+  });
+
+export function updateExceptionBlockNotPastSchema(today: string) {
+  return updateExceptionBlockSchema.superRefine((block, context) => {
+    if (block.date < today) {
+      context.addIssue({
+        code: "custom",
+        path: ["date"],
+        message: "Must be today or later",
+      });
+    }
+  });
+}
