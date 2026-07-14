@@ -79,3 +79,71 @@ async function writeBlock(
     throw error;
   }
 }
+
+export async function updateWeeklyHours(
+  input: unknown,
+): Promise<ValidationResult<WeeklyHoursRow[]>> {
+  const parsed = parseWith(updateWeeklyHoursSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  // Weekly hours are wall clock in the business timezone and stay that way: the same 09:00 opens
+  // the shop every week, whatever UTC instant that falls on. A null day is closed and stores no row.
+  const openDays: WeeklyHoursDay[] = parsed.data.flatMap((entry) =>
+    entry.hours === null
+      ? []
+      : [
+          {
+            weekday: entry.weekday,
+            opens: entry.hours.opens,
+            closes: entry.hours.closes,
+          },
+        ],
+  );
+
+  await replaceWeeklyHours(openDays);
+
+  return success(await listWeeklyHours());
+}
+
+export async function addExceptionBlock(
+  input: unknown,
+): Promise<ValidationResult<AddedExceptionBlock>> {
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return rejected(...context.issues);
+  }
+
+  const timezone = context.settings.timezone;
+  const parsed = parseWith(
+    exceptionBlockNotPastSchema(todayIn(timezone)),
+    input,
+  );
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const { date, startsAt, endsAt } = parsed.data;
+  const existing = await listExceptionBlocksOn(date);
+  const closedAlready = existing.some((row) => row.startsAt === null);
+
+  // Closed wins in both directions, so a date is either closed or it has hours and never both.
+  if (startsAt === undefined || endsAt === undefined) {
+    if (closedAlready) {
+      return rejected(issue("date", CLOSED_CODE, CLOSED_MESSAGE));
+    }
+
+    if (existing.length > 0) {
+      return rejected(
+        issue(
+          "date",
+          "date_has_hours",
+          "This date already has opening hours; remove them before closing it",
+        ),
+      );
+    }
+
