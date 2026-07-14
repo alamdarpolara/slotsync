@@ -357,3 +357,73 @@ export type OwnerWeekdaySchedule = {
   opens: string;
   closes: string;
 };
+
+export type OwnerExceptionItem = {
+  id: string;
+  date: string;
+  isClosed: boolean;
+  localStartsAt: string | null;
+  localEndsAt: string | null;
+  zoneLabel: string;
+};
+
+export type OwnerAvailabilityRead =
+  | { state: "not_configured"; issues: ValidationIssue[] }
+  | {
+      state: "ready";
+      business: {
+        name: string;
+        timezone: string;
+        slotIntervalMinutes: number;
+        today: string;
+        zoneLabel: string;
+      };
+      week: OwnerWeekdaySchedule[];
+      exceptions: OwnerExceptionItem[];
+    };
+
+export async function readOwnerAvailability(
+  options: { now?: Date } = {},
+): Promise<OwnerAvailabilityRead> {
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return { state: "not_configured", issues: context.issues };
+  }
+
+  const now = options.now ?? new Date();
+  const { businessName, timezone, slotIntervalMinutes } = context.settings;
+  const today = todayIn(timezone, now);
+
+  const [storedWeek, storedExceptions] = await Promise.all([
+    listWeeklyHours(),
+    listExceptionBlocksFrom(today),
+  ]);
+
+  const byWeekday = new Map<number, WeeklyHoursRow>();
+  for (const row of storedWeek) {
+    byWeekday.set(row.weekday, row);
+  }
+
+  const week: OwnerWeekdaySchedule[] = WEEKDAY_NAMES.map((dayName, weekday) => {
+    const row = byWeekday.get(weekday);
+
+    if (row === undefined) {
+      return {
+        weekday,
+        dayName,
+        isOpen: false,
+        opens: "09:00",
+        closes: "17:00",
+      };
+    }
+
+    return {
+      weekday,
+      dayName,
+      isOpen: true,
+      opens: row.opens.slice(0, 5),
+      closes: row.closes.slice(0, 5),
+    };
+  });
+
