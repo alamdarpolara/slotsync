@@ -18,3 +18,70 @@ export type ExceptionBlockInput = {
   startsAt: Date | null;
   endsAt: Date | null;
 };
+
+// Both time columns are NOT NULL, so a weekday missing from the list is closed and stores no row.
+export async function replaceWeeklyHours(
+  days: WeeklyHoursDay[],
+): Promise<void> {
+  const db = getDb();
+
+  await db.transaction(async (tx) => {
+    await tx.delete(weeklyHours);
+
+    if (days.length > 0) {
+      await tx.insert(weeklyHours).values(days);
+    }
+  });
+}
+
+export async function listWeeklyHours(
+  executor: DbExecutor = getDb(),
+): Promise<WeeklyHoursRow[]> {
+  return executor.select().from(weeklyHours).orderBy(asc(weeklyHours.weekday));
+}
+
+export async function insertExceptionBlock(
+  block: ExceptionBlockInput,
+): Promise<DateExceptionRow> {
+  try {
+    const rows = await getDb().insert(dateExceptions).values(block).returning();
+
+    return insertedRow(rows, "exception block insert");
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
+
+export async function getExceptionBlockById(
+  id: string,
+  executor: DbExecutor = getDb(),
+): Promise<DateExceptionRow | undefined> {
+  const [row] = await executor
+    .select()
+    .from(dateExceptions)
+    .where(eq(dateExceptions.id, id));
+
+  return row;
+}
+
+export async function updateExceptionBlockById(
+  id: string,
+  block: ExceptionBlockInput,
+  executor: DbExecutor = getDb(),
+): Promise<DateExceptionRow | undefined> {
+  try {
+    const [row] = await executor
+      .update(dateExceptions)
+      .set({
+        date: block.date,
+        startsAt: block.startsAt,
+        endsAt: block.endsAt,
+      })
+      .where(eq(dateExceptions.id, id))
+      .returning();
+
+    return row;
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
