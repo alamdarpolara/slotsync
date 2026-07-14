@@ -85,3 +85,66 @@ export async function updateExceptionBlockById(
     throw classifyWriteError(error);
   }
 }
+
+// False when no row carried the identifier, so a stale screen reports a missing block.
+export async function deleteExceptionBlock(id: string): Promise<boolean> {
+  const removed = await getDb()
+    .delete(dateExceptions)
+    .where(eq(dateExceptions.id, id))
+    .returning({ id: dateExceptions.id });
+
+  return removed.length > 0;
+}
+
+export async function listExceptionBlocksOn(
+  date: string,
+  executor: DbExecutor = getDb(),
+): Promise<DateExceptionRow[]> {
+  return executor
+    .select()
+    .from(dateExceptions)
+    .where(eq(dateExceptions.date, date))
+    .orderBy(asc(dateExceptions.startsAt));
+}
+
+export async function listExceptionBlocksBetween(
+  fromDate: string,
+  toDate: string,
+): Promise<DateExceptionRow[]> {
+  return getDb()
+    .select()
+    .from(dateExceptions)
+    .where(
+      and(gte(dateExceptions.date, fromDate), lte(dateExceptions.date, toDate)),
+    )
+    .orderBy(asc(dateExceptions.date), asc(dateExceptions.startsAt));
+}
+
+export async function listExceptionBlocksFrom(
+  fromDate: string,
+  limit = 200,
+): Promise<DateExceptionRow[]> {
+  return getDb()
+    .select()
+    .from(dateExceptions)
+    .where(gte(dateExceptions.date, fromDate))
+    .orderBy(
+      asc(dateExceptions.date),
+      asc(dateExceptions.startsAt),
+      asc(dateExceptions.id),
+    )
+    .limit(limit);
+}
+
+export async function listTimedExceptionBlocks(
+  executor: DbExecutor = getDb(),
+): Promise<DateExceptionRow[]> {
+  return executor
+    .select()
+    .from(dateExceptions)
+    .where(
+      and(isNotNull(dateExceptions.startsAt), isNotNull(dateExceptions.endsAt)),
+    )
+    .orderBy(asc(dateExceptions.date), asc(dateExceptions.startsAt));
+}
+
