@@ -147,3 +147,74 @@ export async function addExceptionBlock(
       );
     }
 
+    return writeBlock({ date, startsAt: null, endsAt: null }, false);
+  }
+
+  if (closedAlready) {
+    return rejected(
+      issue(
+        "date",
+        CLOSED_CODE,
+        "This date is already closed; remove the closure before adding hours",
+      ),
+    );
+  }
+
+  const start = localToUtc(timezone, date, startsAt);
+  const end = localToUtc(timezone, date, endsAt);
+
+  if (start.status === "missing") {
+    return rejected(issue("startsAt", MISSING_TIME_CODE, MISSING_TIME_MESSAGE));
+  }
+
+  if (end.status === "missing") {
+    return rejected(issue("endsAt", MISSING_TIME_CODE, MISSING_TIME_MESSAGE));
+  }
+
+  // The wall clock was ordered before the conversion; a transition is not allowed to undo that.
+  if (end.instant <= start.instant) {
+    return rejected(
+      issue("endsAt", "ends_before_start", "Must end after it starts"),
+    );
+  }
+
+  const clash = existing.find(
+    (row) =>
+      row.startsAt !== null &&
+      row.endsAt !== null &&
+      rangesOverlap(start.instant, end.instant, row.startsAt, row.endsAt),
+  );
+
+  if (clash) {
+    return rejected(issue("startsAt", OVERLAP_CODE, OVERLAP_MESSAGE));
+  }
+
+  return writeBlock(
+    { date, startsAt: start.instant, endsAt: end.instant },
+    start.status === "ambiguous" || end.status === "ambiguous",
+  );
+}
+
+export async function removeExceptionBlock(
+  input: unknown,
+): Promise<ValidationResult<RemovedExceptionBlock>> {
+  const parsed = parseWith(exceptionIdSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  // A block in the past may still be removed, so nothing here compares the date with today.
+  const removed = await deleteExceptionBlock(parsed.data);
+
+  if (!removed) {
+    return rejected(
+      issue("", "not_found", "No exception block has that identifier"),
+    );
+  }
+
+  return success({ removedId: parsed.data });
+}
+
+export type UpdatedExceptionBlock = AddedExceptionBlock;
+
