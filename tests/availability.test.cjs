@@ -289,3 +289,70 @@ describe("the database constraint, bypassing every layer above it", () => {
     assert.equal(observed.rawOverlap.constraint, "date_exceptions_no_overlap");
   });
 
+  it("leaves the date holding three blocks", async () => {
+    assert.equal(
+      (await availabilityQueries.listExceptionBlocksOn(SPLIT_DATE)).length,
+      3,
+    );
+  });
+
+  it("CASE C: refuses a raw second closed row on one date with SQLSTATE 23505", async () => {
+    observed.rawClosed = await rawInsert(
+      sql.raw(`insert into date_exceptions (date) values ('${CLOSED_DATE}')`),
+    );
+
+    assert.equal(observed.rawClosed.code, "23505");
+  });
+
+  it("CASE C: is refused by the partial unique index, not by Zod and not by the service layer", () => {
+    assert.equal(
+      observed.rawClosed.constraint,
+      "date_exceptions_one_closed_per_date",
+    );
+  });
+
+  it("CASE C: leaves the date holding one closed row", async () => {
+    assert.equal(
+      (await availabilityQueries.listExceptionBlocksOn(CLOSED_DATE)).length,
+      1,
+    );
+  });
+
+  it("refuses a raw one-sided range with SQLSTATE 23514", async () => {
+    const failure = await rawInsert(
+      sql.raw(
+        "insert into date_exceptions (date, starts_at) values ('2027-06-21', '2027-06-21T13:00:00Z')",
+      ),
+    );
+
+    assert.equal(failure.code, "23514");
+  });
+
+  it("refuses a raw inverted range with SQLSTATE 23514", async () => {
+    const failure = await rawInsert(
+      sql.raw(
+        "insert into date_exceptions (date, starts_at, ends_at) values ('2027-06-22', '2027-06-22T15:00:00Z', '2027-06-22T14:00:00Z')",
+      ),
+    );
+
+    assert.equal(failure.code, "23514");
+  });
+
+  it("added no row at all", async () => {
+    assert.equal((await counts()).exceptions, 4);
+  });
+});
+
+describe("weekly hours across a daylight saving transition", () => {
+  it("finds a real spring-forward transition", (t) => {
+    observed.spring = transitionIn("2027-03");
+
+    assert.ok(observed.spring, "no transition found in 2027-03");
+    t.diagnostic(
+      `${TIMEZONE} springs forward on ${observed.spring.date}: offset ${observed.spring.from} to ${observed.spring.to} minutes`,
+    );
+  });
+
+  it("finds a real fall-back transition", (t) => {
+    observed.autumn = transitionIn("2027-11");
+
