@@ -88,3 +88,75 @@ async function rawInsert(statement) {
     return { code: driver.code, constraint: driver.constraint };
   }
 }
+
+before(async () => {
+  await emptyEveryTable();
+  observed.empty = await counts();
+  await seedBusiness(TIMEZONE);
+});
+
+after(async () => {
+  await emptyEveryTable();
+  await close();
+});
+
+describe("a clean database and a business that observes daylight saving", () => {
+  it("starts from an empty database", () => {
+    assert.deepEqual(observed.empty, {
+      weekly: 0,
+      exceptions: 0,
+      services: 0,
+      settings: 0,
+      bookings: 0,
+    });
+  });
+
+  it("stores the business timezone", async () => {
+    const [settings] = await db.select().from(schema.businessSettings);
+
+    assert.equal(settings.timezone, TIMEZONE);
+  });
+});
+
+describe("two non-overlapping blocks on one date", () => {
+  it("accepts the morning block", async () => {
+    const result = await availabilityActions.addExceptionBlock({
+      date: SPLIT_DATE,
+      startsAt: "09:00",
+      endsAt: "12:00",
+    });
+
+    assert.equal(result.status, "ok", JSON.stringify(result));
+    observed.morning = result.data;
+  });
+
+  it("accepts the afternoon block", async () => {
+    const result = await availabilityActions.addExceptionBlock({
+      date: SPLIT_DATE,
+      startsAt: "14:00",
+      endsAt: "17:00",
+    });
+
+    assert.equal(result.status, "ok", JSON.stringify(result));
+  });
+
+  it("really stores both blocks on that one date", async () => {
+    observed.splitRows =
+      await availabilityQueries.listExceptionBlocksOn(SPLIT_DATE);
+
+    assert.equal(observed.splitRows.length, 2);
+  });
+
+  it("stores each as the UTC instant the timezone boundary produced", () => {
+    assert.deepEqual(
+      observed.splitRows.map((row) => row.startsAt.toISOString()),
+      ["2027-06-15T13:00:00.000Z", "2027-06-15T18:00:00.000Z"],
+    );
+  });
+
+  it("takes the row count from nothing to two", async () => {
+    assert.equal(observed.empty.exceptions, 0);
+    assert.equal((await counts()).exceptions, 2);
+  });
+});
+
