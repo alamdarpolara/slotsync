@@ -78,3 +78,37 @@ describe("moving a calendar date by whole days", () => {
     assert.equal(addDays("2000-02-28", 1), "2000-02-29", "a century that is");
   });
 
+  it("moves by more than a day, forwards and back", () => {
+    assert.equal(addDays("2027-06-15", 7), "2027-06-22");
+    assert.equal(addDays("2027-06-22", -7), "2027-06-15");
+    assert.equal(
+      addDays("2027-06-15", 365),
+      "2028-06-14",
+      "2028 is a leap year",
+    );
+  });
+
+  it("returns the same date for zero days", () => {
+    assert.equal(addDays("2027-06-15", 0), "2027-06-15");
+  });
+
+  it("always returns a plain calendar date", () => {
+    let date = "2027-11-05";
+
+    for (let step = 0; step < 400; step += 1) {
+      assert.match(date, CALENDAR_DATE, date);
+      date = addDays(date, 1);
+    }
+  });
+
+  it("refuses a date that is not a calendar date", () => {
+    assert.throws(() => addDays("2027-02-29", 1), RangeError);
+    assert.throws(() => addDays("2027-06-31", -1), RangeError);
+    assert.throws(() => addDays("yesterday", 1), RangeError);
+  });
+
+  it("refuses a number of days that is not a whole number", () => {
+    assert.throws(() => addDays("2027-06-15", 0.5), RangeError);
+    assert.throws(() => addDays("2027-06-15", Number.NaN), RangeError);
+  });
+});
