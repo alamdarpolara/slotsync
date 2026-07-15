@@ -419,3 +419,72 @@ describe("weekly hours across a daylight saving transition", () => {
       `${observed.dayBefore} 09:00 local -> ${observed.instantBefore.toISOString()}; ${observed.dayAfter} 09:00 local -> ${observed.instantAfter.toISOString()}`,
     );
 
+    assert.equal(
+      observed.instantAfter.getTime() - observed.instantBefore.getTime(),
+      7 * 86400000 - 3600000,
+    );
+  });
+
+  it("stores offsets that differ by exactly one hour", () => {
+    assert.equal(
+      Math.abs(offsetOn(observed.dayBefore) - offsetOn(observed.dayAfter)),
+      60,
+    );
+  });
+
+  it("converts both instants back to the wall clock the owner entered", () => {
+    assert.equal(
+      time.utcToLocal(TIMEZONE, observed.instantBefore).time,
+      "09:00",
+    );
+    assert.equal(
+      time.utcToLocal(TIMEZONE, observed.instantAfter).time,
+      "09:00",
+    );
+  });
+
+  it("leaves the weekly hours row byte-identical after both dates were written", async () => {
+    assert.equal(
+      JSON.stringify(await availabilityQueries.listWeeklyHours()),
+      observed.weekBefore,
+    );
+  });
+
+  it("refuses a local time that never occurs", async () => {
+    const result = await availabilityActions.addExceptionBlock({
+      date: observed.spring.date,
+      startsAt: "02:30",
+      endsAt: "04:00",
+    });
+
+    assert.equal(result.status, "invalid");
+    assert.equal(result.issues[0].code, "local_time_missing");
+  });
+
+  it("accepts a local time that occurs twice, and flags it", async () => {
+    observed.ambiguous = await availabilityActions.addExceptionBlock({
+      date: observed.autumn.date,
+      startsAt: "01:00",
+      endsAt: "01:30",
+    });
+
+    assert.equal(observed.ambiguous.status, "ok");
+    assert.equal(observed.ambiguous.data.ambiguousLocalTime, true);
+  });
+
+  it("stores the earlier of the two instants", () => {
+    assert.equal(
+      observed.ambiguous.data.block.startsAt.toISOString(),
+      `${observed.autumn.date}T05:00:00.000Z`,
+    );
+  });
+
+  it("refuses an impossible weekday", async () => {
+    observed.badWeek = await availabilityActions.updateWeeklyHours([
+      { weekday: 9, hours: { opens: "09:00", closes: "10:00" } },
+    ]);
+
+    assert.equal(observed.badWeek.status, "invalid");
+    assert.equal(observed.badWeek.issues[0].path, "0.weekday");
+  });
+
