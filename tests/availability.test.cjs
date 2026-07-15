@@ -356,3 +356,66 @@ describe("weekly hours across a daylight saving transition", () => {
   it("finds a real fall-back transition", (t) => {
     observed.autumn = transitionIn("2027-11");
 
+    assert.ok(observed.autumn, "no transition found in 2027-11");
+    t.diagnostic(
+      `${TIMEZONE} falls back on ${observed.autumn.date}: offset ${observed.autumn.from} to ${observed.autumn.to} minutes`,
+    );
+  });
+
+  it("has one stored row governing both sides of the transition", () => {
+    observed.dayBefore = shiftDays(observed.spring.date, -1);
+    observed.dayAfter = shiftDays(observed.spring.date, 6);
+    observed.weekday = weekdayOf(observed.dayBefore);
+
+    assert.equal(
+      weekdayOf(observed.dayAfter),
+      observed.weekday,
+      `${observed.dayBefore} and ${observed.dayAfter} are not the same weekday`,
+    );
+  });
+
+  it("lets the owner replace the week", async () => {
+    const result = await availabilityActions.updateWeeklyHours([
+      { weekday: observed.weekday, hours: { opens: "09:00", closes: "17:00" } },
+      { weekday: (observed.weekday + 1) % 7, hours: null },
+    ]);
+
+    assert.equal(result.status, "ok", JSON.stringify(result));
+  });
+
+  it("stores no row for a closed weekday", async () => {
+    observed.week = await availabilityQueries.listWeeklyHours();
+
+    assert.equal(observed.week.length, 1);
+  });
+
+  it("stores the open day as wall clock, with no UTC conversion", () => {
+    assert.equal(observed.week[0].weekday, observed.weekday);
+    assert.equal(observed.week[0].opens, "09:00:00");
+    assert.equal(observed.week[0].closes, "17:00:00");
+    observed.weekBefore = JSON.stringify(observed.week);
+  });
+
+  it("accepts the same wall clock on both sides of the transition", async () => {
+    const earlier = await availabilityActions.addExceptionBlock({
+      date: observed.dayBefore,
+      startsAt: "09:00",
+      endsAt: "17:00",
+    });
+    const later = await availabilityActions.addExceptionBlock({
+      date: observed.dayAfter,
+      startsAt: "09:00",
+      endsAt: "17:00",
+    });
+
+    assert.equal(earlier.status, "ok", JSON.stringify(earlier));
+    assert.equal(later.status, "ok", JSON.stringify(later));
+    observed.instantBefore = earlier.data.block.startsAt;
+    observed.instantAfter = later.data.block.startsAt;
+  });
+
+  it("stores two instants exactly one hour closer than a whole week apart", (t) => {
+    t.diagnostic(
+      `${observed.dayBefore} 09:00 local -> ${observed.instantBefore.toISOString()}; ${observed.dayAfter} 09:00 local -> ${observed.instantAfter.toISOString()}`,
+    );
+
