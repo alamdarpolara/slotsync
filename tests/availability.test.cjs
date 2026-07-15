@@ -160,3 +160,64 @@ describe("two non-overlapping blocks on one date", () => {
   });
 });
 
+describe("an overlapping third block", () => {
+  it("is refused", async () => {
+    observed.beforeOverlap = await counts();
+    observed.overlap = await availabilityActions.addExceptionBlock({
+      date: SPLIT_DATE,
+      startsAt: "11:00",
+      endsAt: "13:00",
+    });
+
+    assert.equal(observed.overlap.status, "invalid");
+  });
+
+  it("is refused as a validation error on the field the owner typed", () => {
+    assert.equal(observed.overlap.issues.length, 1);
+    assert.equal(observed.overlap.issues[0].path, "startsAt");
+    assert.equal(observed.overlap.issues[0].code, "overlapping_block");
+  });
+
+  it("writes nothing", async () => {
+    assert.deepEqual(await counts(), observed.beforeOverlap);
+  });
+
+  it("is returned rather than thrown as a 500", async () => {
+    await assert.doesNotReject(() =>
+      availabilityActions.addExceptionBlock({
+        date: SPLIT_DATE,
+        startsAt: "11:00",
+        endsAt: "13:00",
+      }),
+    );
+  });
+
+  it("allows a block that starts exactly where another ends, so the day splits three ways", async () => {
+    const touching = await availabilityActions.addExceptionBlock({
+      date: SPLIT_DATE,
+      startsAt: "12:00",
+      endsAt: "14:00",
+    });
+
+    assert.equal(touching.status, "ok", JSON.stringify(touching));
+    assert.equal(
+      (await availabilityQueries.listExceptionBlocksOn(SPLIT_DATE)).length,
+      3,
+    );
+  });
+});
+
+describe("closed dates, in both directions", () => {
+  it("closes a date with a row that has no times", async () => {
+    observed.closed = await availabilityActions.addExceptionBlock({
+      date: CLOSED_DATE,
+    });
+
+    assert.equal(observed.closed.status, "ok", JSON.stringify(observed.closed));
+  });
+
+  it("stores a null pair for a closed date, never a magic range", () => {
+    assert.equal(observed.closed.data.block.startsAt, null);
+    assert.equal(observed.closed.data.block.endsAt, null);
+  });
+
