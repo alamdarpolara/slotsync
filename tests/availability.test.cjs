@@ -221,3 +221,71 @@ describe("closed dates, in both directions", () => {
     assert.equal(observed.closed.data.block.endsAt, null);
   });
 
+  it("CASE A: rejects an open block onto a date that is already closed", async () => {
+    observed.beforeClosed = await counts();
+    observed.ontoClosed = await availabilityActions.addExceptionBlock({
+      date: CLOSED_DATE,
+      startsAt: "09:00",
+      endsAt: "10:00",
+    });
+
+    assert.equal(observed.ontoClosed.status, "invalid");
+  });
+
+  it("CASE A: names the closed date rather than the times", () => {
+    assert.equal(observed.ontoClosed.issues[0].code, "already_closed");
+    assert.equal(observed.ontoClosed.issues[0].path, "date");
+  });
+
+  it("CASE A: writes nothing", async () => {
+    assert.deepEqual(await counts(), observed.beforeClosed);
+  });
+
+  it("CASE A: leaves the date holding exactly one row, still closed", async () => {
+    const rows = await availabilityQueries.listExceptionBlocksOn(CLOSED_DATE);
+
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].startsAt, null);
+  });
+
+  it("CASE B: rejects a closed row onto a date that already has open blocks", async () => {
+    observed.beforeOpen = await counts();
+    observed.ontoOpen = await availabilityActions.addExceptionBlock({
+      date: SPLIT_DATE,
+    });
+
+    assert.equal(observed.ontoOpen.status, "invalid");
+  });
+
+  it("CASE B: names the date and says it already has hours", () => {
+    assert.equal(observed.ontoOpen.issues[0].code, "date_has_hours");
+    assert.equal(observed.ontoOpen.issues[0].path, "date");
+  });
+
+  it("CASE B: writes nothing", async () => {
+    assert.deepEqual(await counts(), observed.beforeOpen);
+  });
+
+  it("CASE B: leaves the date holding three open blocks and no closed row", async () => {
+    const rows = await availabilityQueries.listExceptionBlocksOn(SPLIT_DATE);
+
+    assert.equal(rows.length, 3);
+    assert.ok(rows.every((row) => row.startsAt !== null));
+  });
+});
+
+describe("the database constraint, bypassing every layer above it", () => {
+  it("refuses a raw overlapping insert with SQLSTATE 23P01", async () => {
+    observed.rawOverlap = await rawInsert(
+      sql.raw(
+        `insert into date_exceptions (date, starts_at, ends_at) values ('${SPLIT_DATE}', '2027-06-15T17:30:00Z', '2027-06-15T19:00:00Z')`,
+      ),
+    );
+
+    assert.equal(observed.rawOverlap.code, "23P01");
+  });
+
+  it("names the exclusion constraint", () => {
+    assert.equal(observed.rawOverlap.constraint, "date_exceptions_no_overlap");
+  });
+
