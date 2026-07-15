@@ -488,3 +488,10 @@ describe("weekly hours across a daylight saving transition", () => {
     assert.equal(observed.badWeek.issues[0].path, "0.weekday");
   });
 
+  it("leaves the stored week alone after a refusal", async () => {
+    assert.equal(
+      JSON.stringify(await availabilityQueries.listWeeklyHours()),
+      observed.weekBefore,
+    );
+  });
+});
