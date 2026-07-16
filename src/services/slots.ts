@@ -230,3 +230,74 @@ async function slotsFor(
     return rejected(...context.issues);
   }
 
+  const {
+    timezone,
+    slotIntervalMinutes,
+    minBookingNoticeMinutes,
+    studioClosed,
+  } = context.settings;
+  const { serviceId, date } = query;
+  const service = await getService(serviceId, executor);
+
+  if (!service) {
+    return rejected(issue("serviceId", NOT_FOUND_CODE, NOT_FOUND_MESSAGE));
+  }
+
+  // Not bookable is an empty answer, not a failure, so a public page can hide the service quietly.
+  if (!service.active) {
+    return success({ slots: [], empty: null });
+  }
+
+  // The actions refuse a duration that does not fit the grid, so a row that breaks it is a bug and
+  // guessing a grid for it would offer slots no booking could occupy.
+  if (!fitsSlotGrid(service.durationMinutes, slotIntervalMinutes)) {
+    throw new SlotGridError(
+      "duration_off_grid",
+      `Service ${service.id} lasts ${service.durationMinutes} minutes, which is not a whole number of ${slotIntervalMinutes}-minute slots`,
+    );
+  }
+
+  // Temporary global studio closure pauses all public slot offerings and holds cleanly.
+  if (studioClosed) {
+    return success({ slots: [], empty: "closed_date" });
+  }
+
+  const duration = service.durationMinutes;
+  const day = await windowsFor(timezone, date, executor);
+
+  // A date an exception closed outranks everything else about it, the clock included.
+  if (day.closed) {
+    return success({ slots: [], empty: "closed_date" });
+  }
+
+  const candidates: Slot[] = [];
+
+  for (const window of day.windows) {
+    // The grid is anchored to local midnight and clipped to the window, so a window that opens
+    // between two grid points loses the part of the interval before it.
+    const first =
+      Math.ceil(window.opensAt / slotIntervalMinutes) * slotIntervalMinutes;
+
+    for (
+      let start = first;
+      start + duration <= window.closesAt;
+      start += slotIntervalMinutes
+    ) {
+      const begins = localToUtc(timezone, date, timeOf(start));
+
+      // Across a transition a wall clock that does not occur is skipped, and one that occurs twice
+      // is taken at its first occurrence, which is the instant localToUtc already returns.
+      if (begins.status === "missing") {
+        continue;
+      }
+
+      // The end is elapsed time rather than a second wall clock, so a slot keeps its length when the
+      // clocks move and consecutive starts stay one interval apart in UTC across the transition.
+      candidates.push({
+        startsAt: begins.instant,
+        endsAt: shiftByMinutes(begins.instant, duration),
+      });
+    }
+  }
+
+  // Nobody wrote hours for the weekday, or the hours are shorter than the service: either way the
