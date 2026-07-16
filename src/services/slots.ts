@@ -93,3 +93,77 @@ export function fitsSlotGrid(
 ): boolean {
   return durationMinutes % slotIntervalMinutes === 0;
 }
+
+// Minutes from local midnight, which is what the grid is counted in.
+type Window = {
+  opensAt: number;
+  closesAt: number;
+};
+
+// A date an exception closed outright is told apart from one nobody wrote hours for, because a page
+// says something different about each.
+type DayWindows = { closed: true } | { closed: false; windows: Window[] };
+
+// PostgreSQL reports a time column as HH:MM:SS, so the seconds are dropped rather than parsed.
+function minutesOf(time: string): number {
+  const [hour = "0", minute = "0"] = time.split(":");
+
+  return Number(hour) * MINUTES_PER_HOUR + Number(minute);
+}
+
+function timeOf(minutes: number): string {
+  const hour = Math.floor(minutes / MINUTES_PER_HOUR);
+  const minute = minutes % MINUTES_PER_HOUR;
+
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function warnInconsistency(finding: SlotInconsistency): void {
+  logger.warn("slots.booking_window_inconsistency", {
+    bookingId: finding.bookingId,
+    localStartDate: finding.localStartDate,
+    localEndDate: finding.localEndDate,
+    askedFor: finding.askedFor,
+    message: `Booking ${finding.bookingId} spans ${finding.localStartDate} to ${finding.localEndDate} locally but blocks slots on ${finding.askedFor}`,
+  });
+}
+
+// Exception blocks replace the weekly hours for their date entirely, and a null pair closes it.
+// Both are stored as UTC instants, so the window they describe is read back through the one
+// conversion helper rather than a second path.
+async function windowsFor(
+  timezone: string,
+  date: string,
+  executor?: DbExecutor,
+): Promise<DayWindows> {
+  const exceptions = await listExceptionBlocksOn(date, executor);
+
+  if (exceptions.some((row) => row.startsAt === null)) {
+    return { closed: true };
+  }
+
+  if (exceptions.length > 0) {
+    const windows = exceptions.flatMap((row) => {
+      if (row.startsAt === null || row.endsAt === null) {
+        return [];
+      }
+
+      const opens = utcToLocal(timezone, row.startsAt);
+      const closes = utcToLocal(timezone, row.endsAt);
+
+      // Nothing in the schema ties these instants to the date column beside them.
+      if (opens.date !== date || closes.date !== date) {
+        throw new SlotGridError(
+          "block_off_date",
+          `An exception block stored for ${date} holds instants falling on ${opens.date} and ${closes.date} where the business is`,
+        );
+      }
+
+      return [
+        { opensAt: minutesOf(opens.time), closesAt: minutesOf(closes.time) },
+      ];
+    });
+
+    return { closed: false, windows };
+  }
+
