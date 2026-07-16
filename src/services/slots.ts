@@ -167,3 +167,66 @@ async function windowsFor(
     return { closed: false, windows };
   }
 
+  const weekday = weekdayOf(date);
+  const weekly = await listWeeklyHours(executor);
+
+  // The schema allows several rows per weekday even though the owner actions write at most one, so
+  // each row is its own window rather than an error.
+  return {
+    closed: false,
+    windows: weekly
+      .filter((row) => row.weekday === weekday)
+      .map((row) => ({
+        opensAt: minutesOf(row.opens),
+        closesAt: minutesOf(row.closes),
+      })),
+  };
+}
+
+// The one answer this feature gives: every slot a customer could book right now for this service on
+// this date, as UTC instants, sorted and deduplicated, and why there are none when there are none.
+//
+// The read owns a transaction when its caller does not, and the first statement in that transaction
+// expires every hold whose time has passed — so the day answered is the day that is true at the
+// moment asked, not the one the last sweep happened to leave behind, and a lapsed hold stops blocking
+// with no scheduler running anywhere. That is the only write this read makes and it is idempotent:
+// with nothing lapsed it changes no row. A caller that hands over its own transaction has swept
+// already, at the top of it, and is trusted to have done so.
+export async function readSlots(
+  input: unknown,
+  options: SlotQueryOptions = {},
+): Promise<ValidationResult<SlotRead>> {
+  const parsed = parseWith(slotsQuerySchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  // Resolved here rather than below, so the sweep and the grid answer from one reading of the clock.
+  const pinned = { ...options, now: options.now ?? new Date() };
+
+  if (options.executor !== undefined) {
+    return slotsFor(parsed.data, pinned, options.executor);
+  }
+
+  return getDb().transaction(async (executor) => {
+    await expireStaleHolds(pinned.now, executor);
+
+    return slotsFor(parsed.data, pinned, executor);
+  });
+}
+
+// The grid itself, on an executor already chosen: one settings row, one service row, one window read
+// and one range scan for the bookings that block, in that order.
+async function slotsFor(
+  query: SlotsQuery,
+  options: SlotQueryOptions & { now: Date },
+  executor: DbExecutor,
+): Promise<ValidationResult<SlotRead>> {
+  // Within one request the settings row a caller read is the row this would fetch.
+  const context = options.context ?? (await readBusinessContext(executor));
+
+  if (!context.ok) {
+    return rejected(...context.issues);
+  }
+
