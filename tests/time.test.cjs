@@ -69,3 +69,28 @@ describe("today where the business is", () => {
   });
 });
 
+describe("how a zone reads on one of its own days", () => {
+  it("names the zone with the offset that day has", () => {
+    assert.equal(
+      zoneLabelFor(KOLKATA, "2027-06-15"),
+      "India Standard Time (GMT+05:30)",
+    );
+  });
+
+  it("follows the day asked about, not the season it is called in", () => {
+    assert.equal(
+      zoneLabelFor(NEW_YORK, "2027-06-15"),
+      "Eastern Daylight Time (GMT-04:00)",
+    );
+    assert.equal(
+      zoneLabelFor(NEW_YORK, "2027-01-15"),
+      "Eastern Standard Time (GMT-05:00)",
+    );
+  });
+
+  it("answers with the zone's own name for a day that zone skipped", () => {
+    // Apia went from the 29th of December 2011 to the 31st, so noon on the 30th never occurred and
+    // no offset can be sampled for it. Naming the zone is honest; inventing an hour is not.
+    assert.equal(zoneLabelFor("Pacific/Apia", "2011-12-30"), "Pacific/Apia");
+  });
+});
