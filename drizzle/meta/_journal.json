@@ -15,6 +15,20 @@
       "when": 1795460896542,
       "tag": "0001_naive_lady_vermin",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795461085220,
+      "tag": "0002_spooky_stephen_strange",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795461109964,
+      "tag": "0003_clammy_logan",
+      "breakpoints": true
     }
   ]
 }
