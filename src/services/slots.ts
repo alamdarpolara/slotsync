@@ -301,3 +301,67 @@ async function slotsFor(
   }
 
   // Nobody wrote hours for the weekday, or the hours are shorter than the service: either way the
+  // day holds no hour this service could occupy, and the clock has nothing to say about it yet.
+  if (candidates.length === 0) {
+    return success({ slots: [], empty: "no_hours" });
+  }
+
+  const { now } = options;
+  const earliestBookableInstant =
+    minBookingNoticeMinutes > 0
+      ? shiftByMinutes(now, minBookingNoticeMinutes)
+      : now;
+  const offered = candidates
+    .filter((slot) => slot.startsAt >= earliestBookableInstant)
+    .sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime());
+  const earliest = offered.at(0);
+  const latest = offered.at(-1);
+
+  // Every candidate starts before now, so the day has gone and no booking can bring it back.
+  if (earliest === undefined || latest === undefined) {
+    return success({ slots: [], empty: "all_past" });
+  }
+
+  const report = options.onInconsistency ?? warnInconsistency;
+  // One range scan for the day, widened inside the query by the widest cleanup gap in the catalogue.
+  const blocking = await listBlockingBookings(
+    earliest.startsAt,
+    latest.endsAt,
+    executor,
+  );
+  const occupied = blocking.map((booking) => {
+    const startsOn = utcToLocal(timezone, booking.startsAt).date;
+    const endsOn = utcToLocal(timezone, booking.endsAt).date;
+
+    if (startsOn !== date || endsOn !== date) {
+      report({
+        kind: "booking_outside_local_day",
+        bookingId: booking.id,
+        askedFor: date,
+        localStartDate: startsOn,
+        localEndDate: endsOn,
+      });
+    }
+
+    // The booked service's own gap, on both sides, so the cleanup time is respected before and after.
+    return {
+      startsAt: shiftByMinutes(booking.startsAt, -booking.bufferMinutes),
+      endsAt: shiftByMinutes(booking.endsAt, booking.bufferMinutes),
+    };
+  });
+
+  const free = offered.filter(
+    (slot) =>
+      !occupied.some((booking) =>
+        rangesOverlap(
+          slot.startsAt,
+          slot.endsAt,
+          booking.startsAt,
+          booking.endsAt,
+        ),
+      ),
+  );
+
+  // Keyed by the instant a slot starts, so two windows sharing a grid point yield one slot.
+  const unique = new Map<number, Slot>();
+
