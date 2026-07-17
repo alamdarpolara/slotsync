@@ -783,3 +783,67 @@ describe("why a day has nothing to offer", () => {
 
     const read = await readOn(DATE, { now: instantOf(DATE, "09:30") });
 
+    assert.equal(read.data.empty, "all_past");
+  });
+
+  it("names a day whose remaining candidates are all taken", async () => {
+    await singleSlotDay();
+    await bookTheDay();
+
+    const read = await readOn(DATE);
+
+    assert.equal(read.data.empty, "fully_booked");
+    assert.deepEqual(read.data.slots, []);
+  });
+
+  it("gives no reason while a slot is left", async () => {
+    await singleSlotDay();
+
+    const read = await readOn(DATE);
+
+    assert.equal(read.data.empty, null);
+    assert.equal(read.data.slots.length, 1);
+  });
+
+  it("gives no reason while some slots are left, though others are taken", async () => {
+    await ordinaryDay();
+    await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(DATE, "10:00"),
+      endsAt: instantOf(DATE, "11:00"),
+      status: "confirmed",
+    });
+
+    const read = await readOn(DATE);
+
+    assert.equal(read.data.empty, null);
+    assert.ok(read.data.slots.length > 0);
+    assert.ok(!localTimes(read.data.slots).includes("10:00"));
+  });
+
+  it("reports no day reason for a service the catalogue has retired", async () => {
+    await ordinaryDay();
+
+    const read = await readOn(DATE, { serviceId: observed.inactive.id });
+
+    assert.deepEqual(read.data, { slots: [], empty: null });
+  });
+
+  it("gives the same slots as the read that cannot say why", async () => {
+    await singleSlotDay();
+    await bookTheDay();
+
+    assert.deepEqual(
+      (await slotsOn(DATE)).data,
+      (await readOn(DATE)).data.slots,
+    );
+
+    await db.delete(schema.bookings);
+
+    const reasons = await readOn(DATE);
+
+    assert.equal(reasons.data.empty, null);
+    assert.deepEqual((await slotsOn(DATE)).data, reasons.data.slots);
+  });
+});
+
