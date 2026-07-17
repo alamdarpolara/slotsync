@@ -207,3 +207,58 @@ describe("a day with nothing to offer", () => {
   });
 });
 
+describe("the weekly hours apply when the date has no exception", () => {
+  before(async () => {
+    await clearDay();
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+  });
+
+  it("offers every grid point the duration fits inside", async () => {
+    const result = await slotsOn(DATE);
+
+    assert.equal(result.ok, true);
+    assert.equal(result.data.length, 15);
+    assert.equal(localTimes(result.data)[0], "09:00");
+    assert.equal(localTimes(result.data).at(-1), "16:00");
+  });
+
+  it("returns UTC instants, converted once at the boundary", async () => {
+    const [first] = (await slotsOn(DATE)).data;
+
+    assert.equal(first.startsAt.toISOString(), "2027-06-15T13:00:00.000Z");
+    assert.equal(first.endsAt.toISOString(), "2027-06-15T14:00:00.000Z");
+  });
+
+  it("ends the last slot exactly when the window closes", async () => {
+    const result = await slotsOn(DATE);
+
+    assert.equal(localTimeOf(result.data.at(-1).endsAt), "17:00");
+  });
+
+  it("sorts the slots by the instant they start", async () => {
+    const starts = (await slotsOn(DATE)).data.map((slot) =>
+      slot.startsAt.getTime(),
+    );
+
+    assert.deepEqual(
+      starts,
+      [...starts].sort((a, b) => a - b),
+    );
+  });
+
+  it("offers each instant once even when two weekly rows overlap", async () => {
+    await db.delete(schema.weeklyHours);
+    await db.insert(schema.weeklyHours).values([
+      { weekday: WEEKDAY, opens: "09:00", closes: "12:00" },
+      { weekday: WEEKDAY, opens: "11:00", closes: "14:00" },
+    ]);
+
+    const result = await slotsOn(DATE);
+    const starts = result.data.map((slot) => slot.startsAt.getTime());
+
+    assert.equal(new Set(starts).size, starts.length);
+    assert.equal(localTimes(result.data)[0], "09:00");
+    assert.equal(localTimes(result.data).at(-1), "13:00");
+  });
+});
+
