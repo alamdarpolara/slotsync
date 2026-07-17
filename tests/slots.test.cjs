@@ -403,3 +403,66 @@ describe("what blocks a slot", () => {
     assert.ok(localTimes((await slotsOn(DATE)).data).includes("10:00"));
   });
 
+  // The constraint reads the status column and nothing else, so on its own this row would still
+  // block. What frees the slot is the sweep the read runs first, in the transaction it owns.
+  it("a pending hold whose expiry has passed is swept by the read, and stops blocking", async () => {
+    await db.delete(schema.bookings);
+    observed.lapsed = await book("10:00", "11:00", "pending");
+
+    const now = instantOf(DATE, "09:00");
+
+    assert.equal(observed.lapsed.status, "pending");
+    assert.ok(new Date(observed.lapsed.holdExpiresAt) < now, "the hold lapsed");
+    assert.ok(
+      localTimes((await slotsOn(DATE, { now })).data).includes("10:00"),
+      "no scheduler ran and nothing else expired it: the read did, before it built the grid",
+    );
+  });
+
+  it("and the row it swept says so", async () => {
+    const [row] = await db
+      .select()
+      .from(schema.bookings)
+      .where(eq(schema.bookings.id, observed.lapsed.id));
+
+    assert.equal(row.status, "expired");
+    assert.equal(
+      row.holdExpiresAt,
+      null,
+      "the invariant clears the expiry with the status",
+    );
+  });
+
+  it("respects the booked service's cleanup gap after it", async () => {
+    await db.delete(schema.bookings);
+    await book("09:00", "10:00", "confirmed", observed.buffered.id);
+
+    const times = localTimes((await slotsOn(DATE)).data);
+
+    assert.ok(!times.includes("10:00"), "still inside the gap");
+    assert.ok(times.includes("10:30"), "the gap has passed");
+  });
+
+  it("respects the booked service's cleanup gap before it", async () => {
+    await db.delete(schema.bookings);
+    await book("11:00", "12:00", "confirmed", observed.buffered.id);
+
+    const times = localTimes((await slotsOn(DATE)).data);
+
+    assert.ok(!times.includes("10:00"), "would end inside the gap");
+    assert.ok(!times.includes("10:30"), "starts inside the gap");
+    assert.ok(times.includes("09:30"), "ends exactly where the gap begins");
+  });
+
+  it("ignores the buffer of the service being booked", async () => {
+    await db.delete(schema.bookings);
+    await book("09:00", "10:00", "confirmed");
+
+    const times = localTimes(
+      (await slotsOn(DATE, { serviceId: observed.buffered.id })).data,
+    );
+
+    assert.ok(times.includes("10:00"), "the candidate's own gap is not a rule");
+  });
+});
+
