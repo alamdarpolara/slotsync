@@ -722,3 +722,64 @@ describe("why a day has nothing to offer", () => {
     await setWeekly(WEEKDAY, "09:00", "10:00");
   }
 
+  async function ordinaryDay() {
+    await db.delete(schema.bookings);
+    await setExceptions([]);
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+  }
+
+  it("names a date an exception closed", async () => {
+    await singleSlotDay();
+    await setExceptions([{ date: DATE, startsAt: null, endsAt: null }]);
+
+    assert.deepEqual(await readOn(DATE), {
+      ok: true,
+      data: { slots: [], empty: "closed_date" },
+    });
+  });
+
+  it("outranks the clock and the bookings, because the date itself is closed", async () => {
+    await singleSlotDay();
+    await bookTheDay();
+    await setExceptions([{ date: DATE, startsAt: null, endsAt: null }]);
+
+    const read = await readOn(DATE, { now: instantOf(DATE, "23:00") });
+
+    assert.equal(read.data.empty, "closed_date");
+  });
+
+  it("names a weekday nobody wrote hours for", async () => {
+    await db.delete(schema.bookings);
+    await setExceptions([]);
+    // Hours exist, for a different weekday, so it is the weekday that leaves the day empty.
+    await setWeekly(NEXT_WEEKDAY, "09:00", "17:00");
+
+    assert.equal((await readOn(DATE)).data.empty, "no_hours");
+  });
+
+  it("names a day whose hours this service does not fit", async () => {
+    await db.delete(schema.bookings);
+    await setExceptions([]);
+    await setWeekly(WEEKDAY, "09:00", "09:45");
+
+    const read = await readOn(DATE);
+
+    assert.equal(read.data.empty, "no_hours");
+    assert.deepEqual(read.data.slots, []);
+  });
+
+  it("names a day whose every candidate has already started", async () => {
+    await singleSlotDay();
+
+    const read = await readOn(DATE, { now: instantOf(DATE, "09:30") });
+
+    assert.equal(read.data.empty, "all_past");
+    assert.deepEqual(read.data.slots, []);
+  });
+
+  it("outranks a booking, because a day that has gone cannot be booked", async () => {
+    await singleSlotDay();
+    await bookTheDay();
+
+    const read = await readOn(DATE, { now: instantOf(DATE, "09:30") });
+
