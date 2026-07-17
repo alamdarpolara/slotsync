@@ -365,3 +365,25 @@ async function slotsFor(
   // Keyed by the instant a slot starts, so two windows sharing a grid point yield one slot.
   const unique = new Map<number, Slot>();
 
+  for (const slot of free) {
+    unique.set(slot.startsAt.getTime(), slot);
+  }
+
+  // There was something on offer, and every one of them is taken.
+  if (unique.size === 0) {
+    return success({ slots: [], empty: "fully_booked" });
+  }
+
+  return success({ slots: [...unique.values()], empty: null });
+}
+
+// The slots alone, which is the whole of the answer this read gave before it could say why a day
+// was empty. Both names do the same work once, so they cannot disagree.
+export async function availableSlots(
+  input: unknown,
+  options: SlotQueryOptions = {},
+): Promise<ValidationResult<Slot[]>> {
+  const read = await readSlots(input, options);
+
+  return read.ok ? success(read.data.slots) : read;
+}
