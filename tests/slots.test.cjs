@@ -90,3 +90,59 @@ function collector() {
 
   return { findings, onInconsistency: (finding) => findings.push(finding) };
 }
+
+function slotsOn(date, options = {}) {
+  return availableSlots(
+    { serviceId: options.serviceId ?? observed.plain.id, date },
+    { now: NOW, onInconsistency: () => {}, ...options },
+  );
+}
+
+// The exclusion constraint is the authority on what may be booked, so every offered slot is trial
+// inserted and rolled back: a slot the database would refuse must never be offered.
+const ROLLBACK = new Error("roll back");
+
+async function trialInsert(slot) {
+  try {
+    await db.transaction(async (tx) => {
+      await tx.insert(schema.bookings).values({
+        serviceId: observed.plain.id,
+        startsAt: slot.startsAt,
+        endsAt: slot.endsAt,
+        customerName: "Consistency Check",
+        customerEmail: "consistency@example.com",
+        customerPhone: "0000000000",
+        status: "confirmed",
+        holdExpiresAt: null,
+      });
+
+      throw ROLLBACK;
+    });
+  } catch (error) {
+    if (error !== ROLLBACK) {
+      throw error;
+    }
+  }
+}
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(TIMEZONE, INTERVAL);
+  observed.plain = await addService({ name: "Haircut", durationMinutes: 60 });
+  observed.buffered = await addService({
+    name: "Colour",
+    durationMinutes: 60,
+    bufferMinutes: 30,
+  });
+  observed.inactive = await addService({
+    name: "Retired",
+    durationMinutes: 60,
+    active: false,
+  });
+});
+
+after(async () => {
+  await emptyEveryTable();
+  await close();
+});
+
