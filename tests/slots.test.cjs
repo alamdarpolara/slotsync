@@ -331,3 +331,75 @@ describe("exception blocks replace the weekly hours for their date", () => {
       },
     ]);
 
+    assert.deepEqual(localTimes((await slotsOn(DATE)).data), [
+      "09:00",
+      "15:00",
+    ]);
+  });
+
+  it("ignores the weekly hours entirely for that date", async () => {
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+    await setWindow(DATE, "10:00", "11:00");
+
+    assert.deepEqual(localTimes((await slotsOn(DATE)).data), ["10:00"]);
+  });
+
+  it("keeps the day closed even when the weekly hours say otherwise", async () => {
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+    await setExceptions([{ date: DATE, startsAt: null, endsAt: null }]);
+
+    assert.deepEqual((await slotsOn(DATE)).data, []);
+  });
+});
+
+describe("what blocks a slot", () => {
+  before(async () => {
+    await clearDay();
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+  });
+
+  const book = (opens, closes, status, serviceId) =>
+    addBooking({
+      serviceId: serviceId ?? observed.plain.id,
+      startsAt: instantOf(DATE, opens),
+      endsAt: instantOf(DATE, closes),
+      status,
+      holdExpiresAt:
+        status === "pending"
+          ? instantOf(DATE, "08:00").toISOString()
+          : undefined,
+    });
+
+  it("a confirmed booking removes the slots it occupies", async () => {
+    await db.delete(schema.bookings);
+    await book("10:00", "11:00", "confirmed");
+
+    const times = localTimes((await slotsOn(DATE)).data);
+
+    assert.ok(!times.includes("10:00"));
+    assert.ok(!times.includes("10:30"), "a slot that overlaps it halfway");
+    assert.ok(times.includes("09:00"), "earlier slots are untouched");
+    assert.ok(times.includes("11:00"), "the next slot starts where it ends");
+  });
+
+  it("a pending booking removes the slot it occupies", async () => {
+    await db.delete(schema.bookings);
+    await book("10:00", "11:00", "pending");
+
+    assert.ok(!localTimes((await slotsOn(DATE)).data).includes("10:00"));
+  });
+
+  it("a cancelled booking does not", async () => {
+    await db.delete(schema.bookings);
+    await book("10:00", "11:00", "cancelled");
+
+    assert.ok(localTimes((await slotsOn(DATE)).data).includes("10:00"));
+  });
+
+  it("an expired booking does not", async () => {
+    await db.delete(schema.bookings);
+    await book("10:00", "11:00", "expired");
+
+    assert.ok(localTimes((await slotsOn(DATE)).data).includes("10:00"));
+  });
+
