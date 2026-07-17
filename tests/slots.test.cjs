@@ -593,3 +593,70 @@ describe("the known schema limitation, made loud", () => {
       status: "confirmed",
     });
 
+    assert.equal(localDateOf(straddling.startsAt), DATE);
+    assert.equal(localDateOf(straddling.endsAt), NEXT_DATE);
+
+    const collected = collector();
+    await slotsOn(NEXT_DATE, collected);
+
+    assert.equal(collected.findings.length, 1);
+    assert.deepEqual(collected.findings[0], {
+      kind: "booking_outside_local_day",
+      bookingId: straddling.id,
+      askedFor: NEXT_DATE,
+      localStartDate: DATE,
+      localEndDate: NEXT_DATE,
+    });
+  });
+
+  it("still blocks with it, because that is what the database would do", async () => {
+    assert.deepEqual(localTimes((await slotsOn(NEXT_DATE, collector())).data), [
+      "00:30",
+      "01:00",
+    ]);
+  });
+
+  it("does not report a booking that stays inside the local day", async () => {
+    await db.delete(schema.bookings);
+    await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(NEXT_DATE, "01:00"),
+      endsAt: instantOf(NEXT_DATE, "01:30"),
+      status: "confirmed",
+    });
+
+    const collected = collector();
+    await slotsOn(NEXT_DATE, collected);
+
+    assert.deepEqual(collected.findings, []);
+  });
+
+  it("throws when an exception block holds instants that are not on its own date", async () => {
+    await db.delete(schema.bookings);
+    await setExceptions([
+      {
+        date: DATE,
+        startsAt: instantOf(NEXT_DATE, "09:00"),
+        endsAt: instantOf(NEXT_DATE, "12:00"),
+      },
+    ]);
+
+    await assert.rejects(
+      () => slotsOn(DATE),
+      (error) =>
+        error instanceof SlotGridError && error.reason === "block_off_date",
+    );
+  });
+
+  it("throws when a stored duration does not fit the grid", async () => {
+    await setExceptions([]);
+    const offGrid = await addService({ name: "Legacy", durationMinutes: 45 });
+
+    await assert.rejects(
+      () => slotsOn(DATE, { serviceId: offGrid.id }),
+      (error) =>
+        error instanceof SlotGridError && error.reason === "duration_off_grid",
+    );
+  });
+});
+
