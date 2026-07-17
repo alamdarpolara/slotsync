@@ -146,3 +146,64 @@ after(async () => {
   await close();
 });
 
+describe("input", () => {
+  it("refuses a service identifier that is not a UUID", async () => {
+    const result = await availableSlots({
+      serviceId: "not-a-uuid",
+      date: DATE,
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.issues[0].path, "serviceId");
+  });
+
+  it("refuses a date that is not a calendar date", async () => {
+    const result = await availableSlots({
+      serviceId: observed.plain.id,
+      date: "tomorrow",
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.issues[0].path, "date");
+  });
+
+  it("reports a service that does not exist as a field issue", async () => {
+    const result = await availableSlots({
+      serviceId: "00000000-0000-4000-8000-000000000000",
+      date: DATE,
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.issues[0].code, "not_found");
+    assert.equal(result.issues[0].path, "serviceId");
+  });
+});
+
+describe("a day with nothing to offer", () => {
+  before(clearDay);
+
+  it("offers nothing when the weekday has no weekly hours", async () => {
+    const result = await slotsOn(DATE);
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.data, []);
+  });
+
+  it("offers nothing on a date closed by an exception", async () => {
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+    await setExceptions([{ date: DATE, startsAt: null, endsAt: null }]);
+
+    assert.deepEqual((await slotsOn(DATE)).data, []);
+  });
+
+  it("offers nothing for an inactive service, and does not treat it as an error", async () => {
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+    await setExceptions([]);
+
+    const result = await slotsOn(DATE, { serviceId: observed.inactive.id });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.data, []);
+  });
+});
+
