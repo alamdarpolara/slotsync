@@ -262,3 +262,72 @@ describe("the weekly hours apply when the date has no exception", () => {
   });
 });
 
+describe("the grid is clipped to the window, not stretched to fit it", () => {
+  before(clearDay);
+
+  it("starts at the first grid point after a window that opens between two", async () => {
+    await setWeekly(WEEKDAY, "09:15", "17:00");
+
+    const times = localTimes((await slotsOn(DATE)).data);
+
+    assert.equal(times[0], "09:30");
+    assert.ok(!times.includes("09:00"));
+  });
+
+  it("drops a slot that would end after the window closes", async () => {
+    await setWeekly(WEEKDAY, "09:00", "16:45");
+
+    const times = localTimes((await slotsOn(DATE)).data);
+
+    assert.equal(times.at(-1), "15:30");
+    assert.ok(!times.includes("16:00"));
+  });
+
+  it("offers nothing when the window is shorter than the service", async () => {
+    await setWeekly(WEEKDAY, "09:00", "09:45");
+
+    assert.deepEqual((await slotsOn(DATE)).data, []);
+  });
+});
+
+describe("exception blocks replace the weekly hours for their date", () => {
+  before(clearDay);
+
+  it("offers slots inside a split morning and afternoon", async () => {
+    await setExceptions([
+      {
+        date: DATE,
+        startsAt: instantOf(DATE, "09:00"),
+        endsAt: instantOf(DATE, "12:00"),
+      },
+      {
+        date: DATE,
+        startsAt: instantOf(DATE, "14:00"),
+        endsAt: instantOf(DATE, "17:00"),
+      },
+    ]);
+
+    const times = localTimes((await slotsOn(DATE)).data);
+
+    assert.equal(times[0], "09:00");
+    assert.equal(times.at(-1), "16:00");
+    assert.ok(times.includes("11:00"), "the last morning slot");
+    assert.ok(times.includes("14:00"), "the first afternoon slot");
+    assert.ok(!times.includes("12:00"), "nothing inside the gap");
+    assert.ok(!times.includes("13:30"), "nothing inside the gap");
+  });
+
+  it("generates the grid independently inside each block", async () => {
+    await setExceptions([
+      {
+        date: DATE,
+        startsAt: instantOf(DATE, "09:00"),
+        endsAt: instantOf(DATE, "10:00"),
+      },
+      {
+        date: DATE,
+        startsAt: instantOf(DATE, "15:00"),
+        endsAt: instantOf(DATE, "16:00"),
+      },
+    ]);
+
