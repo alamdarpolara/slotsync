@@ -529,3 +529,67 @@ describe("daylight saving, both directions", () => {
   it("keeps consecutive starts one interval apart in UTC across the jump", async () => {
     const slots = (await slotsOn(SPRING_DATE)).data;
 
+    assert.equal(
+      slots[1].startsAt.getTime() - slots[0].startsAt.getTime(),
+      1800000,
+    );
+    assert.equal(
+      slots[2].startsAt.getTime() - slots[1].startsAt.getTime(),
+      1800000,
+      "01:30 EST to 03:00 EDT is thirty real minutes",
+    );
+  });
+
+  it("takes the first occurrence of a start that happens twice", async () => {
+    await setWindow(AUTUMN_DATE, "00:30", "03:00");
+
+    const slots = (await slotsOn(AUTUMN_DATE)).data;
+
+    assert.deepEqual(localTimes(slots), ["00:30", "01:00", "01:30", "02:00"]);
+    assert.equal(
+      slots
+        .find((slot) => localTimeOf(slot.startsAt) === "01:00")
+        .startsAt.toISOString(),
+      "2027-11-07T05:00:00.000Z",
+    );
+  });
+
+  it("and a slot spanning the fall-back lasts its real duration", async () => {
+    const spanning = (await slotsOn(AUTUMN_DATE)).data.find(
+      (slot) => localTimeOf(slot.startsAt) === "01:00",
+    );
+
+    assert.equal(spanning.endsAt.toISOString(), "2027-11-07T06:00:00.000Z");
+    assert.equal(
+      spanning.endsAt.getTime() - spanning.startsAt.getTime(),
+      3600000,
+    );
+    assert.equal(
+      localTimeOf(spanning.endsAt),
+      "01:00",
+      "the second occurrence",
+    );
+  });
+
+  it("ends the last slot of the day on the window close", async () => {
+    const slots = (await slotsOn(AUTUMN_DATE)).data;
+
+    assert.equal(slots.at(-1).endsAt.toISOString(), "2027-11-07T08:00:00.000Z");
+    assert.equal(localTimeOf(slots.at(-1).endsAt), "03:00");
+  });
+});
+
+describe("the known schema limitation, made loud", () => {
+  before(async () => {
+    await clearDay();
+    await setWeekly(NEXT_WEEKDAY, "00:00", "02:00");
+  });
+
+  it("reports a booking that reaches into the day from the one before it", async () => {
+    const straddling = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(DATE, "23:30"),
+      endsAt: instantOf(NEXT_DATE, "00:30"),
+      status: "confirmed",
+    });
+
