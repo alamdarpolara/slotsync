@@ -466,3 +466,66 @@ describe("what blocks a slot", () => {
   });
 });
 
+describe("slots whose start has passed are not offered", () => {
+  before(async () => {
+    await clearDay();
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+  });
+
+  it("drops every slot that has already started", async () => {
+    const times = localTimes(
+      (await slotsOn(DATE, { now: instantOf(DATE, "10:15") })).data,
+    );
+
+    assert.equal(times[0], "10:30");
+    assert.ok(!times.includes("10:00"));
+    assert.ok(!times.includes("09:00"));
+  });
+
+  it("still offers a slot that starts exactly now", async () => {
+    const times = localTimes(
+      (await slotsOn(DATE, { now: instantOf(DATE, "10:00") })).data,
+    );
+
+    assert.equal(times[0], "10:00");
+  });
+
+  it("offers nothing once the day has gone", async () => {
+    assert.deepEqual(
+      (await slotsOn(DATE, { now: instantOf(DATE, "23:00") })).data,
+      [],
+    );
+  });
+
+  it("reads the clock once, from the caller", async () => {
+    const now = instantOf(DATE, "12:00");
+
+    assert.deepEqual(
+      (await slotsOn(DATE, { now })).data,
+      (await slotsOn(DATE, { now })).data,
+    );
+  });
+});
+
+describe("daylight saving, both directions", () => {
+  before(clearDay);
+
+  it("skips a start that does not occur when the clocks spring forward", async () => {
+    await setWindow(SPRING_DATE, "01:00", "05:00");
+
+    const times = localTimes((await slotsOn(SPRING_DATE)).data);
+
+    assert.deepEqual(times, ["01:00", "01:30", "03:00", "03:30", "04:00"]);
+  });
+
+  it("keeps a slot that starts before the jump, ending it after", async () => {
+    const [first] = (await slotsOn(SPRING_DATE)).data;
+
+    assert.equal(first.startsAt.toISOString(), "2027-03-14T06:00:00.000Z");
+    assert.equal(first.endsAt.toISOString(), "2027-03-14T07:00:00.000Z");
+    assert.equal(localTimeOf(first.endsAt), "03:00");
+  });
+
+  it("keeps consecutive starts one interval apart in UTC across the jump", async () => {
+    const slots = (await slotsOn(SPRING_DATE)).data;
+
