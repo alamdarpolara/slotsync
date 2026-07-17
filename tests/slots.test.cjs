@@ -660,3 +660,65 @@ describe("the known schema limitation, made loud", () => {
   });
 });
 
+describe("agreement with the database", () => {
+  before(async () => {
+    await clearDay();
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+  });
+
+  it("blocks with exactly the statuses the exclusion constraint names", async () => {
+    const result = await db.execute(
+      sql`select pg_get_constraintdef(oid) as definition from pg_constraint where conname = 'bookings_no_overlap'`,
+    );
+    const definition = result.rows[0].definition;
+
+    assert.deepEqual([...BLOCKING_BOOKING_STATUSES], ["pending", "confirmed"]);
+    assert.match(definition, /EXCLUDE USING gist/);
+    assert.match(definition, /'pending'/);
+    assert.match(definition, /'confirmed'/);
+    assert.ok(!definition.includes("cancelled"));
+    assert.ok(!definition.includes("expired"));
+  });
+
+  it("offers only slots the exclusion constraint would accept", async () => {
+    observed.before = await counts();
+
+    const result = await slotsOn(DATE);
+
+    assert.equal(result.data.length, 15);
+
+    for (const slot of result.data) {
+      await trialInsert(slot);
+    }
+  });
+
+  it("wrote nothing while answering", async () => {
+    assert.deepEqual(await counts(), observed.before);
+  });
+});
+
+describe("why a day has nothing to offer", () => {
+  before(clearDay);
+
+  const readOn = (date, options = {}) =>
+    readSlots(
+      { serviceId: options.serviceId ?? observed.plain.id, date },
+      { now: NOW, onInconsistency: () => {}, ...options },
+    );
+
+  const bookTheDay = () =>
+    addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(DATE, "09:00"),
+      endsAt: instantOf(DATE, "10:00"),
+      status: "confirmed",
+    });
+
+  // One hour for a service that lasts one, so the day holds a single candidate and a single booking
+  // is enough to take the whole of it.
+  async function singleSlotDay() {
+    await db.delete(schema.bookings);
+    await setExceptions([]);
+    await setWeekly(WEEKDAY, "09:00", "10:00");
+  }
+
