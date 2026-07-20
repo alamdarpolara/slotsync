@@ -154,3 +154,71 @@ export const DASHBOARD_PATH = "/dashboard";
 export const DASHBOARD_AVAILABILITY_PATH = "/dashboard/availability";
 export const DASHBOARD_SERVICES_PATH = "/dashboard/services";
 
+// Builds an owner bookings list URL from the four non-PII filter fields only.
+export function dashboardBookingsHref(
+  filter: {
+    from?: string | null;
+    to?: string | null;
+    status?: string | null;
+    page?: number | null;
+  } = {},
+): string {
+  const params = new URLSearchParams();
+
+  if (filter.from) {
+    params.set("from", filter.from);
+  }
+
+  if (filter.to) {
+    params.set("to", filter.to);
+  }
+
+  if (filter.status) {
+    params.set("status", filter.status);
+  }
+
+  if (filter.page !== undefined && filter.page !== null && filter.page > 1) {
+    params.set("page", String(filter.page));
+  }
+
+  const query = params.toString();
+
+  return query === "" ? DASHBOARD_PATH : `${DASHBOARD_PATH}?${query}`;
+}
+
+export function dashboardBookingDetailHref(bookingId: string): string {
+  return `${DASHBOARD_PATH}/bookings/${encodeURIComponent(bookingId)}`;
+}
+
+export const DASHBOARD_SETTINGS_PATH = "/dashboard/settings";
+export const DASHBOARD_EXPORT_CSV_PATH = "/dashboard/export/bookings";
+export const DASHBOARD_EXPORT_ICS_PATH = "/dashboard/export/calendar";
+
+export function dashboardBookingsCsvHref(
+  filter: {
+    from?: string | null;
+    to?: string | null;
+    status?: string | null;
+  } = {},
+): string {
+  const params = new URLSearchParams();
+
+  if (filter.from) {
+    params.set("from", filter.from);
+  }
+
+  if (filter.to) {
+    params.set("to", filter.to);
+  }
+
+  if (filter.status) {
+    params.set("status", filter.status);
+  }
+
+  const query = params.toString();
+
+  return query === ""
+    ? DASHBOARD_EXPORT_CSV_PATH
+    : `${DASHBOARD_EXPORT_CSV_PATH}?${query}`;
+}
+
