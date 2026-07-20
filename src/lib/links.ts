@@ -23,3 +23,69 @@ export const BOOK_NOTICES = [
   "hold_already_exists",
   "too_many_attempts",
 ] as const;
+
+export type BookNotice = (typeof BOOK_NOTICES)[number];
+
+export function bookHref(selection: {
+  service?: string;
+  date?: string | null;
+  // Carried only when there is something to say: a link back to a day with nothing to explain stays
+  // the short one a visitor can read.
+  notice?: BookNotice | null;
+}): string {
+  const params = new URLSearchParams();
+
+  if (selection.service !== undefined) {
+    params.set("service", selection.service);
+  }
+
+  if (selection.date) {
+    params.set("date", selection.date);
+  }
+
+  if (selection.notice) {
+    params.set("notice", selection.notice);
+  }
+
+  const query = params.toString();
+
+  return query === "" ? BOOK_PATH : `${BOOK_PATH}?${query}`;
+}
+
+// The six refusals a payment can be answered with, in the URL's own words. A second vocabulary
+// beside `BOOK_NOTICES` rather than six more members inside it, because these are about paying for a
+// hold that exists and those are about a time that could not be held: they are rendered on different
+// pages, they are reached by different forms, and one list holding both would let a booking-page
+// notice be carried to a hold page where nothing renders it.
+//
+// The six names are the provider's six order-failure reasons verbatim, so a refusal the pay action
+// can answer with is either a word from this list or no word at all, and inventing a seventh would
+// mean writing a sentence nobody asked for. `src/lib` sits below `src/services` and may not import
+// the union it mirrors, so a case reads that union out of its own source and asserts the two lists
+// agree rather than leaving them to happen to.
+//
+// Six and not all nine of `OrderRefusal`, because the other three — `hold_not_found`, `hold_ended`
+// and `price_unavailable` — are about the hold rather than the payment. The hold page reads the
+// hold, so it already renders those three from the row, and a word in the link would be a second
+// source for a fact the page can see for itself. Which of the six happened is the log's business;
+// the customer gets the sentence the page has for it.
+export const PAY_NOTICES = [
+  "timeout",
+  "refused",
+  "unavailable",
+  "malformed",
+  "duplicate",
+  "not_configured",
+] as const;
+
+export type PayNotice = (typeof PAY_NOTICES)[number];
+
+// The address of one hold, with nothing appended, which is not the booking page's state and so is
+// not built by bookHref: one identifier and nothing to leave out. The identifier is the only thing
+// standing between a visitor and somebody else's hold, so it is encoded here rather than
+// concatenated by whichever caller has one. Its own export because the pay-submission cookie is
+// scoped to exactly this path: a cookie scoped to `/book` would ride along with every request the
+// booking surface makes, and would outlive the hold it describes.
+export function holdPath(holdId: string): string {
+  return `${BOOK_PATH}/hold/${encodeURIComponent(holdId)}`;
+}
