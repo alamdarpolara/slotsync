@@ -1106,3 +1106,24 @@ describe("the sweep the read runs first", () => {
     );
   });
 
+  it("opens no transaction of its own when the caller handed one over", async () => {
+    await db.delete(schema.bookings);
+    await pendingHold("10:00", "11:00", "08:00");
+
+    const statements = await db.transaction(async (tx) => {
+      const counted = await countedStatements(() =>
+        slotsOn(DATE, { now: SWEEP_NOW, executor: tx }),
+      );
+
+      return textsOf(counted.statements);
+    });
+
+    assert.equal(matching(statements, /^begin/i), 0);
+    assert.equal(matching(statements, /^commit/i), 0);
+    assert.equal(
+      matching(statements, /^update "bookings"/i),
+      0,
+      "the caller swept when it opened the transaction, so this read does not sweep again",
+    );
+  });
+});
