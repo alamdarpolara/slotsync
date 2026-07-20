@@ -979,3 +979,64 @@ describe("the sweep the read runs first", () => {
   it("expires every lapsed hold and leaves everything else alone", async () => {
     await db.delete(schema.bookings);
 
+    await pendingHold("10:00", "11:00", "08:00");
+    await pendingHold("11:00", "12:00", "08:30");
+    await pendingHold("12:00", "13:00", "08:59");
+    const live = await pendingHold("13:00", "14:00", "18:00");
+    const confirmed = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(DATE, "14:00"),
+      endsAt: instantOf(DATE, "15:00"),
+      status: "confirmed",
+    });
+    const cancelled = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(DATE, "15:00"),
+      endsAt: instantOf(DATE, "16:00"),
+      status: "cancelled",
+    });
+
+    assert.equal(await expireStaleHolds(SWEEP_NOW), 3);
+
+    const [stillLive, stillConfirmed, stillCancelled] = await Promise.all([
+      rowOf(live),
+      rowOf(confirmed),
+      rowOf(cancelled),
+    ]);
+
+    assert.equal(stillLive.status, "pending", "its time has not passed");
+    assert.equal(
+      stillLive.holdExpiresAt.getTime(),
+      live.holdExpiresAt.getTime(),
+    );
+    assert.equal(stillConfirmed.status, "confirmed");
+    assert.equal(stillCancelled.status, "cancelled");
+    assert.equal(stillCancelled.holdExpiresAt, null);
+  });
+
+  it("says when it swept, so the row carries its own history", async () => {
+    await db.delete(schema.bookings);
+    const lapsed = await pendingHold("10:00", "11:00", "08:00");
+    const before = (await rowOf(lapsed)).updatedAt;
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await expireStaleHolds(SWEEP_NOW);
+
+    assert.ok((await rowOf(lapsed)).updatedAt > before, "updated_at moved");
+  });
+
+  it("costs one statement, and no read before it", async () => {
+    await db.delete(schema.bookings);
+
+    for (const [opens, closes] of [
+      ["10:00", "11:00"],
+      ["11:00", "12:00"],
+      ["12:00", "13:00"],
+    ]) {
+      await pendingHold(opens, closes, "08:00");
+    }
+
+    const { result, statements } = await countedStatements(() =>
+      expireStaleHolds(SWEEP_NOW),
+    );
+
