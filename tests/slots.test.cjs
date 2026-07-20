@@ -847,3 +847,67 @@ describe("why a day has nothing to offer", () => {
   });
 });
 
+// The exported predicate and the refusal inside readSlots are one question asked in two places, so
+// they are checked against each other rather than each against a hardcoded answer of its own.
+describe("whether a duration fits the grid", () => {
+  it("accepts a duration that is a whole number of steps", () => {
+    assert.equal(fitsSlotGrid(60, 30), true);
+    assert.equal(fitsSlotGrid(45, 45), true);
+    assert.equal(fitsSlotGrid(45, 15), true);
+    assert.equal(fitsSlotGrid(60, 1), true);
+  });
+
+  // In either direction: a duration shorter than the step cannot start on it either, since the
+  // first slot it could occupy would end before the step is over.
+  it("refuses a duration that is not", () => {
+    assert.equal(fitsSlotGrid(45, 30), false);
+    assert.equal(fitsSlotGrid(30, 45), false);
+    assert.equal(fitsSlotGrid(90, 40), false);
+  });
+
+  it("agrees with the refusal readSlots answers the same pair with", async () => {
+    await setExceptions([]);
+    const offGrid = await addService({ name: "Legacy", durationMinutes: 45 });
+    const onGrid = await addService({ name: "Neat", durationMinutes: 60 });
+
+    assert.equal(fitsSlotGrid(45, INTERVAL), false);
+    await assert.rejects(
+      () => slotsOn(DATE, { serviceId: offGrid.id }),
+      (error) =>
+        error instanceof SlotGridError && error.reason === "duration_off_grid",
+    );
+
+    assert.equal(fitsSlotGrid(60, INTERVAL), true);
+    assert.equal((await slotsOn(DATE, { serviceId: onGrid.id })).ok, true);
+  });
+});
+
+describe("the executor a caller hands over", () => {
+  before(async () => {
+    await clearDay();
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+  });
+
+  const read = (extra) =>
+    readSlots(
+      { serviceId: observed.plain.id, date: DATE },
+      { now: NOW, onInconsistency: () => {}, ...extra },
+    );
+
+  it("answers the same slots inside a transaction as outside it", async () => {
+    const outside = await read();
+    const inside = await db.transaction((tx) => read({ executor: tx }));
+
+    assert.equal(outside.ok, true);
+    assert.equal(inside.ok, true);
+    assert.deepEqual(
+      localTimes(inside.data.slots),
+      localTimes(outside.data.slots),
+    );
+  });
+
+  // The point of the seam, and the only proof that is not a tautology: a read on the pool cannot see
+  // an uncommitted row, so a slot missing here means the executor was used rather than ignored.
+  it("reads what its own transaction wrote before that write is committed", async () => {
+    let inside;
+
