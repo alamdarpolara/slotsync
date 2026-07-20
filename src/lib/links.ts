@@ -222,3 +222,35 @@ export function dashboardBookingsCsvHref(
     : `${DASHBOARD_EXPORT_CSV_PATH}?${query}`;
 }
 
+export function dashboardBookingsIcsHref(
+  filter: {
+    from?: string | null;
+    to?: string | null;
+    status?: string | null;
+    bookingId?: string | null;
+  } = {},
+): string {
+  const params = new URLSearchParams();
+
+  if (filter.bookingId) {
+    params.set("bookingId", filter.bookingId);
+  } else {
+    if (filter.from) {
+      params.set("from", filter.from);
+    }
+
+    if (filter.to) {
+      params.set("to", filter.to);
+    }
+
+    if (filter.status) {
+      params.set("status", filter.status);
+    }
+  }
+
+  const query = params.toString();
+
+  return query === ""
+    ? DASHBOARD_EXPORT_ICS_PATH
+    : `${DASHBOARD_EXPORT_ICS_PATH}?${query}`;
+}
