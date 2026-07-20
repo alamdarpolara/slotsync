@@ -1040,3 +1040,69 @@ describe("the sweep the read runs first", () => {
       expireStaleHolds(SWEEP_NOW),
     );
 
+    assert.equal(result, 3);
+    assert.equal(
+      matching(statements, /^update "bookings"/i),
+      1,
+      textsOf(statements)[0],
+    );
+    assert.equal(
+      matching(statements, /^select/i),
+      0,
+      "nothing is fetched to decide what to expire",
+    );
+  });
+
+  it("answers zero the second time, and changes nothing", async () => {
+    const before = await counts();
+
+    assert.equal(await expireStaleHolds(SWEEP_NOW), 0);
+    assert.deepEqual(await counts(), before);
+  });
+
+  it("runs before the grid is built, inside a transaction it owns", async () => {
+    await db.delete(schema.bookings);
+    await pendingHold("10:00", "11:00", "08:00");
+
+    const { statements } = await countedStatements(() =>
+      slotsOn(DATE, { now: SWEEP_NOW }),
+    );
+    const sent = textsOf(statements);
+
+    assert.equal(matching(statements, /^begin/i), 1);
+    assert.equal(matching(statements, /^commit/i), 1);
+
+    const sweptAt = sent.findIndex((line) => /^update "bookings"/i.test(line));
+    const readAt = sent.findIndex((line) => /^select/i.test(line));
+
+    assert.equal(sweptAt, 1, "the sweep is the statement right after BEGIN");
+    assert.ok(readAt > sweptAt, "every read follows the sweep");
+  });
+
+  // Order on the wire is not enough: a sweep sent from the pool would still fall between this
+  // transaction's BEGIN and COMMIT in a flat list, while running outside it. The connection the
+  // statement went out on is what settles it, so that is what this reads.
+  it("sends the sweep on the same connection as the transaction around it", async () => {
+    await db.delete(schema.bookings);
+    await pendingHold("10:00", "11:00", "08:00");
+
+    const { statements } = await countedStatements(() =>
+      slotsOn(DATE, { now: SWEEP_NOW }),
+    );
+    const began = firstMatching(statements, /^begin/i);
+    const committed = firstMatching(statements, /^commit/i);
+    const swept = firstMatching(statements, /^update "bookings"/i);
+
+    assert.ok(began && committed && swept, textsOf(statements).join(" | "));
+    assert.equal(
+      swept.client,
+      began.client,
+      "the sweep ran on the connection that began the transaction, not on the pool",
+    );
+    assert.equal(
+      swept.client,
+      committed.client,
+      "and on the one that committed it",
+    );
+  });
+
