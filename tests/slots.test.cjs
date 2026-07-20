@@ -911,3 +911,71 @@ describe("the executor a caller hands over", () => {
   it("reads what its own transaction wrote before that write is committed", async () => {
     let inside;
 
+    try {
+      await db.transaction(async (tx) => {
+        await tx.insert(schema.bookings).values({
+          serviceId: observed.plain.id,
+          startsAt: instantOf(DATE, "10:00"),
+          endsAt: instantOf(DATE, "11:00"),
+          customerName: "Uncommitted",
+          customerEmail: "uncommitted@example.com",
+          customerPhone: "0000000000",
+          status: "confirmed",
+          holdExpiresAt: null,
+        });
+
+        inside = await read({ executor: tx });
+
+        throw ROLLBACK;
+      });
+    } catch (error) {
+      if (error !== ROLLBACK) {
+        throw error;
+      }
+    }
+
+    assert.equal(inside.ok, true);
+    assert.ok(
+      !localTimes(inside.data.slots).includes("10:00"),
+      "the transaction's own booking blocks the slot it occupies",
+    );
+
+    const outside = await read();
+
+    assert.ok(
+      localTimes(outside.data.slots).includes("10:00"),
+      "the transaction rolled back, so a read on the pool sees no such booking",
+    );
+  });
+});
+describe("the sweep the read runs first", () => {
+  before(async () => {
+    await clearDay();
+    await setWeekly(WEEKDAY, "09:00", "17:00");
+  });
+
+  // 09:00 where the business is: every hold expiring before it has lapsed, and a 10:00 slot is
+  // still ahead, so a swept hold gives its slot back on the same day the sweep ran.
+  const SWEEP_NOW = instantOf(DATE, "09:00");
+
+  const pendingHold = (opens, closes, expiresAt) =>
+    addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(DATE, opens),
+      endsAt: instantOf(DATE, closes),
+      status: "pending",
+      holdExpiresAt: instantOf(DATE, expiresAt),
+    });
+
+  const rowOf = async (booking) => {
+    const [row] = await db
+      .select()
+      .from(schema.bookings)
+      .where(eq(schema.bookings.id, booking.id));
+
+    return row;
+  };
+
+  it("expires every lapsed hold and leaves everything else alone", async () => {
+    await db.delete(schema.bookings);
+
