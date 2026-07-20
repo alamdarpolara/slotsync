@@ -3,3 +3,4 @@ export * from "./availability";
 export * from "./result";
 export * from "./services";
 export * from "./settings";
+export * from "./slots";
