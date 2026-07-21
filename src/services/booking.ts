@@ -78,3 +78,63 @@ export function decidePageState(facts: PageFacts): PageState {
     return "service_degraded";
   }
 
+  if (selected.state === "none") {
+    return "picker";
+  }
+
+  switch (selected.day) {
+    case "closed_date":
+      return "closed_date";
+    case "no_hours":
+      return "day_not_operated";
+    case "all_past":
+      return "all_slots_past";
+    case "fully_booked":
+      return "no_slots_left";
+    case null:
+      return "slots";
+  }
+}
+
+// What a public page may show about a service. The owner's columns are not in it, so a template
+// cannot render one by accident.
+export type OfferedService = {
+  id: string;
+  name: string;
+  description: string | null;
+  durationMinutes: number;
+  price: number;
+  currency: string;
+  // False when the duration is not a whole number of grid steps, so no date can produce a slot for
+  // it and readSlots would refuse it. The picker names such a service rather than linking to it:
+  // every link to it would answer with the degraded notice, whichever day it asked for.
+  bookable: boolean;
+};
+
+// A stored row that cannot produce a grid, reported rather than thrown so the page can go on.
+export type DegradedService = {
+  serviceId: string;
+  reason: SlotGridError["reason"];
+  message: string;
+};
+
+// A price the page cannot show at all, reported for the whole read rather than per row: the codes
+// are distinct and in catalogue order, the count says how much of the picker is affected, and the
+// stored labels say what is in the row — the one place the bare integer is still read, since a
+// customer is told the price is unavailable instead.
+export type UnformattablePrices = {
+  codes: string[];
+  serviceCount: number;
+  storedPrices: string[];
+};
+
+export type BookingPageOptions = {
+  // One clock read for the whole page, so the default date and the grid describe one moment.
+  now?: Date;
+  // Loud by default; the suite collects findings instead of reading the console.
+  onDegraded?: (finding: DegradedService) => void;
+  // Also loud by default, and also once per read. The formatter itself says nothing, so this is the
+  // only place an unformattable price is reported.
+  onUnformattablePrices?: (finding: UnformattablePrices) => void;
+};
+
