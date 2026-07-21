@@ -138,3 +138,68 @@ export type BookingPageOptions = {
   onUnformattablePrices?: (finding: UnformattablePrices) => void;
 };
 
+export type BookingPage = {
+  state: PageState;
+  // Null only when the business has not been set up, the one state with no header to show.
+  business: { name: string; timezone: string } | null;
+  holdMinutes: number | null;
+  // What the picker lists, and the one of them the link selected.
+  services: OfferedService[];
+  selected: OfferedService | null;
+  // The local date the slots belong to. Null when the link could not be read at all.
+  date: string | null;
+  // Today where the business is, from the same instant the date and the grid came from, so the
+  // navigator can tell a past day from a future one without reading the clock again.
+  today: string | null;
+  // How the business's zone reads on the day being shown, such as "Eastern Daylight Time
+  // (GMT-04:00)". It follows the displayed date rather than the request, so a link to a day on the
+  // other side of a transition names the offset that day's times actually have. Null with the date.
+  zoneLabel: string | null;
+  // Empty unless the state is "slots".
+  slots: Slot[];
+  // What the link said about the visitor's last attempt, or null when it said nothing. Additive
+  // rather than a state of its own: a refusal explains the times below it and does not replace them,
+  // so the day still shows whatever it has, and decidePageState never sees this field. Null when the
+  // link could not be read at all, because then nothing in it can be trusted — the notice included.
+  notice: BookNotice | null;
+};
+
+function warnDegraded(finding: DegradedService): void {
+  logger.warn("booking.service_degraded", {
+    serviceId: finding.serviceId,
+    message: `Service ${finding.serviceId} cannot be offered: ${finding.message}`,
+  });
+}
+
+function warnUnformattablePrices(finding: UnformattablePrices): void {
+  const services =
+    finding.serviceCount === 1
+      ? "1 service"
+      : `${finding.serviceCount} services`;
+
+  logger.warn("booking.unformattable_prices", {
+    serviceCount: finding.serviceCount,
+    codes: finding.codes,
+    message: `Cannot show a price for ${services}: no exponent is known for ${finding.codes.join(", ")}. Stored as ${finding.storedPrices.join(", ")}.`,
+  });
+}
+
+// The grid step is a parameter rather than a second read: the settings row is already in hand when
+// the catalogue is projected, and asking for it again would be a statement the page does not need.
+// It also cannot be defaulted — `.map(offeredService)` would hand the array index to a second
+// parameter and every service after the first would be judged against a grid of 1, 2, 3 minutes.
+function offeredService(
+  row: ServiceRow,
+  slotIntervalMinutes: number,
+): OfferedService {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    durationMinutes: row.durationMinutes,
+    price: row.price,
+    currency: row.currency,
+    bookable: fitsSlotGrid(row.durationMinutes, slotIntervalMinutes),
+  };
+}
+
