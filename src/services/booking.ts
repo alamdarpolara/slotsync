@@ -330,3 +330,22 @@ export async function readBookingPage(
     slots = day.slots;
   }
 
+  return {
+    state: decidePageState({
+      configured: true,
+      serviceCount: services.length,
+      link: link.status,
+      selected,
+    }),
+    business: { name: businessName, timezone },
+    holdMinutes,
+    services,
+    selected: service ?? null,
+    date,
+    today,
+    // No day to describe when the link could not be read, so no label to hang beside one.
+    zoneLabel: date === null ? null : zoneLabelFor(timezone, date),
+    slots,
+    notice: query ? (query.notice ?? null) : null,
+  };
+}
