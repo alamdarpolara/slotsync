@@ -145,3 +145,68 @@ export default async function BookPage({ searchParams }: BookPageProps) {
           </div>
         </header>
 
+        {studioClosed ? (
+          <section
+            aria-label="Studio temporary closure notice"
+            data-studio-closed-banner="true"
+            className="flex items-start gap-3 rounded-2xl border border-destructive/45 bg-destructive/12 p-4 text-sm text-foreground shadow-2xs"
+          >
+            <PauseCircle
+              aria-hidden="true"
+              className="mt-0.5 size-5 shrink-0 text-destructive"
+            />
+            <div className="space-y-1">
+              <p className="font-semibold text-foreground">
+                {page.business.name} is temporarily paused for new bookings
+              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                {closureMessage ||
+                  "New public appointments are currently paused. Existing confirmed bookings remain scheduled as planned."}
+              </p>
+            </div>
+          </section>
+        ) : null}
+
+        {bannerText ? (
+          <section
+            aria-label="Studio announcement"
+            data-booking-banner="true"
+            className="flex items-start gap-3 rounded-2xl border border-primary/35 bg-primary/10 p-3.5 text-sm text-foreground shadow-2xs"
+          >
+            <Megaphone
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-primary"
+            />
+            <p className="text-xs leading-relaxed text-foreground sm:text-sm">
+              {bannerText}
+            </p>
+          </section>
+        ) : null}
+
+        {refusalCopy ? <RefusalNotice copy={refusalCopy} /> : null}
+
+        {insights ? (
+          <SmartBookingConcierge
+            businessName={page.business.name}
+            studioTimezone={page.business.timezone}
+            holdMinutes={page.holdMinutes}
+            selectedDurationMinutes={page.selected?.durationMinutes ?? 30}
+            insights={insights}
+          />
+        ) : null}
+
+        {day ? (
+          <div className="grid items-start gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-4 xl:col-span-3">
+              <ServicePicker
+                services={page.services}
+                date={page.date}
+                selectedId={page.selected ? page.selected.id : null}
+                compact
+              />
+            </div>
+
+            <div className="lg:col-span-4 xl:col-span-4">
+              <DateNavigator {...day} />
+            </div>
+
