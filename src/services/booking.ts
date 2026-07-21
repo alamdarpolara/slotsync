@@ -203,3 +203,54 @@ function offeredService(
   };
 }
 
+// The one slots read the page makes, for the service the link selected.
+async function readDay(
+  serviceId: string,
+  date: string,
+  now: Date,
+  context: BusinessContext,
+  report: (finding: DegradedService) => void,
+): Promise<{ selected: SelectedService; slots: Slot[] }> {
+  try {
+    const read = await readSlots({ serviceId, date }, { now, context });
+
+    // The identifier came from the catalogue and the date from the link or from today, so a
+    // rejection here means the row went away while the page was reading it.
+    if (!read.ok) {
+      return { selected: { state: "missing" }, slots: [] };
+    }
+
+    // An offered service answers with slots or with a reason. Neither means it stopped being
+    // offered mid-read, which the picker answers the same way as a service that was never there.
+    if (read.data.empty === null && read.data.slots.length === 0) {
+      return { selected: { state: "missing" }, slots: [] };
+    }
+
+    return {
+      selected: { state: "offered", day: read.data.empty },
+      slots: read.data.slots,
+    };
+  } catch (error) {
+    // One broken row degrades that service's panel. The header, the picker and the navigator are
+    // all still true, so the page keeps them instead of failing the request.
+    if (error instanceof SlotGridError) {
+      report({ serviceId, reason: error.reason, message: error.message });
+
+      return { selected: { state: "degraded" }, slots: [] };
+    }
+
+    throw error;
+  }
+}
+
+// The page's one read: the clock once, the settings row once, the catalogue once, and the slots read
+// once for whichever service the link selected. It writes nothing and invents no state of its own —
+// it gathers facts and asks decidePageState, so the order those are weighed in lives in one place.
+export async function readBookingPage(
+  link: BookQueryRead,
+  options: BookingPageOptions = {},
+): Promise<BookingPage> {
+  const now = options.now ?? new Date();
+  const context = await readBusinessContext();
+
+  // Nothing below the settings row was read, so the emptiest facts are also the accurate ones.
