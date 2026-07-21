@@ -210,3 +210,39 @@ export default async function BookPage({ searchParams }: BookPageProps) {
               <DateNavigator {...day} />
             </div>
 
+            <div className="lg:col-span-4 xl:col-span-5">
+              {page.state === "slots" ? (
+                <SlotList
+                  slots={page.slots}
+                  timezone={page.business.timezone}
+                  serviceId={day.serviceId}
+                  date={day.date}
+                  holdMinutes={page.holdMinutes ?? undefined}
+                  action={hold}
+                />
+              ) : dayCopy ? (
+                <DayNotice copy={dayCopy} />
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-6">
+            <ServicePicker
+              services={page.services}
+              date={page.date}
+              selectedId={page.selected ? page.selected.id : null}
+            />
+            {dayCopy ? <DayNotice copy={dayCopy} /> : null}
+          </div>
+        )}
+
+        {insights ? (
+          <BookingGithubCalendar
+            insights={insights}
+            studioTimezone={page.business.timezone}
+          />
+        ) : null}
+      </BookingWorkspaceShell>
+    </>
+  );
+}
