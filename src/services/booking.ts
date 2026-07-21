@@ -254,3 +254,79 @@ export async function readBookingPage(
   const context = await readBusinessContext();
 
   // Nothing below the settings row was read, so the emptiest facts are also the accurate ones.
+  if (!context.ok) {
+    return {
+      state: decidePageState({
+        configured: false,
+        serviceCount: 0,
+        link: link.status,
+        selected: { state: "none" },
+      }),
+      business: null,
+      holdMinutes: null,
+      services: [],
+      selected: null,
+      date: null,
+      today: null,
+      zoneLabel: null,
+      slots: [],
+      // Reported even here: it is what the link said, and which of the page's sentences wins is the
+      // page's decision rather than the read's.
+      notice: link.status === "usable" ? (link.query.notice ?? null) : null,
+    };
+  }
+
+  const { businessName, timezone, slotIntervalMinutes, holdMinutes } =
+    context.settings;
+  const services = (await listBookableServices()).map((row) =>
+    offeredService(row, slotIntervalMinutes),
+  );
+
+  // Once for the read, before any rendering, because the picker formats a price per row and a
+  // warning from the formatter would repeat itself for every service sharing the code. The rows stay
+  // in the catalogue: a duration that cannot produce a slot is a dead link, while a price that
+  // cannot be formatted still leaves every time on the day true.
+  const unformattable = services.filter(
+    (service) => !isKnownCurrency(service.currency),
+  );
+
+  if (unformattable.length > 0) {
+    (options.onUnformattablePrices ?? warnUnformattablePrices)({
+      codes: [...new Set(unformattable.map((service) => service.currency))],
+      serviceCount: unformattable.length,
+      // One label per affected row, in catalogue order, so the count and the labels agree.
+      storedPrices: unformattable.map((service) =>
+        formatStoredPrice(service.price, service.currency),
+      ),
+    });
+  }
+
+  const query = link.status === "usable" ? link.query : undefined;
+  const today = todayIn(timezone, now);
+
+  // A link that parses carries the day it asked for into the picker and the navigator, so only one
+  // that could not be read has no date at all.
+  const date = query ? (query.date ?? today) : null;
+  const wanted = query?.service;
+  const service =
+    wanted === undefined
+      ? undefined
+      : services.find((row) => row.id === wanted);
+
+  let selected: SelectedService =
+    wanted === undefined ? { state: "none" } : { state: "missing" };
+  let slots: Slot[] = [];
+
+  if (service && date) {
+    const day = await readDay(
+      service.id,
+      date,
+      now,
+      context,
+      options.onDegraded ?? warnDegraded,
+    );
+
+    selected = day.selected;
+    slots = day.slots;
+  }
+
