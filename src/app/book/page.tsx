@@ -83,3 +83,65 @@ export default async function BookPage({ searchParams }: BookPageProps) {
           zoneLabel: page.zoneLabel,
           maxDate: insights?.horizonLimitDate ?? null,
         }
+      : null;
+
+  const tagline = insights?.experience.businessTagline?.trim() ?? "";
+  const bannerText = insights?.experience.bookingBannerText?.trim() ?? "";
+  const studioClosed = insights?.experience.studioClosed ?? false;
+  const closureMessage =
+    insights?.experience.studioClosureMessage?.trim() ?? "";
+  const defaultClockFormat = insights?.experience.defaultClockFormat ?? "24h";
+
+  return (
+    <>
+      <Toaster />
+
+      <BookingWorkspaceShell
+        key={defaultClockFormat}
+        studioTimezone={page.business.timezone}
+        currentHref={bookHref({
+          service: page.selected ? page.selected.id : undefined,
+          date: page.date,
+        })}
+        defaultClockFormat={defaultClockFormat}
+      >
+        <header className="flex flex-col gap-4 border-b border-border pb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-2 text-xs font-semibold tracking-widest text-foreground uppercase transition-opacity outline-none hover:opacity-85 focus-visible:ring-3 focus-visible:ring-ring"
+              >
+                <span className="inline-flex size-6 items-center justify-center rounded-lg border border-primary/35 bg-primary/14 font-heading text-xs font-bold text-primary">
+                  {page.business.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span>{page.business.name}</span>
+              </Link>
+              <Badge variant="outline" className="font-mono text-[11px]">
+                {page.business.timezone}
+              </Badge>
+              {studioClosed ? (
+                <Badge variant="destructive">Temporarily closed</Badge>
+              ) : null}
+            </div>
+            <ThemeToggle showLabel />
+          </div>
+
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+            <div className="flex flex-col gap-1.5">
+              <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+                Book a time
+              </h1>
+              {tagline ? (
+                <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
+                  {tagline}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="w-full lg:max-w-md">
+              <BookingStepper currentStep={1} />
+            </div>
+          </div>
+        </header>
+
