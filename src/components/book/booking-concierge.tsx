@@ -154,3 +154,70 @@ export function SmartBookingConcierge({
     experience.contactPhone,
   );
 
+  return (
+    <Card
+      size="sm"
+      data-smart-concierge="true"
+      className="border-border bg-card shadow-2xs"
+    >
+      <CardContent className="flex flex-col gap-3 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {earliestOpen && formattedEarliestStart ? (
+              <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs">
+                <Zap aria-hidden="true" className="size-3.5 text-chart-2" />
+                <span className="text-muted-foreground">Next open:</span>
+                <span className="font-mono font-semibold text-foreground">
+                  {earliestOpen.shortDateLabel} · {formattedEarliestStart}
+                </span>
+                {!earliestOpen.isSelectedDate ? (
+                  <Button asChild size="xs" variant="secondary">
+                    <Link
+                      href={bookHref({
+                        service: referenceServiceId,
+                        date: earliestOpen.date,
+                      })}
+                    >
+                      Jump
+                    </Link>
+                  </Button>
+                ) : (
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    {earliestOpen.date === insights.today
+                      ? "Today"
+                      : "Selected"}
+                  </Badge>
+                )}
+              </div>
+            ) : null}
+
+            {mostOpenDay ? (
+              <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs">
+                <Sparkles
+                  aria-hidden="true"
+                  className="size-3.5 text-chart-1"
+                />
+                <span className="text-muted-foreground">Best day:</span>
+                <span className="font-mono font-semibold text-foreground">
+                  {mostOpenDay.shortLabel} ({mostOpenDay.openSlots} open)
+                </span>
+                {mostOpenDay.date !== anchorDate ? (
+                  <Button asChild size="xs" variant="ghost">
+                    <Link
+                      href={bookHref({
+                        service: referenceServiceId,
+                        date: mostOpenDay.date,
+                      })}
+                    >
+                      View
+                    </Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {hydrated ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {canOfferVisitorZone ? (
+                <Button
