@@ -217,3 +217,26 @@ export function DateNavigator({
           ) : null}
         </span>
 
+        <div className="flex flex-wrap items-center gap-1.5">
+          {hasEarlierDay ? (
+            <Button asChild variant="outline" size="xs">
+              <Link
+                href={bookHref({ service: serviceId, date: addDays(date, -1) })}
+              >
+                Previous day
+              </Link>
+            </Button>
+          ) : null}
+
+          {hasNextDay ? (
+            <Button asChild variant="outline" size="xs">
+              <Link href={bookHref({ service: serviceId, date: nextDayIso })}>
+                Next day
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </nav>
+  );
+}
