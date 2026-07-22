@@ -221,3 +221,77 @@ export function SmartBookingConcierge({
             <div className="flex flex-wrap items-center gap-2">
               {canOfferVisitorZone ? (
                 <Button
+                  type="button"
+                  size="xs"
+                  variant={showVisitorZone ? "default" : "outline"}
+                  aria-pressed={showVisitorZone}
+                  onClick={() => setShowVisitorZone(!showVisitorZone)}
+                  className="gap-1.5"
+                >
+                  <Globe2 aria-hidden="true" className="size-3.5" />
+                  <span>{visitorTimezone}</span>
+                </Button>
+              ) : null}
+
+              {earliestOpen ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={handleDownloadPlanningIcs}
+                  className="gap-1.5"
+                >
+                  <CalendarPlus aria-hidden="true" className="size-3.5" />
+                  <span>.ics</span>
+                </Button>
+              ) : null}
+
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => void handleCopyDeepLink()}
+                className="gap-1.5"
+              >
+                {copiedLink ? (
+                  <Check aria-hidden="true" className="size-3.5 text-chart-2" />
+                ) : (
+                  <Share2 aria-hidden="true" className="size-3.5" />
+                )}
+                <span>{copiedLink ? "Copied" : "Share"}</span>
+              </Button>
+            </div>
+          ) : null}
+        </div>
+
+        {hasStudioDetails ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
+            {experience.studioLocationText ? (
+              <span className="inline-flex items-center gap-1.5 text-foreground">
+                <MapPin aria-hidden="true" className="size-3.5 text-primary" />
+                <span>{experience.studioLocationText}</span>
+              </span>
+            ) : (
+              <span />
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+              {experience.contactEmail ? (
+                <span className="inline-flex items-center gap-1">
+                  <Mail aria-hidden="true" className="size-3" />
+                  <span>{experience.contactEmail}</span>
+                </span>
+              ) : null}
+              {experience.contactPhone ? (
+                <span className="inline-flex items-center gap-1">
+                  <Phone aria-hidden="true" className="size-3" />
+                  <span>{experience.contactPhone}</span>
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
