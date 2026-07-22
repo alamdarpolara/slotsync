@@ -77,3 +77,76 @@ function buildMonthDescriptor(
   return { monthHeading, cells, prevTarget, nextTarget };
 }
 
+export function DateNavigator({
+  serviceId,
+  date,
+  today,
+  maxDate = null,
+}: {
+  serviceId: string;
+  date: string;
+  today: string;
+  zoneLabel?: string;
+  maxDate?: string | null;
+}) {
+  const onToday = date === today;
+  const hasEarlierDay = date > today;
+  const nextDayIso = addDays(date, 1);
+  const hasNextDay = !maxDate || nextDayIso <= maxDate;
+  const { monthHeading, cells, prevTarget, nextTarget } = buildMonthDescriptor(
+    date,
+    today,
+    maxDate,
+  );
+
+  return (
+    <nav
+      aria-labelledby="choose-a-day"
+      className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-2xs sm:p-5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-col gap-0.5">
+          <h2
+            id="choose-a-day"
+            className="text-xs font-medium tracking-widest text-muted-foreground uppercase"
+          >
+            Choose a day
+          </h2>
+          <p className="font-heading text-base font-semibold text-foreground">
+            {monthHeading}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {prevTarget ? (
+            <Button asChild variant="outline" size="icon-sm">
+              <Link
+                href={bookHref({ service: serviceId, date: prevTarget })}
+                aria-label="Previous month"
+              >
+                <ChevronLeft aria-hidden="true" className="size-4" />
+              </Link>
+            </Button>
+          ) : null}
+
+          {!onToday ? (
+            <Button asChild variant="ghost" size="xs">
+              <Link href={bookHref({ service: serviceId, date: today })}>
+                Today
+              </Link>
+            </Button>
+          ) : null}
+
+          {nextTarget ? (
+            <Button asChild variant="outline" size="icon-sm">
+              <Link
+                href={bookHref({ service: serviceId, date: nextTarget })}
+                aria-label="Next month"
+              >
+                <ChevronRight aria-hidden="true" className="size-4" />
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
