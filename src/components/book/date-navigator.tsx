@@ -150,3 +150,70 @@ export function DateNavigator({
         </div>
       </div>
 
+      <div className="grid grid-cols-7 gap-1 text-center">
+        {WEEKDAY_HEADERS.map((weekday) => (
+          <span
+            key={weekday}
+            className="py-1 text-[11px] font-medium text-muted-foreground uppercase"
+          >
+            {weekday}
+          </span>
+        ))}
+
+        {cells.map((cell) => {
+          if (cell.date === null) {
+            return <span key={cell.key} aria-hidden="true" className="h-9" />;
+          }
+
+          const isSelected = cell.date === date;
+          const isToday = cell.date === today;
+          const isPast = cell.date < today;
+          const isBeyondHorizon = Boolean(maxDate && cell.date > maxDate);
+
+          if ((isPast || isBeyondHorizon) && !isSelected) {
+            return (
+              <span
+                key={cell.key}
+                className="inline-flex h-9 items-center justify-center rounded-lg text-xs text-muted-foreground/45 tabular-nums select-none"
+              >
+                {cell.dayNumber}
+              </span>
+            );
+          }
+
+          return (
+            <Link
+              key={cell.key}
+              href={bookHref({ service: serviceId, date: cell.date })}
+              scroll={false}
+              aria-current={isSelected ? "date" : undefined}
+              aria-label={formatDate(cell.date)}
+              className={cn(
+                "relative inline-flex h-9 items-center justify-center rounded-lg text-xs font-medium tabular-nums transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring",
+                isSelected
+                  ? "bg-primary font-semibold text-primary-foreground shadow-2xs"
+                  : isToday
+                    ? "border border-primary/50 bg-primary/12 text-foreground hover:bg-primary/20"
+                    : "border border-border/60 bg-secondary text-secondary-foreground hover:bg-muted",
+              )}
+            >
+              <span>{cell.dayNumber}</span>
+              {isToday && !isSelected ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-1 size-1 rounded-full bg-primary"
+                />
+              ) : null}
+            </Link>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
+        <span className="font-medium text-foreground">
+          <time dateTime={date}>{formatDate(date)}</time>
+          {onToday ? (
+            <span className="ml-1.5 text-muted-foreground">(today)</span>
+          ) : null}
+        </span>
+
