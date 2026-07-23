@@ -202,3 +202,77 @@ export function BookingWorkspaceShell({
   );
 }
 
+export function SlotViewProvider({
+  availablePeriods,
+  totalSlots,
+  children,
+}: {
+  availablePeriods: readonly Exclude<DayPeriod, "all">[];
+  totalSlots: number;
+  children: ReactNode;
+}) {
+  const { use12Hour, setUse12Hour, showVisitorZone, visitorTimezone } =
+    useBookingWorkspace();
+  const [period, setPeriod] = useState<DayPeriod>("all");
+
+  const activePeriod =
+    period !== "all" && !availablePeriods.includes(period) ? "all" : period;
+
+  const filterOptions: Array<{ id: DayPeriod; label: string }> = [
+    { id: "all", label: `All (${totalSlots})` },
+    ...availablePeriods.map((item) => ({
+      id: item,
+      label: item.charAt(0).toUpperCase() + item.slice(1),
+    })),
+  ];
+
+  return (
+    <SlotViewContext.Provider
+      value={{
+        period: activePeriod,
+        setPeriod,
+      }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {availablePeriods.length > 1 ? (
+          <fieldset
+            aria-label="Filter time of day"
+            className="flex flex-wrap items-center gap-1"
+          >
+            {filterOptions.map((opt) => {
+              const active = activePeriod === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setPeriod(opt.id)}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1 text-xs font-medium transition-all outline-none focus-visible:ring-3 focus-visible:ring-ring",
+                    active
+                      ? "border-primary bg-primary/15 text-foreground shadow-2xs"
+                      : "border-border bg-background/60 text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </fieldset>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+            <Sparkles aria-hidden="true" className="size-3.5 text-chart-2" />
+            <span>
+              {totalSlots} {totalSlots === 1 ? "open slot" : "open slots"}
+            </span>
+          </span>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          {showVisitorZone && visitorTimezone ? (
+            <Badge variant="outline" className="gap-1 font-mono text-[10px]">
+              <Globe2 aria-hidden="true" className="size-3 text-chart-2" />
+              <span>+{visitorTimezone}</span>
+            </Badge>
+          ) : null}
+
