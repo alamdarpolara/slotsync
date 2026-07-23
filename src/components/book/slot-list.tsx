@@ -80,3 +80,17 @@ export function SlotList({
                 <input type="hidden" name="startsAt" value={item.startsIso} />
                 <input type="hidden" name="holdToken" value={randomUUID()} />
 
+                <SlotSubmitButton
+                  startsIso={item.startsIso}
+                  endsIso={item.endsIso}
+                  starts24={item.starts24}
+                  ends24={item.ends24}
+                />
+              </form>
+            </SlotListItem>
+          ))}
+        </ul>
+      </SlotViewProvider>
+    </section>
+  );
+}
