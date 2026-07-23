@@ -79,3 +79,67 @@ export function toTwelveHour(wallClock24: string): string {
   const hour12 = hour % 12 === 0 ? 12 : hour % 12;
   return `${hour12}:${minuteText} ${suffix}`;
 }
+
+function formatIsoInZone(
+  iso: string,
+  timezone: string,
+  use12Hour: boolean,
+): string | null {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: use12Hour,
+    }).format(new Date(iso));
+  } catch {
+    return null;
+  }
+}
+
+export function BookingWorkspaceShell({
+  studioTimezone,
+  currentHref,
+  defaultClockFormat = "24h",
+  children,
+}: {
+  studioTimezone: string;
+  currentHref: string;
+  defaultClockFormat?: ClockFormat;
+  children: ReactNode;
+}) {
+  const [pendingTarget, setPendingTarget] = useState<{
+    fromHref: string;
+    toHref: string;
+  } | null>(null);
+  const [use12Hour, setUse12Hour] = useState(defaultClockFormat === "12h");
+  const [showVisitorZone, setShowVisitorZone] = useState(false);
+  const visitorTimezone = useDetectedBrowserZone();
+
+  const isNavigating =
+    pendingTarget !== null &&
+    pendingTarget.fromHref === currentHref &&
+    pendingTarget.toHref !== currentHref;
+
+  function handleClickCapture(event: MouseEvent<HTMLDivElement>) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    const target = event.target;
+    if (!(target instanceof Element)) {
+      return;
+    }
+
+    const anchor = target.closest("a[href]");
+    if (!(anchor instanceof HTMLAnchorElement)) {
+      return;
+    }
+
