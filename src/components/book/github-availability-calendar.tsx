@@ -156,3 +156,76 @@ export function BookingGithubCalendar({
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-7">
             {displayedDays.map((day) => {
               const href = bookHref({
+                service: referenceServiceId,
+                date: day.date,
+              });
+
+              return (
+                <Link
+                  key={day.date}
+                  href={href}
+                  scroll={false}
+                  aria-current={day.isSelected ? "date" : undefined}
+                  aria-label={dayAriaSummary(day)}
+                  data-gh-day={day.date}
+                  data-gh-status={day.calendarStatus}
+                  data-gh-tone={day.dotTone}
+                  className={cn(
+                    "group flex flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring",
+                    TILE_CLASS_BY_TONE[day.dotTone],
+                    day.isSelected
+                      ? "ring-2 ring-ring"
+                      : "hover:-translate-y-0.5 hover:shadow-xs",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="font-mono text-[11px] font-semibold text-foreground">
+                      {day.weekdayLabel} {Number(day.dayNumber)}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "size-2.5 shrink-0 rounded-full ring-1 ring-border/60",
+                        DOT_CLASS_BY_TONE[day.dotTone],
+                      )}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-mono text-xs font-semibold text-foreground tabular-nums">
+                      {dayPrimaryLabel(day)}
+                    </p>
+                    <p className="font-mono text-[10px] text-muted-foreground">
+                      {daySecondaryLabel(day)}
+                    </p>
+
+                    {day.sessionDots.length > 0 ? (
+                      <div
+                        aria-hidden="true"
+                        className="flex flex-wrap items-center gap-1 pt-0.5"
+                      >
+                        {day.sessionDots.map((dot, idx) => (
+                          <span
+                            key={`${day.date}-${idx}`}
+                            className={cn(
+                              "size-1.5 rounded-full",
+                              DOT_CLASS_BY_TONE[dot],
+                            )}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+
+          <div
+            aria-label="Calendar status legend"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 font-mono text-[11px] text-muted-foreground"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="gh-dot-neutral size-2.5 rounded-full border border-border"
