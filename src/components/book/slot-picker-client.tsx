@@ -143,3 +143,62 @@ export function BookingWorkspaceShell({
       return;
     }
 
+    if (anchor.target && anchor.target !== "_self") {
+      return;
+    }
+    if (anchor.hasAttribute("download")) {
+      return;
+    }
+
+    const rawHref = anchor.getAttribute("href");
+    if (!rawHref || !rawHref.startsWith("/")) {
+      return;
+    }
+
+    const bookRoot = bookHref({});
+    if (rawHref === bookRoot || rawHref.startsWith(`${bookRoot}?`)) {
+      setPendingTarget({ fromHref: currentHref, toHref: rawHref });
+    }
+  }
+
+  return (
+    <BookingWorkspaceContext.Provider
+      value={{
+        isNavigating,
+        use12Hour,
+        setUse12Hour,
+        showVisitorZone,
+        setShowVisitorZone,
+        visitorTimezone,
+        studioTimezone,
+      }}
+    >
+      <div
+        data-booking-workspace="true"
+        data-workspace-pending={isNavigating ? "true" : undefined}
+        onClickCapture={handleClickCapture}
+        className="relative flex w-full flex-1 flex-col gap-7 px-4 py-8 sm:gap-9 sm:px-6 sm:py-10 lg:px-10 2xl:px-14"
+      >
+        {isNavigating ? (
+          <output
+            aria-live="polite"
+            className="fixed inset-x-0 top-0 z-40 flex items-center justify-center"
+          >
+            <span className="h-1 w-full animate-pulse bg-primary/80" />
+            <span className="sr-only">Updating available times…</span>
+          </output>
+        ) : null}
+
+        <div
+          className={cn(
+            "flex flex-col gap-7 transition-opacity duration-150 sm:gap-8",
+            isNavigating && "opacity-75",
+          )}
+        >
+          {children}
+        </div>
+      </div>
+    </BookingWorkspaceContext.Provider>
+  );
+}
+
