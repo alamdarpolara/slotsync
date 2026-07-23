@@ -297,3 +297,22 @@ export function BookingGithubCalendar({
                       </div>
                     </div>
 
+                    <div className="shrink-0 text-right font-mono text-[11px] tabular-nums">
+                      <p className="font-semibold text-foreground">
+                        {svc.openSessions30d}/{svc.totalSessions30d} open
+                      </p>
+                      <p className="text-muted-foreground">
+                        {svc.bookings30d} booked
+                        {svc.locked30d > 0 ? ` · ${svc.locked30d} locked` : ""}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
