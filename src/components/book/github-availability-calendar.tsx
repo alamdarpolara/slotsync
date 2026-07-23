@@ -229,3 +229,71 @@ export function BookingGithubCalendar({
               <span
                 aria-hidden="true"
                 className="gh-dot-neutral size-2.5 rounded-full border border-border"
+              />
+              <span>No booking period</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="gh-dot-booked size-2.5 rounded-full border border-border"
+              />
+              <span>Booked</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="gh-dot-neutral size-2.5 rounded-full border border-border"
+              />
+              <span>Cancelled</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="gh-dot-taken size-2.5 rounded-full border border-border"
+              />
+              <span>Taken / Locked</span>
+            </span>
+          </div>
+
+          {serviceSessions30d.length > 0 ? (
+            <div className="space-y-2 border-t border-border pt-3">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                <Layers aria-hidden="true" className="size-3.5 text-primary" />
+                <span>Next 30 days by session type</span>
+              </p>
+
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {serviceSessions30d.map((svc) => (
+                  <Link
+                    key={svc.id}
+                    href={bookHref({
+                      service: svc.id,
+                      date: insights.anchorDate,
+                    })}
+                    scroll={false}
+                    className={cn(
+                      "flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring",
+                      svc.isSelected
+                        ? "border-primary/45 bg-primary/10 text-foreground"
+                        : "border-border bg-background text-foreground hover:bg-muted",
+                    )}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "size-2.5 shrink-0 rounded-full",
+                          DOT_CLASS_BY_TONE[svc.dotTone],
+                        )}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-foreground">
+                          {svc.name}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {formatDuration(svc.durationMinutes)} ·{" "}
+                          {svc.formattedPrice}
+                        </p>
+                      </div>
+                    </div>
+
