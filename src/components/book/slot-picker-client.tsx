@@ -276,3 +276,72 @@ export function SlotViewProvider({
             </Badge>
           ) : null}
 
+          <fieldset
+            aria-label="Clock format"
+            className="inline-flex items-center rounded-lg border border-border bg-background p-0.5 text-xs"
+          >
+            <button
+              type="button"
+              aria-pressed={!use12Hour}
+              onClick={() => setUse12Hour(false)}
+              className={cn(
+                "rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring",
+                !use12Hour
+                  ? "bg-secondary text-secondary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              24h
+            </button>
+            <button
+              type="button"
+              aria-pressed={use12Hour}
+              onClick={() => setUse12Hour(true)}
+              className={cn(
+                "rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring",
+                use12Hour
+                  ? "bg-secondary text-secondary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              12h
+            </button>
+          </fieldset>
+        </div>
+      </div>
+
+      {children}
+    </SlotViewContext.Provider>
+  );
+}
+
+export function SlotListItem({
+  slotPeriod,
+  children,
+}: {
+  slotPeriod: Exclude<DayPeriod, "all">;
+  children: ReactNode;
+}) {
+  const { period } = useContext(SlotViewContext);
+  if (period !== "all" && period !== slotPeriod) {
+    return null;
+  }
+  return <li>{children}</li>;
+}
+
+export function SlotSubmitButton({
+  startsIso,
+  endsIso,
+  starts24,
+  ends24,
+}: {
+  startsIso: string;
+  endsIso: string;
+  starts24: string;
+  ends24: string;
+}) {
+  const { pending } = useFormStatus();
+  const { use12Hour, showVisitorZone, visitorTimezone, studioTimezone } =
+    useBookingWorkspace();
+
+  const startLabel = use12Hour ? toTwelveHour(starts24) : starts24;
