@@ -149,3 +149,77 @@ export function holdCopyFor(state: ExplainedHoldState): StateCopy {
           "It is not a booking yet. Holding a time keeps it off the list while you decide, and the form below is what turns it into one.",
       };
 
+    // Ten minutes gone by, whether or not anything has swept the row. Deliberately silent about
+    // whether the time is still free: an ended hold puts it back on the list, and by the moment this
+    // is read somebody may already have chosen it. Promising a free time would be the one claim this
+    // page cannot check.
+    case "lapsed":
+      return {
+        title: "That hold has ended",
+        description:
+          "The time is no longer being kept for you, and it may already have been chosen. Please choose a time again if you would still like one.",
+      };
+
+    // The row a release writes, so these are the words a visitor arrives at after letting a hold go —
+    // and at again on the second click of a double click, or on a reload afterwards. They differ from
+    // `lapsed` on purpose: a cancelled row is not a hold that ran out of time, and calling it one would
+    // be the only false sentence available.
+    case "released":
+      return {
+        title: "That hold was let go",
+        description:
+          "The time is no longer being kept for you. Please choose a time again if you would still like one.",
+      };
+
+    // The row became a booking. "Booked" is what the database calls it and what the visitor needs to
+    // hear, and it is not a promise: the promise this feature cannot keep is taking one here.
+    case "booked":
+      return {
+        title: "That time is already spoken for",
+        description:
+          "It has become a booking, so it is not being held for you. Please choose another time.",
+      };
+  }
+}
+
+// The sentence two of the refusals share, written once so that they cannot drift apart: see the case
+// below for why they are one sentence rather than two.
+const TIME_NOT_AVAILABLE: StateCopy = {
+  title: "That time is not available",
+  description:
+    "The time you asked for cannot be held. Please choose one of the times that are free.",
+};
+
+// One honest sentence per refusal a customer can be told about: the reason a hold was refused is
+// decided by the hold, so nothing here works out why anything happened, and no sentence repeats the
+// day — the navigator above it already says which day is being explained. Both panels can be on the
+// page at once, so no words here are shared with copyFor either. Two of the six hold refusals share
+// words with each other, on purpose, and the seventh — the limiter's — shares none with any of them,
+// because it is the one refusal that is not about a time at all.
+export function noticeCopyFor(notice: BookNotice): StateCopy {
+  switch (notice) {
+    // The identifier in the link matches no row the page can offer: retired between the click and the
+    // reload, or a link built by hand.
+    case "unknown_service":
+      return {
+        title: "That service is not offered here",
+        description:
+          "The time you chose belongs to a service this page cannot offer. Choose a service to see the times that are free.",
+      };
+
+    // Named by the row rather than inferred from an empty day, which is why the customer is told the
+    // service stopped being offered instead of being shown a day with nothing on it.
+    case "service_inactive":
+      return {
+        title: "That service is not open to bookings",
+        description:
+          "The business has stopped offering it, so the time you chose is not available. Please choose one of the other services.",
+      };
+
+    case "price_unavailable":
+      return {
+        title: "That service has no price to show",
+        description:
+          "Its price cannot be shown here, so the time you chose cannot be held. Please choose one of the other services.",
+      };
+
