@@ -291,3 +291,73 @@ export function payNoticeCopyFor(notice: PayNotice): StateCopy {
           "The payment service would not take this request. Your time is still being held, so please try again — and choose another time if it is turned down a second time.",
       };
 
+    case "unavailable":
+      return {
+        title: "The payment service cannot be reached",
+        description:
+          "It is not answering at all, which is nothing you did. Your time is still being held — please try again in a moment.",
+      };
+
+    case "malformed":
+      return {
+        title: "The payment answer could not be read",
+        description:
+          "The payment service replied with something this page could not use, so no payment came of it. Your time is still being held — please try again.",
+      };
+
+    // The provider had already seen that request, so a second one was not made. What it means here is
+    // narrower than it sounds: the claim that attempt made is marked failed, which frees the retry, and
+    // the next attempt claims a row of its own — so "please try again" is an answer and not a shrug.
+    case "duplicate":
+      return {
+        title: "This payment had already been asked for",
+        description:
+          "The payment service had already seen that request, so it was not sent a second time. Your time is still being held — please try again.",
+      };
+
+    // The one refusal that is about this deployment rather than about the request: no credentials for
+    // the currency this service is priced in. Trying harder cannot fix it, so the step offered is the
+    // business and not the button.
+    case "not_configured":
+      return {
+        title: "This business cannot take a payment yet",
+        description:
+          "How it takes payments has not been set up, so there is nothing on this page to pay with. Your time is still being held, but please get in touch with the business rather than waiting on it.",
+      };
+  }
+}
+
+// The pay step's own words. The heading names the step rather than the money, because what happens
+// here is that three details are handed over and a payment is begun somewhere else; and the sentence
+// under it makes the one promise this page can keep about charging, said once for the form rather than
+// repeated in six refusals — no money moves in this step, whichever provider the currency routes to.
+export const PAY_STEP = {
+  heading: "Pay for this time",
+  description:
+    "The business needs these three details for the booking. Nothing is charged by this form: the payment happens in the step after it.",
+  submit: "Continue to payment",
+} as const;
+
+// The three fields: the name the action reads, the label a person reads, and the autocomplete a browser
+// fills it from. One list rather than the same shape written three times in the markup, so a label
+// cannot drift from the field it labels and one field cannot be left asking a browser for nothing.
+export const PAY_FIELDS = [
+  {
+    name: "customerName",
+    label: "Your name",
+    type: "text",
+    autoComplete: "name",
+  },
+  {
+    name: "customerEmail",
+    label: "Email address",
+    type: "email",
+    autoComplete: "email",
+  },
+  {
+    name: "customerPhone",
+    label: "Phone number",
+    type: "tel",
+    autoComplete: "tel",
+  },
+] as const;
