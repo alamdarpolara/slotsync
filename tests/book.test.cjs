@@ -224,3 +224,69 @@ describe("the one place a booking address is assembled", () => {
         offenders.push(relative);
       }
 
+      // And the module that owns the address is the only one defining it.
+      if (
+        relative !== "src/lib/links.ts" &&
+        /export function bookHref/.test(text)
+      ) {
+        offenders.push(`${relative} defines bookHref`);
+      }
+    }
+
+    assert.deepEqual(offenders, []);
+    assert.ok(fs.existsSync(links), "src/lib/links.ts is gone");
+  });
+
+  it("is what the pages and panels that link there actually use", () => {
+    // A scan is satisfied by deleting the thing it looks for, so the users are named as well: each of
+    // these imports bookHref, and the case above says nothing else builds an address of its own.
+    const users = [
+      "src/app/page.tsx",
+      "src/app/book/not-found.tsx",
+      "src/app/book/hold/not-found.tsx",
+      "src/components/book/service-picker.tsx",
+      "src/components/book/date-navigator.tsx",
+      "src/components/book/hold-card.tsx",
+    ];
+
+    for (const relative of users) {
+      const text = readSource(path.join(ROOT, relative));
+
+      assert.match(
+        text,
+        /bookHref/,
+        `${relative} no longer links through bookHref`,
+      );
+    }
+  });
+});
+
+describe("a link that cannot be honoured is hostile input", () => {
+  it("refuses a service that is a name rather than an identifier", () => {
+    assertHostile(readBookQuery({ service: "haircut" }), "service");
+  });
+
+  it("refuses forty characters, which is a checksum and not an identifier", () => {
+    assertHostile(readBookQuery({ service: "a".repeat(40) }), "service");
+  });
+
+  it("refuses a date the calendar does not have", () => {
+    assertHostile(readBookQuery({ date: "2027-02-29" }), "date");
+  });
+
+  it("refuses a parameter given twice, which arrives as a list", () => {
+    const read = readBookQuery({ service: [SERVICE, SERVICE] });
+
+    assertHostile(read, "service");
+    assert.equal(read.issues[0].code, "invalid_type");
+  });
+
+  it("refuses a percent-encoded null where the date should be", () => {
+    assertHostile(readBookQuery({ date: "\u0000" }), "date");
+    assertHostile(readBookQuery({ service: `\u0000${SERVICE}` }), "service");
+  });
+
+  it("refuses a value that is present but empty", () => {
+    assertHostile(readBookQuery({ service: "", date: "" }), "service", "date");
+  });
+
