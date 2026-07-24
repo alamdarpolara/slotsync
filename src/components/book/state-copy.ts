@@ -361,3 +361,69 @@ export const PAY_FIELDS = [
     autoComplete: "tel",
   },
 ] as const;
+
+// The pay control's own words: the one component in the customer's booking surface that runs in the
+// browser, and the four sentences it can need. They live here rather than in the component for the
+// reason the rest do — a sentence in a table can be read against every other sentence in the tables,
+// and a sentence inside a `useState` branch cannot.
+//
+// Two rules shape them. Neither claims anything about money, because the failure the browser is told
+// about and the row the webhook writes are two different sources and this page has only the first. And
+// the degraded state ends in a step rather than a description: a sentence that says a script did not
+// arrive, above a button that does nothing when pressed, is the failure this component exists to avoid.
+export const PAY_CONTROL = {
+  // The action, named for what it opens rather than for what it costs.
+  open: "Open the payment window",
+  // Disabled and present rather than absent, so the page does not move when the script arrives.
+  loading: "Loading the payment window…",
+  // The same action asked a second time, which is the only step that exists when a script is missing.
+  retry: "Try loading it again",
+  // Primary action when a hosted checkout session already exists on a live hold.
+  resume: "Resume payment",
+  resumeDescription:
+    "Your details are saved for this hold. Continue where you left off to complete payment.",
+  scriptFailed:
+    "The payment window could not be loaded. Your time is still being held — try loading it again, or choose another time if it keeps failing.",
+  paymentFailed:
+    "That payment did not go through. Your time is still being held — you can open the payment window again.",
+} as const;
+
+// The verb on the one control a hold page has. "Let go" rather than "cancel", because cancelling reads
+// as undoing a booking and a hold is not one — and the sentence the visitor gets afterwards, "That hold
+// was let go", uses the same words, so a control and its consequence cannot sound like two different
+// things happened. No confirmation is asked for: the click frees a time for ten minutes' worth of
+// somebody else's choosing, and the way back is the same picker the footer already links to.
+export const RELEASE_HOLD = "Let go of this hold";
+
+// The words for a price with no exponent to divide by, where the formatter answers null rather than
+// invent an amount. They name no number, because the only number available is the stored integer a
+// customer can do nothing with; it stays in the log and in the owner's read.
+export const PRICE_UNAVAILABLE = "Price unavailable";
+
+// A service whose duration cannot sit on the grid is still one the business offers, so the picker
+// names it instead of leaving a hole in the catalogue where a visitor would look for it. The
+// sentence is the same fact the degraded notice states, for the case where nobody has chosen it
+// yet; null when every service listed can be booked, so the picker adds nothing to say.
+export function unavailableServicesLine(
+  names: readonly string[],
+): string | null {
+  if (names.length === 0) {
+    return null;
+  }
+
+  const last = names.at(-1) ?? "";
+  const head = names.slice(0, -1);
+
+  if (head.length === 0) {
+    return `${last} cannot be booked online.`;
+  }
+
+  // Two names read as a pair and three or more as a list, so the comma before "and" only appears
+  // where there is something to separate.
+  if (head.length === 1) {
+    return `${head.at(0) ?? ""} and ${last} cannot be booked online.`;
+  }
+
+  return `${head.join(", ")} and ${last} cannot be booked online.`;
+}
+
