@@ -161,3 +161,66 @@ describe("the link a refusal travels in", () => {
     );
   });
 
+  it("leaves the parameter out when there is nothing to say", () => {
+    for (const notice of [undefined, null]) {
+      assert.equal(
+        bookHref({ service: SERVICE, date: DATE, notice }),
+        `/book?service=${SERVICE}&date=${DATE}`,
+      );
+    }
+  });
+
+  it("builds a link a refusal can travel in on its own", () => {
+    assert.equal(
+      bookHref({ notice: "hold_already_exists" }),
+      "/book?notice=hold_already_exists",
+    );
+  });
+
+  it("reads back as the values it was built from, whichever refusal it carries", () => {
+    // The round trip is the claim the URL is the page's only state: what a link says and what the page
+    // reads cannot drift apart, because nothing else carries either of them.
+    for (const notice of [...BOOK_NOTICES, null]) {
+      const href = bookHref({ service: SERVICE, date: DATE, notice });
+      const query = Object.fromEntries(new URL(href, "http://x").searchParams);
+      const read = readBookQuery(query);
+
+      assert.equal(read.status, "usable", href);
+      assert.equal(read.query.service, SERVICE, href);
+      assert.equal(read.query.date, DATE, href);
+      assert.equal(read.query.notice, notice ?? undefined, href);
+    }
+  });
+
+  it("encodes a refusal rather than concatenating one", () => {
+    // The parameter is one of six known words, so nothing here needs escaping today; the case is that
+    // the value goes through URLSearchParams anyway, so a seventh name with a space or an ampersand in
+    // it could not break the link it travels in.
+    const href = bookHref({ notice: "just_taken" });
+
+    assert.equal(
+      href,
+      `/book?${new URLSearchParams({ notice: "just_taken" })}`,
+    );
+  });
+});
+
+describe("the one place a booking address is assembled", () => {
+  it("leaves every booking address in src/ to bookHref", () => {
+    const links = path.join(ROOT, "src", "lib", "links.ts");
+    const offenders = [];
+
+    for (const file of sourcesInSrc()) {
+      const text = readSource(file);
+      const relative = repoRelative(file);
+
+      // A literal that already carries a query, or an attribute hardcoded to the page: either is a
+      // second place an address is assembled. Comments mentioning the path are neither, and are left
+      // alone — the claim is about links, not about prose.
+      if (
+        /["'`]\/book\?/.test(text) ||
+        /\b(?:href|action|to)\s*=\s*["'`{]\s*["'`]?\/book/.test(text)
+      ) {
+        offenders.push(relative);
+      }
+
