@@ -223,3 +223,71 @@ export function noticeCopyFor(notice: BookNotice): StateCopy {
           "Its price cannot be shown here, so the time you chose cannot be held. Please choose one of the other services.",
       };
 
+    // Two refusals, one sentence, and the sharing is the point. `just_taken` fires both when the day
+    // answered `fully_booked` and when the exclusion constraint said a row got there first, so a
+    // sentence claiming somebody beat the visitor to it would be false in the first of those — the day
+    // can have been full for a week. The one below is true whichever fired, and true of
+    // `slot_not_offered` too, where the instant was never on offer at all. Which of the three happened
+    // is the log's business; the customer is told the one thing they can act on.
+    case "slot_not_offered":
+    case "just_taken":
+      return TIME_NOT_AVAILABLE;
+
+    // One token, two different slots: a stale form in a second tab, or a link replayed after the day
+    // moved. Saying which would guess; saying what to do next does not.
+    case "hold_already_exists":
+      return {
+        title: "That request had already been sent",
+        description:
+          "The time you asked for could not be held, because the same request had already held a different one. Please choose a time again.",
+      };
+
+    // The limiter's refusal, and the only one here that is not about a time: the slot may well be free
+    // and this page is not in a position to say either way, so nothing is claimed about it. Two rules
+    // shape the sentence. It names a rate rather than a person — "too many requests" is a fact about a
+    // window, where "you made too many requests" would be an accusation this server cannot support,
+    // since it counts an address and not an identity, and a household behind one connection shares that
+    // address. And it names no number, for the reason every other sentence here does: a duration in
+    // copy is a second spelling of a constant in code, and the two drift.
+    //
+    // It shares no sentence with the six above, which is what makes it worth having. `just_taken` would
+    // be the tempting reuse and it is false here — nobody took the time — which is exactly why the
+    // Feature 7 README's promise of that name is corrected rather than kept.
+    case "too_many_attempts":
+      return {
+        title: "Too many requests in a short while",
+        description:
+          "This page has had to stop taking new requests for a little while, so that the times being held for other people stay held. Please come back and try again in a few minutes.",
+      };
+  }
+}
+
+// One honest sentence per reason a payment did not happen, and the six are the six words a hold
+// address can carry — see PAY_NOTICES for why the vocabulary stops there. Written beside the booking
+// refusals rather than folded into `noticeCopyFor`, because the two lists answer different questions
+// on different pages, and one switch over twelve names would be a table where half the rows cannot
+// occur on the page reading it.
+//
+// Two rules every sentence here follows. It says what this page has rather than what the provider did:
+// a provider's own words are written for an engineer and stop at the log, and three of the six — a
+// timeout, a service that cannot be reached, an answer that could not be read — leave this server
+// genuinely unable to say what happened on the other side, so nothing here claims a charge was made or
+// avoided. And it ends in a step the visitor can take where they are standing, which on this page is
+// nearly always the form below the sentence: a refusal that only describes itself leaves somebody
+// staring at it.
+export function payNoticeCopyFor(notice: PayNotice): StateCopy {
+  switch (notice) {
+    case "timeout":
+      return {
+        title: "The payment service did not answer in time",
+        description:
+          "It gave no answer before this page stopped waiting, so there is no payment to continue with. Your time is still being held — please try again.",
+      };
+
+    case "refused":
+      return {
+        title: "The payment was turned down",
+        description:
+          "The payment service would not take this request. Your time is still being held, so please try again — and choose another time if it is turned down a second time.",
+      };
+
