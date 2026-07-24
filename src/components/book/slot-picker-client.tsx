@@ -345,3 +345,63 @@ export function SlotSubmitButton({
     useBookingWorkspace();
 
   const startLabel = use12Hour ? toTwelveHour(starts24) : starts24;
+  const endLabel = use12Hour ? toTwelveHour(ends24) : ends24;
+
+  const visitorDifferent =
+    showVisitorZone &&
+    visitorTimezone !== null &&
+    visitorTimezone !== studioTimezone;
+  const visitorStart = visitorDifferent
+    ? formatIsoInZone(startsIso, visitorTimezone, use12Hour)
+    : null;
+
+  return (
+    <Button
+      type="submit"
+      variant="secondary"
+      size="lg"
+      disabled={pending}
+      aria-busy={pending || undefined}
+      className="group h-auto w-full justify-between rounded-xl border border-border/80 bg-background px-3.5 py-2.5 text-sm font-medium tabular-nums transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/60 hover:bg-primary/10 hover:shadow-xs active:translate-y-0"
+    >
+      <span className="flex flex-col items-start gap-0.5">
+        <span className="inline-flex items-center gap-1.5">
+          <Clock
+            aria-hidden="true"
+            className="size-3.5 text-muted-foreground transition-colors group-hover:text-primary"
+          />
+          <span className="sr-only">
+            {pending ? "Please wait, holding" : "Hold"}
+          </span>
+          <time dateTime={startsIso} className="font-semibold text-foreground">
+            {startLabel}
+          </time>
+          <span aria-hidden="true" className="text-muted-foreground">
+            –
+          </span>
+          <span className="sr-only">to</span>
+          <time dateTime={endsIso} className="text-muted-foreground">
+            {endLabel}
+          </time>
+        </span>
+
+        {visitorStart ? (
+          <span className="pl-5 font-mono text-[11px] font-normal text-muted-foreground">
+            Your time: {visitorStart} ({visitorTimezone})
+          </span>
+        ) : null}
+      </span>
+
+      {pending ? (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+          <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+          <span>Holding…</span>
+        </span>
+      ) : (
+        <span className="rounded-md bg-secondary/80 px-2 py-0.5 text-xs font-medium text-secondary-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+          Reserve
+        </span>
+      )}
+    </Button>
+  );
+}
