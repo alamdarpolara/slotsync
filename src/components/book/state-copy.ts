@@ -427,3 +427,42 @@ export function unavailableServicesLine(
   return `${head.join(", ")} and ${last} cannot be booked online.`;
 }
 
+// A provider return is only a request to look again; these five sentences are selected from stored
+// booking and payment state, never from the return URL.
+export function paymentReturnCopyFor(state: PaymentReturnState): StateCopy {
+  switch (state) {
+    case "confirmed":
+      return {
+        title: "Payment confirmed",
+        description: "Your payment is confirmed and the time is booked.",
+      };
+
+    case "confirming":
+      return {
+        title: "Confirming your payment",
+        description:
+          "We are still waiting for the provider's response. If you completed checkout, please give us a moment and check this page again.",
+      };
+
+    case "refunded":
+      return {
+        title: "Your payment has been refunded",
+        description:
+          "This booking is not going ahead, and the payment has been returned to the original payment method.",
+      };
+
+    case "refund_required":
+      return {
+        title: "Your payment will be refunded",
+        description:
+          "This booking is not going ahead, and a full refund of the payment is required.",
+      };
+
+    case "unpaid":
+      return {
+        title: "No payment recorded",
+        description:
+          "There is no payment recorded for this time. Return to the booking page if you would like to choose a time again.",
+      };
+  }
+}
