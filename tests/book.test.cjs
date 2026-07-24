@@ -93,3 +93,71 @@ describe("a link that asks for nothing is usable", () => {
     assert.deepEqual(read.query, { notice: "just_taken" });
   });
 
+  it("reads a link that carries no refusal as carrying none", () => {
+    const read = readBookQuery({ service: SERVICE, date: DATE });
+
+    assert.equal(read.status, "usable");
+    assert.equal(read.query.notice, undefined);
+  });
+});
+
+describe("a refusal the link cannot carry", () => {
+  it("answers a value outside the six the way it answers anything else it cannot read", () => {
+    // Not a special case for the parameter this feature added: one rule for a public link, so a
+    // visitor who types into it gets the same page as one who mistypes a date.
+    for (const notice of ["banana", "JUST_TAKEN", "just-taken", "slots", " "]) {
+      const read = readBookQuery({ service: SERVICE, date: DATE, notice });
+
+      assertHostile(read, "notice");
+      assert.equal(read.issues.length, 1, notice);
+    }
+  });
+
+  it("answers the seventh reason a hold can be refused as something it has never heard of", () => {
+    // Deliberate: that reason is about the catalogue rather than the request, so it is logged where it
+    // happens and never put in a link. A hand-built one is refused like any other value.
+    assertHostile(
+      readBookQuery({
+        service: SERVICE,
+        date: DATE,
+        notice: "lock_window_too_wide",
+      }),
+      "notice",
+    );
+  });
+
+  it("refuses a refusal given twice, and one that is present but empty", () => {
+    assertHostile(
+      readBookQuery({ notice: ["just_taken", "just_taken"] }),
+      "notice",
+    );
+    assertHostile(readBookQuery({ notice: "" }), "notice");
+  });
+
+  it("names every parameter it could not read, the new one among them", () => {
+    assertHostile(
+      readBookQuery({
+        service: "haircut",
+        date: "2027-02-29",
+        notice: "banana",
+      }),
+      "service",
+      "date",
+      "notice",
+    );
+  });
+});
+
+describe("the link a refusal travels in", () => {
+  it("builds the short address when nothing is asked for", () => {
+    assert.equal(bookHref({}), "/book");
+    assert.equal(bookHref({ date: null, notice: null }), "/book");
+  });
+
+  it("carries a refusal beside the service and the day it explains", () => {
+    assert.equal(
+      bookHref({ service: SERVICE, date: DATE, notice: "just_taken" }),
+      `/book?service=${SERVICE}&date=${DATE}&notice=just_taken`,
+    );
+  });
+
