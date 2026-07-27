@@ -290,3 +290,12 @@ describe("a link that cannot be honoured is hostile input", () => {
     assertHostile(readBookQuery({ service: "", date: "" }), "service", "date");
   });
 
+  it("refuses input that is not a query at all", () => {
+    for (const input of ["?service=" + SERVICE, null, [SERVICE], 7, true]) {
+      const read = readBookQuery(input);
+
+      assert.equal(read.status, "hostile_input", JSON.stringify(input));
+      assert.ok(read.issues.length > 0, JSON.stringify(input));
+    }
+  });
+});
