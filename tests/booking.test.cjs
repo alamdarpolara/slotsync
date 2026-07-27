@@ -556,3 +556,73 @@ describe("the day the navigator moves through", () => {
     );
   });
 
+  it("keeps today where it is when the link names another day", async () => {
+    const page = await pageFor({ service: observed.plain.id, date: DATE });
+
+    assert.equal(page.date, DATE);
+    assert.equal(page.today, DEFAULT_DATE);
+    assert.notEqual(
+      page.today,
+      page.date,
+      "the link is for a day that is not today",
+    );
+  });
+
+  it("names the zone for the day being shown, not for the day it is", async () => {
+    const page = await pageFor({ service: observed.plain.id, date: DATE });
+
+    // The request is pinned to January and the day shown is in June, so the offset has to come from
+    // the day: a label sampled from the clock would name standard time for a summer day.
+    assert.equal(page.zoneLabel, "Eastern Daylight Time (GMT-04:00)");
+    assert.equal(
+      time.zoneLabelFor(TIMEZONE, DEFAULT_DATE),
+      "Eastern Standard Time (GMT-05:00)",
+    );
+  });
+
+  it("has no day to describe when the link cannot be honoured", async () => {
+    const page = await pageFor({ service: "haircut" });
+
+    assert.equal(page.date, null);
+    assert.equal(page.zoneLabel, null);
+    assert.equal(
+      page.today,
+      DEFAULT_DATE,
+      "today is known even when the day is not",
+    );
+  });
+
+  it("knows no day at all when the business has not been set up", async () => {
+    await db.delete(schema.businessSettings);
+
+    try {
+      const page = await pageFor({ service: observed.plain.id, date: DATE });
+
+      assert.equal(page.today, null);
+      assert.equal(page.zoneLabel, null);
+      assert.equal(page.date, null);
+    } finally {
+      await seedBusiness(TIMEZONE, INTERVAL);
+    }
+  });
+});
+
+describe("a public read", () => {
+  before(clearDay);
+
+  it("wrote nothing while answering", async () => {
+    const before = await counts();
+
+    await pageFor({ service: observed.plain.id, date: DATE });
+
+    assert.deepEqual(await counts(), before);
+  });
+});
+
+describe("a price the page cannot format", () => {
+  // Two rows, because "once per render" is only distinguishable from "once per row" when a second
+  // row would otherwise have repeated the report. Both durations fit the grid, so neither is the
+  // degraded case: a price that cannot be shown still leaves every time on the day true.
+  before(async () => {
+    await clearDay();
+
