@@ -626,3 +626,67 @@ describe("a price the page cannot format", () => {
   before(async () => {
     await clearDay();
 
+    observed.token = await addService({
+      name: "Token",
+      durationMinutes: 60,
+      price: 123_450,
+      currency: "XYZ",
+    });
+    observed.credit = await addService({
+      name: "Credit",
+      durationMinutes: 30,
+      price: 500,
+      currency: "ABC",
+    });
+  });
+
+  after(async () => {
+    await db
+      .delete(schema.services)
+      .where(
+        inArray(schema.services.id, [observed.token.id, observed.credit.id]),
+      );
+  });
+
+  // The report collected rather than printed, the way the degraded one is.
+  function money() {
+    const findings = [];
+
+    return {
+      findings,
+      options: {
+        onUnformattablePrices: (finding) => findings.push(finding),
+      },
+    };
+  }
+
+  it("keeps the row in the catalogue, and still bookable", async () => {
+    const watched = money();
+    const page = await pageFor({}, watched.options);
+    const token = page.services.find(
+      (service) => service.id === observed.token.id,
+    );
+
+    assert.equal(page.state, "picker");
+    assert.equal(token.bookable, true);
+    assert.equal(token.currency, "XYZ");
+    assert.equal(token.price, 123_450);
+  });
+
+  it("reports the codes once for the whole read, not once per row", async () => {
+    const watched = money();
+
+    await pageFor({}, watched.options);
+
+    assert.equal(watched.findings.length, 1);
+    assert.deepEqual([...watched.findings[0].codes].sort(), ["ABC", "XYZ"]);
+    assert.equal(watched.findings[0].serviceCount, 2);
+    // One stored label per affected row, in the catalogue's own order — by name, so Credit (ABC)
+    // comes before Token (XYZ). This is the only place the bare integer is still read now that a
+    // customer is told the price is unavailable.
+    assert.deepEqual(watched.findings[0].storedPrices, [
+      "ABC 500",
+      "XYZ 123450",
+    ]);
+  });
+
