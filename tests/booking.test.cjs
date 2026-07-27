@@ -221,3 +221,64 @@ describe("what the page offers", () => {
     }
   });
 
+  it("hands the markup only the columns a visitor may see", async () => {
+    const page = await pageFor({ service: observed.plain.id, date: DATE });
+    const shown = [
+      "bookable",
+      "currency",
+      "description",
+      "durationMinutes",
+      "id",
+      "name",
+      "price",
+    ];
+
+    assert.deepEqual(Object.keys(page.selected).sort(), shown);
+
+    for (const service of page.services) {
+      assert.deepEqual(Object.keys(service).sort(), shown);
+    }
+  });
+
+  it("names a service the catalogue has retired", async () => {
+    const page = await pageFor({ service: observed.retired.id });
+
+    assert.equal(page.state, "service_not_found");
+    assert.equal(page.selected, null);
+    assertCoherent(page);
+  });
+
+  it("names a service that was never there", async () => {
+    const page = await pageFor({ service: NEVER_EXISTED, date: DATE });
+
+    assert.equal(page.state, "service_not_found");
+    assertCoherent(page);
+  });
+
+  it("answers for a link that cannot be honoured", async () => {
+    const page = await pageFor({ service: "haircut" });
+
+    assert.equal(page.state, "malformed_link");
+    assert.equal(page.date, null);
+    // The picker is still listed, because it is the way back to a working page.
+    assert.equal(page.services.length, 3);
+    assertCoherent(page);
+  });
+
+  it("answers for a business that has not been set up", async () => {
+    await db.delete(schema.businessSettings);
+
+    try {
+      const page = await pageFor({ service: observed.plain.id, date: DATE });
+
+      assert.equal(page.state, "not_configured");
+      assert.equal(page.business, null);
+      assert.deepEqual(page.services, []);
+      assert.deepEqual(page.slots, []);
+      assertCoherent(page);
+    } finally {
+      await seedBusiness(TIMEZONE, INTERVAL);
+    }
+  });
+});
+
