@@ -355,3 +355,68 @@ describe("a refusal the link is carrying", () => {
         notice: "just_taken",
       });
 
+      // What the link said is what the link said; which sentence the page renders is the page's
+      // decision, and it renders the one about the business rather than the one about the time.
+      assert.equal(page.state, "not_configured");
+      assert.equal(page.business, null);
+      assert.equal(page.notice, "just_taken");
+      assertCoherent(page);
+    } finally {
+      await seedBusiness(TIMEZONE, INTERVAL);
+    }
+  });
+
+  it("costs no statement, because it comes from the link and not from the database", async () => {
+    const plain = await countedStatements(() =>
+      pageFor({ service: observed.plain.id, date: DATE }),
+    );
+    const carried = await countedStatements(() =>
+      pageFor({ service: observed.plain.id, date: DATE, notice: "just_taken" }),
+    );
+
+    assert.equal(carried.statements.length, plain.statements.length);
+    assert.equal(carried.result.notice, "just_taken");
+  });
+});
+
+describe("one request, one read of each", () => {
+  before(clearDay);
+
+  it("reads the clock once, and not at all when the caller pinned it", async () => {
+    const pinned = await countedClockReads(() => pageFor({}));
+
+    assert.equal(pinned.reads, 0, "the caller's instant was enough");
+
+    const unpinned = await countedClockReads(() =>
+      readBookingPage(readBookQuery({}), { onDegraded: () => {} }),
+    );
+
+    assert.equal(unpinned.reads, 1, "one read for the whole page");
+  });
+
+  it("defaults the date to today where the business is", async () => {
+    const page = await pageFor({ service: observed.plain.id });
+
+    assert.equal(page.date, DEFAULT_DATE);
+    assert.notEqual(
+      DEFAULT_DATE,
+      time.todayIn("UTC", NOW),
+      "the same instant is already the next day in UTC",
+    );
+    // One instant decided both: the date it fell on, and that the day's window had closed at 17:00.
+    assert.equal(page.state, "all_slots_past");
+    assertCoherent(page);
+  });
+
+  it("reads the settings row once, whichever way the page is reached", async () => {
+    const picker = await countedStatements(() => pageFor({}));
+
+    assert.equal(matching(picker.statements, /from "business_settings"/), 1);
+
+    const selected = await countedStatements(() =>
+      pageFor({ service: observed.plain.id, date: DATE }),
+    );
+
+    assert.equal(matching(selected.statements, /from "business_settings"/), 1);
+  });
+
