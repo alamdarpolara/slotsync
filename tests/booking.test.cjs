@@ -756,3 +756,18 @@ describe("a price the page cannot format", () => {
     assertCoherent(page);
   });
 
+  it("says nothing once the rows are out of the catalogue", async () => {
+    await db
+      .update(schema.services)
+      .set({ active: false })
+      .where(
+        inArray(schema.services.id, [observed.token.id, observed.credit.id]),
+      );
+
+    const watched = money();
+    const page = await pageFor({}, watched.options);
+
+    assert.deepEqual(watched.findings, []);
+    assert.equal(page.services.length, 3, "Haircut, Colour and Odd");
+  });
+});
