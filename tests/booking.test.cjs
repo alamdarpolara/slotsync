@@ -282,3 +282,76 @@ describe("what the page offers", () => {
   });
 });
 
+describe("a refusal the link is carrying", () => {
+  before(clearDay);
+
+  it("reports it beside the day, and leaves the day exactly as it was", async () => {
+    const plain = await pageFor({ service: observed.plain.id, date: DATE });
+    const carried = await pageFor({
+      service: observed.plain.id,
+      date: DATE,
+      notice: "just_taken",
+    });
+
+    assert.equal(plain.notice, null);
+    assert.equal(carried.notice, "just_taken");
+
+    // Additive, which is the whole claim: a refusal explains the times below it and does not replace
+    // them, so every other fact about the page is the same one the unexplained link produced.
+    assert.equal(carried.state, plain.state);
+    assert.equal(carried.state, "slots");
+    assert.deepEqual(carried.slots, plain.slots);
+    assert.equal(carried.date, plain.date);
+    assert.equal(carried.zoneLabel, plain.zoneLabel);
+    assert.deepEqual(carried.selected, plain.selected);
+    assertCoherent(carried);
+  });
+
+  it("carries each of the six without becoming a state of its own", async () => {
+    for (const notice of BOOK_NOTICES) {
+      const page = await pageFor({
+        service: observed.plain.id,
+        date: DATE,
+        notice,
+      });
+
+      assert.equal(page.notice, notice);
+      assert.equal(page.state, "slots", notice);
+      assertCoherent(page);
+    }
+  });
+
+  it("keeps the day it explains when the refusal is the only thing in the link", async () => {
+    const page = await pageFor({ notice: "slot_not_offered" });
+
+    assert.equal(page.notice, "slot_not_offered");
+    // No service named, so the picker — and today where the business is, which is the day the
+    // navigator above the refusal will describe.
+    assert.equal(page.state, "picker");
+    assert.equal(page.date, DEFAULT_DATE);
+    assertCoherent(page);
+  });
+
+  it("trusts nothing in a link it could not read, the refusal included", async () => {
+    const page = await pageFor({
+      service: observed.plain.id,
+      date: DATE,
+      notice: "banana",
+    });
+
+    assert.equal(page.state, "malformed_link");
+    assert.equal(page.notice, null);
+    assert.equal(page.date, null);
+    assertCoherent(page);
+  });
+
+  it("reports the refusal even when there is no business to show it to", async () => {
+    await db.delete(schema.businessSettings);
+
+    try {
+      const page = await pageFor({
+        service: observed.plain.id,
+        date: DATE,
+        notice: "just_taken",
+      });
+
