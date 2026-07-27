@@ -690,3 +690,69 @@ describe("a price the page cannot format", () => {
     ]);
   });
 
+  it("names a repeated code once and counts every row it is on", async () => {
+    const voucher = await addService({
+      name: "Voucher",
+      durationMinutes: 60,
+      price: 250,
+      currency: "XYZ",
+    });
+    const watched = money();
+
+    try {
+      await pageFor({}, watched.options);
+
+      assert.equal(watched.findings.length, 1);
+      assert.deepEqual([...watched.findings[0].codes].sort(), ["ABC", "XYZ"]);
+      assert.equal(
+        watched.findings[0].serviceCount,
+        3,
+        "one line for three rows",
+      );
+    } finally {
+      await db
+        .delete(schema.services)
+        .where(eq(schema.services.id, voucher.id));
+    }
+  });
+
+  it("warns once by default, and names the stored amounts it cannot show", async () => {
+    const warnings = [];
+    const original = console.warn;
+    console.warn = (message) => warnings.push(String(message));
+
+    try {
+      await readBookingPage(readBookQuery({}), {
+        now: NOW,
+        onDegraded: () => {},
+      });
+    } finally {
+      console.warn = original;
+    }
+
+    assert.equal(warnings.length, 1, warnings.join("\n"));
+    assert.match(warnings[0], /Cannot show a price/);
+    assert.match(warnings[0], /2 services/);
+    assert.match(warnings[0], /XYZ/);
+    assert.match(warnings[0], /ABC/);
+    assert.match(warnings[0], /XYZ 123450/);
+    assert.match(warnings[0], /ABC 500/);
+    assert.ok(
+      !/Price unavailable/.test(warnings[0]),
+      "the sentence a customer reads is the page's, not the log's",
+    );
+  });
+
+  it("reports the same once when the link names a day", async () => {
+    const watched = money();
+    const page = await pageFor(
+      { service: observed.token.id, date: DATE },
+      watched.options,
+    );
+
+    assert.equal(page.state, "slots", "the row keeps its day");
+    assert.equal(page.slots.length > 0, true);
+    assert.equal(watched.findings.length, 1);
+    assertCoherent(page);
+  });
+
