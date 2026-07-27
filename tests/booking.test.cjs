@@ -420,3 +420,65 @@ describe("one request, one read of each", () => {
     assert.equal(matching(selected.statements, /from "business_settings"/), 1);
   });
 
+  it("lists the catalogue once, and lets the slots read fetch the service it was given", async () => {
+    const { statements } = await countedStatements(() =>
+      pageFor({ service: observed.plain.id, date: DATE }),
+    );
+
+    const listed = /from "services" where "services"\."active"/;
+    const byId = /from "services" where "services"\."id"/;
+
+    assert.equal(matching(statements, listed), 1);
+    assert.equal(
+      matching(statements, byId),
+      1,
+      "the slots read re-reads the row, which is how one that vanished mid-request is noticed",
+    );
+  });
+});
+
+describe("the day, in the page's own words", () => {
+  before(clearDay);
+
+  it("shows the grid when the day has slots left", async () => {
+    const page = await pageFor({ service: observed.plain.id, date: DATE });
+
+    assert.equal(page.state, "slots");
+    assert.ok(page.slots.length > 0);
+    assert.equal(page.selected.id, observed.plain.id);
+    assert.equal(page.business.timezone, TIMEZONE);
+    assertCoherent(page);
+  });
+
+  it("names a date the owner closed", async () => {
+    await closeDate(DATE);
+
+    const page = await pageFor({ service: observed.plain.id, date: DATE });
+
+    assert.equal(page.state, "closed_date");
+    assertCoherent(page);
+  });
+
+  it("names a day the business does not operate", async () => {
+    await db.delete(schema.dateExceptions);
+    await db.delete(schema.weeklyHours);
+    await db.insert(schema.weeklyHours).values({
+      weekday: DEFAULT_WEEKDAY,
+      opens: "09:00",
+      closes: "17:00",
+    });
+
+    const page = await pageFor({ service: observed.plain.id, date: DATE });
+
+    assert.equal(page.state, "day_not_operated");
+    assertCoherent(page);
+  });
+
+  it("names a day whose slots have all gone by", async () => {
+    await clearDay();
+
+    const page = await pageFor(
+      { service: observed.plain.id, date: DATE },
+      { now: instantOf(DATE, "23:00") },
+    );
+
