@@ -158,3 +158,66 @@ after(async () => {
   await close();
 });
 
+describe("what the page offers", () => {
+  before(clearDay);
+
+  it("shows the picker when the link names no service", async () => {
+    const page = await pageFor({});
+
+    assert.equal(page.state, "picker");
+    assert.equal(page.selected, null);
+    assert.deepEqual(page.slots, []);
+    assert.deepEqual(
+      page.services.map((service) => service.name),
+      ["Colour", "Haircut", "Odd"],
+    );
+    assertCoherent(page);
+  });
+
+  it("leaves a retired service out of the catalogue", async () => {
+    const page = await pageFor({});
+
+    assert.ok(
+      !page.services.some((service) => service.id === observed.retired.id),
+    );
+  });
+
+  // The picker can see this coming, so it does not offer a choice whose only outcome is the
+  // degraded notice: 45 minutes is not a whole number of 30, and no other date changes that.
+  it("marks a service no date could produce a slot for", async () => {
+    const page = await pageFor({});
+
+    assert.deepEqual(
+      page.services.map((service) => [service.name, service.bookable]),
+      [
+        ["Colour", true],
+        ["Haircut", true],
+        ["Odd", false],
+      ],
+    );
+    assertCoherent(page);
+  });
+
+  // The same duration on a grid it divides, which is the point: the flag describes the pair, not
+  // the service, so a coarser grid moves it rather than the catalogue changing.
+  it("marks the same services against a grid they fit", async () => {
+    await db.delete(schema.businessSettings);
+    await seedBusiness(TIMEZONE, 45);
+
+    try {
+      const page = await pageFor({});
+
+      assert.deepEqual(
+        page.services.map((service) => [service.name, service.bookable]),
+        [
+          ["Colour", true],
+          ["Haircut", false],
+          ["Odd", true],
+        ],
+      );
+    } finally {
+      await db.delete(schema.businessSettings);
+      await seedBusiness(TIMEZONE, INTERVAL);
+    }
+  });
+
