@@ -482,3 +482,77 @@ describe("the day, in the page's own words", () => {
       { now: instantOf(DATE, "23:00") },
     );
 
+    assert.equal(page.state, "all_slots_past");
+    assertCoherent(page);
+  });
+
+  it("names a day that is fully booked", async () => {
+    await singleSlotDay();
+    await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(DATE, "09:00"),
+      endsAt: instantOf(DATE, "10:00"),
+      status: "confirmed",
+    });
+
+    const page = await pageFor(
+      { service: observed.plain.id, date: DATE },
+      { now: instantOf(DATE, "08:00") },
+    );
+
+    assert.equal(page.state, "no_slots_left");
+    assert.deepEqual(page.slots, []);
+    assertCoherent(page);
+  });
+});
+
+describe("a stored row that cannot produce a grid", () => {
+  before(clearDay);
+
+  it("degrades that service and keeps the page", async () => {
+    const watched = collector();
+    const page = await pageFor(
+      { service: observed.offGrid.id, date: DATE },
+      watched,
+    );
+
+    assert.equal(page.state, "service_degraded");
+    assert.deepEqual(page.slots, []);
+    assert.equal(page.selected.id, observed.offGrid.id);
+    assert.equal(page.services.length, 3, "the picker is still whole");
+    assert.equal(page.business.name, "Acceptance Studio");
+    assertCoherent(page);
+  });
+
+  it("reports the row rather than swallowing it", async () => {
+    const watched = collector();
+
+    await pageFor({ service: observed.offGrid.id, date: DATE }, watched);
+
+    assert.equal(watched.findings.length, 1);
+    assert.equal(watched.findings[0].serviceId, observed.offGrid.id);
+    assert.equal(watched.findings[0].reason, "duration_off_grid");
+    assert.match(watched.findings[0].message, /45 minutes/);
+  });
+
+  it("still offers the services whose rows are sound", async () => {
+    const page = await pageFor({ service: observed.plain.id, date: DATE });
+
+    assert.equal(page.state, "slots");
+  });
+});
+
+describe("the day the navigator moves through", () => {
+  before(clearDay);
+
+  it("hands over today from the same instant as the date", async () => {
+    const page = await pageFor({ service: observed.plain.id });
+
+    assert.equal(page.today, DEFAULT_DATE);
+    assert.equal(
+      page.date,
+      page.today,
+      "no day in the link, so the day is today",
+    );
+  });
+
