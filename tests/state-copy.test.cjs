@@ -775,3 +775,68 @@ describe("the sentence each payment refusal gets", () => {
   });
 });
 
+describe("the pay step's own words", () => {
+  it("names the step rather than the money, and promises nothing", () => {
+    for (const sentence of [
+      PAY_STEP.heading,
+      PAY_STEP.description,
+      PAY_STEP.submit,
+    ]) {
+      assert.ok(!PROMISES.test(sentence), sentence);
+      assert.ok(!/\d/.test(sentence), sentence);
+      assert.ok(
+        !/\b(razorpay|stripe)\b/i.test(sentence),
+        `${sentence} names a provider`,
+      );
+    }
+
+    // The one claim this step can make about money, and the reason it is made once here rather than six
+    // times in the refusals: no charge happens in a form that only collects three details.
+    assert.match(PAY_STEP.description, /nothing is charged/i);
+    assert.match(PAY_STEP.submit, /payment/i);
+  });
+
+  it("is not one of the sentences the tables already hold", () => {
+    const sentences = [
+      ...EXPLAINED.flatMap((state) => [
+        copyFor(state).title,
+        copyFor(state).description,
+      ]),
+      ...HELD.flatMap((state) => [
+        holdCopyFor(state).title,
+        holdCopyFor(state).description,
+      ]),
+      ...BOOK_NOTICES.flatMap((notice) => [
+        noticeCopyFor(notice).title,
+        noticeCopyFor(notice).description,
+      ]),
+      ...PAY_NOTICES.flatMap((notice) => [
+        payNoticeCopyFor(notice).title,
+        payNoticeCopyFor(notice).description,
+      ]),
+      holdLine(),
+      RELEASE_HOLD,
+    ];
+
+    for (const own of [
+      PAY_STEP.heading,
+      PAY_STEP.description,
+      PAY_STEP.submit,
+    ]) {
+      assert.ok(!sentences.includes(own), own);
+    }
+  });
+
+  // Three fields, each with the four things a field needs from a table rather than from the markup that
+  // renders it: the name the action reads, the label a person reads, the type that decides which
+  // keyboard a phone opens, and the autocomplete that decides whether a browser can fill it in.
+  it("gives each of the three fields a name, a label, a type and an autocomplete", () => {
+    assert.deepEqual(
+      PAY_FIELDS.map((field) => field.name),
+      ["customerName", "customerEmail", "customerPhone"],
+    );
+
+    const labels = PAY_FIELDS.map((field) => field.label);
+
+    assert.equal(new Set(labels).size, labels.length, labels.join(" | "));
+
