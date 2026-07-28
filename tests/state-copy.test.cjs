@@ -425,3 +425,77 @@ describe("the sentence each hold state gets", () => {
     assert.match(holdCopyFor("lapsed").description, /may already/i);
   });
 
+  it("shares no words with the eight explanations, the six refusals or the line above the times", () => {
+    // Different routes, so the two panels are never on one page — but one sentence kept in two tables
+    // is one sentence that can only drift, and a visitor who reads both pages should not have to work
+    // out which of two near-identical headings is the one about them.
+    const elsewhere = [
+      ...EXPLAINED.flatMap((state) => [
+        copyFor(state).title,
+        copyFor(state).description,
+      ]),
+      ...BOOK_NOTICES.flatMap((notice) => [
+        noticeCopyFor(notice).title,
+        noticeCopyFor(notice).description,
+      ]),
+      holdLine(),
+      PRICE_UNAVAILABLE,
+    ];
+    const held = HELD.flatMap((state) => [
+      holdCopyFor(state).title,
+      holdCopyFor(state).description,
+    ]);
+
+    assert.deepEqual(
+      held.filter((sentence) => elsewhere.includes(sentence)),
+      [],
+    );
+  });
+
+  it("promises no booking, and blames the visitor for nothing", () => {
+    for (const state of HELD) {
+      const copy = holdCopyFor(state);
+
+      for (const sentence of [copy.title, copy.description]) {
+        assert.ok(!PROMISES.test(sentence), `${state}: ${sentence}`);
+        // A hold that ended is ten minutes having gone by, not a mistake anybody made.
+        assert.ok(
+          !/\b(invalid|illegal|malformed|error|incorrect|wrong|bad|failed|failure|expired|cancelled)\b/i.test(
+            sentence,
+          ),
+          `${state}: ${sentence}`,
+        );
+      }
+    }
+  });
+
+  it("names no day and no time, which the card below the heading already shows", () => {
+    for (const state of HELD) {
+      const copy = holdCopyFor(state);
+
+      for (const sentence of [copy.title, copy.description]) {
+        assert.ok(!/\d/.test(sentence), `${state}: ${sentence}`);
+        assert.ok(
+          !/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(
+            sentence,
+          ),
+          `${state}: ${sentence}`,
+        );
+      }
+    }
+  });
+
+  it("offers a way back that exists on the page it is rendered on", () => {
+    // Every one of these is rendered above a card whose footer links to the day the hold came from, so
+    // "choose" is a step the visitor can take where they are standing. The same pattern as the booking
+    // refusals use, so one list of what counts as a step cannot drift from the other.
+    for (const state of HELD_WITH_A_WAY_BACK) {
+      assert.match(
+        holdCopyFor(state).description,
+        /choose|check back|try another|try again|come back/i,
+        state,
+      );
+    }
+  });
+});
+
