@@ -366,3 +366,62 @@ describe("the sentence each hold state gets", () => {
     const titles = HELD.map((state) => holdCopyFor(state).title);
     const descriptions = HELD.map((state) => holdCopyFor(state).description);
 
+    assert.equal(new Set(titles).size, titles.length, titles.join(" | "));
+    assert.equal(
+      new Set(descriptions).size,
+      descriptions.length,
+      descriptions.join(" | "),
+    );
+  });
+
+  // Three of the five are the same hold at three different moments, so what distinguishes them is the
+  // only thing worth checking: that a visitor reading one cannot mistake it for another.
+  it("tells a hold that ran out of time apart from one somebody let go", () => {
+    const lapsed = holdCopyFor("lapsed");
+    const released = holdCopyFor("released");
+
+    assert.notEqual(lapsed.title, released.title);
+    assert.notEqual(lapsed.description, released.description);
+    assert.match(lapsed.title, /ended/i);
+    assert.match(released.title, /let go/i);
+  });
+
+  it("tells an ended hold apart from a time that became a booking", () => {
+    const lapsed = holdCopyFor("lapsed");
+    const booked = holdCopyFor("booked");
+
+    assert.notEqual(booked.title, lapsed.title);
+    assert.notEqual(booked.description, lapsed.description);
+    assert.match(booked.description, /become a booking/i);
+  });
+
+  // A hold that has ended is not a promise broken, so the sentence must not claim the time is still
+  // free either: it went back on the list, and by the moment the page is read anybody may have it. What
+  // is banned is the affirmative claim; the negation is exactly what these three have to say, so it is
+  // asked for below rather than left to chance.
+  it("claims no free time for a hold that has ended", () => {
+    for (const state of ["lapsed", "released", "booked"]) {
+      const copy = holdCopyFor(state);
+
+      for (const sentence of [copy.title, copy.description]) {
+        assert.ok(
+          !/\b(still free|is free|free again|waiting for you|still being (?:kept|held))\b/i.test(
+            sentence,
+          ),
+          `${state}: ${sentence}`,
+        );
+      }
+
+      assert.match(
+        copy.description,
+        /\b(?:no longer being kept|not being held) for you\b/i,
+        `${state} never says the time is not the visitor's any more`,
+      );
+    }
+
+    // And the one thing that changed without the page being able to see it: the time went back on the
+    // list, so somebody may already have chosen it. A sentence that promised otherwise would be a claim
+    // about a moment this read did not look at.
+    assert.match(holdCopyFor("lapsed").description, /may already/i);
+  });
+
