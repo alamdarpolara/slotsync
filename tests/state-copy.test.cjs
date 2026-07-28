@@ -236,3 +236,68 @@ describe("the sentence each refusal gets", () => {
 
     assert.deepEqual(taken, notOffered);
 
+    // just_taken fires two ways: the day answered fully_booked, or the exclusion constraint said a row
+    // got there first. Only the second happened a moment ago, so a sentence naming another visitor
+    // would be false in the first — the day can have been full for a week. What is left is the one
+    // claim true of both, and of a time that was never on offer either.
+    assert.ok(
+      !/somebody|someone|another visitor|just now|moment before|too late/i.test(
+        taken.description,
+      ),
+      taken.description,
+    );
+    assert.match(taken.description, /cannot be held/);
+    assert.match(taken.title, /not available/i);
+  });
+
+  it("promises no booking, and blames the visitor for nothing", () => {
+    for (const notice of BOOK_NOTICES) {
+      const copy = noticeCopyFor(notice);
+
+      for (const sentence of [copy.title, copy.description]) {
+        assert.ok(!PROMISES.test(sentence), `${notice}: ${sentence}`);
+        // The visitor typed nothing and broke nothing: the worst case is a link that went stale
+        // between two tabs, which is a fact about the moment rather than a fault of theirs.
+        assert.ok(
+          !/\b(invalid|illegal|malformed|error|incorrect|wrong|bad|failed|failure)\b/i.test(
+            sentence,
+          ),
+          `${notice}: ${sentence}`,
+        );
+      }
+    }
+  });
+
+  it("names no day and no time, which the navigator above it already shows", () => {
+    for (const notice of BOOK_NOTICES) {
+      const copy = noticeCopyFor(notice);
+
+      for (const sentence of [copy.title, copy.description]) {
+        assert.ok(!/\d/.test(sentence), `${notice}: ${sentence}`);
+        assert.ok(
+          !/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(
+            sentence,
+          ),
+          `${notice}: ${sentence}`,
+        );
+      }
+    }
+  });
+
+  it("offers a way back that exists on the page it is rendered on", () => {
+    // Every refusal is rendered above a picker, and six of the eight explanations are too, so "choose
+    // a service" or "choose a time" is a step the visitor can take where they are standing. The
+    // seventh refusal is the limiter's and its step is a different kind: there is nothing to choose
+    // again yet, because nothing was wrong with the time, so the step is to come back — which is still
+    // a step rather than a description of the refusal, and is why the pattern grew rather than the case
+    // being exempted from it.
+    for (const notice of BOOK_NOTICES) {
+      assert.match(
+        noticeCopyFor(notice).description,
+        /choose|check back|try another|try again|come back/i,
+        notice,
+      );
+    }
+  });
+});
+
