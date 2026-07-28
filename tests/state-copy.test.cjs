@@ -168,3 +168,71 @@ describe("the sentence each refusal gets", () => {
     for (const notice of BOOK_NOTICES) {
       const copy = noticeCopyFor(notice);
 
+      assert.ok(copy.title.length > 0, `${notice} has no heading`);
+      assert.ok(copy.description.length > 0, `${notice} has no sentence`);
+    }
+  });
+
+  // The seventh reason a hold can be refused is about the catalogue rather than the request, so it is
+  // logged where it happens and has no copy: a sentence about it would read as a failure the visitor
+  // caused and could do nothing about.
+  it("has no words for the one refusal a customer is never told about", () => {
+    assert.ok(!BOOK_NOTICES.includes("lock_window_too_wide"));
+  });
+
+  it("gives no two refusals the same words, except the pair that shares one on purpose", () => {
+    // Six refusals and five sentences: slot_not_offered and just_taken are one, and the case below
+    // says why. Every other pair has to differ, or a visitor reading one box cannot tell which of the
+    // two things happened to them.
+    const titles = BOOK_NOTICES.map((notice) => noticeCopyFor(notice).title);
+
+    assert.equal(new Set(titles).size, titles.length - 1, titles.join(" | "));
+
+    const withoutThePair = BOOK_NOTICES.filter(
+      (notice) => notice !== "slot_not_offered" && notice !== "just_taken",
+    );
+
+    for (const a of withoutThePair) {
+      for (const b of withoutThePair) {
+        if (a >= b) {
+          continue;
+        }
+
+        assert.notEqual(
+          noticeCopyFor(a).title,
+          noticeCopyFor(b).title,
+          `${a}/${b}`,
+        );
+        assert.notEqual(
+          noticeCopyFor(a).description,
+          noticeCopyFor(b).description,
+          `${a}/${b}`,
+        );
+      }
+    }
+  });
+
+  it("shares no words with the eight explanations either", () => {
+    // Both panels can be on the page at once — a refusal above a day that has nothing left — so two
+    // headings reading the same would leave a visitor with one sentence and two boxes.
+    const explained = EXPLAINED.flatMap((state) => [
+      copyFor(state).title,
+      copyFor(state).description,
+    ]);
+    const refusals = BOOK_NOTICES.flatMap((notice) => [
+      noticeCopyFor(notice).title,
+      noticeCopyFor(notice).description,
+    ]);
+
+    assert.deepEqual(
+      refusals.filter((sentence) => explained.includes(sentence)),
+      [],
+    );
+  });
+
+  it("gives a time just taken and a time never offered the same true sentence", () => {
+    const taken = noticeCopyFor("just_taken");
+    const notOffered = noticeCopyFor("slot_not_offered");
+
+    assert.deepEqual(taken, notOffered);
+
