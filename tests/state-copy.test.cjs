@@ -637,3 +637,68 @@ describe("the sentence each payment refusal gets", () => {
     }
   });
 
+  // Three of the nine refusals the order action can answer with are about the hold rather than the
+  // payment, and the hold page renders those from the row it already read. So they have no word in a
+  // link and no sentence here — and no default clause to fall back on either, which is what makes the
+  // switch total over the six rather than merely able to answer anything.
+  it("has no words for the three refusals that are about the hold", () => {
+    for (const aboutTheHold of [
+      "hold_not_found",
+      "hold_ended",
+      "price_unavailable",
+    ]) {
+      assert.ok(
+        !PAY_NOTICES.includes(aboutTheHold),
+        `${aboutTheHold} travels in a link`,
+      );
+      assert.equal(payNoticeCopyFor(aboutTheHold), undefined);
+    }
+  });
+
+  it("gives no two of them the same words", () => {
+    const titles = PAY_NOTICES.map((notice) => payNoticeCopyFor(notice).title);
+    const descriptions = PAY_NOTICES.map(
+      (notice) => payNoticeCopyFor(notice).description,
+    );
+
+    assert.equal(new Set(titles).size, titles.length, titles.join(" | "));
+    assert.equal(
+      new Set(descriptions).size,
+      descriptions.length,
+      descriptions.join(" | "),
+    );
+  });
+
+  it("shares no words with the booking refusals, the explanations or the hold states", () => {
+    // Different pages, so the panels are never on one screen — but one sentence kept in two tables is
+    // one sentence that can only drift, and a visitor who reads both pages should not have to work out
+    // which of two identical headings is about them.
+    const elsewhere = [
+      ...EXPLAINED.flatMap((state) => [
+        copyFor(state).title,
+        copyFor(state).description,
+      ]),
+      ...BOOK_NOTICES.flatMap((notice) => [
+        noticeCopyFor(notice).title,
+        noticeCopyFor(notice).description,
+      ]),
+      ...HELD.flatMap((state) => [
+        holdCopyFor(state).title,
+        holdCopyFor(state).description,
+      ]),
+    ];
+    const payments = PAY_NOTICES.flatMap((notice) => [
+      payNoticeCopyFor(notice).title,
+      payNoticeCopyFor(notice).description,
+    ]);
+
+    assert.deepEqual(
+      payments.filter((sentence) => elsewhere.includes(sentence)),
+      [],
+    );
+  });
+
+  it("promises no booking, blames the visitor for nothing, and names no provider", () => {
+    for (const notice of PAY_NOTICES) {
+      const copy = payNoticeCopyFor(notice);
+
