@@ -96,3 +96,75 @@ describe("the sentence each state gets", () => {
   });
 });
 
+describe("the line naming a service the picker cannot offer", () => {
+  it("says nothing when every service listed can be booked", () => {
+    assert.equal(unavailableServicesLine([]), null);
+  });
+
+  // One name, a pair, and a list: the comma before "and" appears only where there is something to
+  // separate, because the picker writes the sentence the way it would be said.
+  it("joins the names the way they would be read aloud", () => {
+    assert.equal(
+      unavailableServicesLine(["Odd"]),
+      "Odd cannot be booked online.",
+    );
+    assert.equal(
+      unavailableServicesLine(["Colour", "Odd"]),
+      "Colour and Odd cannot be booked online.",
+    );
+    assert.equal(
+      unavailableServicesLine(["Colour", "Haircut", "Odd"]),
+      "Colour, Haircut and Odd cannot be booked online.",
+    );
+    assert.equal(
+      unavailableServicesLine(["a", "b", "c", "d"]),
+      "a, b, c and d cannot be booked online.",
+    );
+  });
+
+  // A price with no exponent to divide by is answered by the formatter with null, so the words live
+  // here. They name no number, because the only number available is the stored integer a customer
+  // can do nothing with, and they share no sentence with a state the page can explain.
+  it("says a price is unavailable without saying what it was stored as", () => {
+    assert.equal(PRICE_UNAVAILABLE, "Price unavailable");
+    assert.ok(!/\d/.test(PRICE_UNAVAILABLE), PRICE_UNAVAILABLE);
+    assert.ok(!/[A-Z]{3}/.test(PRICE_UNAVAILABLE), PRICE_UNAVAILABLE);
+    assert.ok(!PROMISES.test(PRICE_UNAVAILABLE), PRICE_UNAVAILABLE);
+
+    const sentences = EXPLAINED.flatMap((state) => [
+      copyFor(state).title,
+      copyFor(state).description,
+    ]);
+
+    assert.ok(
+      !sentences.includes(PRICE_UNAVAILABLE),
+      "the price line is its own sentence, not a state's",
+    );
+  });
+
+  // No date would help, so the sentence must not suggest one, and it must not promise the booking
+  // this feature cannot make either.
+  it("offers no day that would help and promises no booking", () => {
+    const line = unavailableServicesLine(["Colour", "Odd"]);
+
+    assert.ok(!PROMISES.test(line), line);
+    assert.ok(
+      !/another day|other day|later|try again|check back/i.test(line),
+      line,
+    );
+  });
+});
+
+describe("the sentence each refusal gets", () => {
+  // Taken from the list the URL is built from rather than written out here, unlike EXPLAINED above:
+  // the claim is that every refusal a link can carry has words, so the list has to come from the
+  // module that decides what a link can carry. A seventh name added there and forgotten here fails.
+  // Seven and not six: the limiter's refusal joined the list, and it is a booking notice rather than a
+  // payment one because nothing about it is a payment outcome — no provider was asked anything.
+  it("answers every refusal the URL can carry", () => {
+    assert.equal(BOOK_NOTICES.length, 7, BOOK_NOTICES.join(", "));
+    assert.ok(BOOK_NOTICES.includes("too_many_attempts"));
+
+    for (const notice of BOOK_NOTICES) {
+      const copy = noticeCopyFor(notice);
+
