@@ -84,3 +84,72 @@ describe("the nine states a visitor can be told about", () => {
   });
 });
 
+describe("the two states that are the page working", () => {
+  it("shows the picker when the link named no service", () => {
+    assert.equal(decidePageState(facts()), "picker");
+  });
+
+  it("shows the grid when a slot is left", () => {
+    assert.equal(decidePageState(facts({ selected: offered(null) })), "slots");
+  });
+});
+
+describe("the order the funnel runs in", () => {
+  it("answers for the business before it comments on anything else", () => {
+    const unconfigured = {
+      configured: false,
+      serviceCount: 0,
+      link: "hostile_input",
+    };
+
+    for (const selected of [
+      { state: "none" },
+      { state: "missing" },
+      { state: "degraded" },
+      { state: "offered", day: "closed_date" },
+      { state: "offered", day: null },
+    ]) {
+      assert.equal(
+        decidePageState({ ...unconfigured, selected }),
+        "not_configured",
+        JSON.stringify(selected),
+      );
+    }
+  });
+
+  it("answers for an empty catalogue before it comments on the link", () => {
+    assert.equal(
+      decidePageState(facts({ serviceCount: 0, link: "hostile_input" })),
+      "no_services",
+    );
+    assert.equal(
+      decidePageState(
+        facts({ serviceCount: 0, selected: { state: "missing" } }),
+      ),
+      "no_services",
+    );
+  });
+
+  it("answers for the link before it looks at the service or the day", () => {
+    assert.equal(
+      decidePageState(
+        facts({ link: "hostile_input", selected: offered("closed_date") }),
+      ),
+      "malformed_link",
+    );
+  });
+});
+
+describe("a decision, not a conversation", () => {
+  it("changes nothing it is given and answers the same when asked twice", () => {
+    const input = Object.freeze(facts({ selected: offered("all_past") }));
+
+    assert.equal(decidePageState(input), "all_slots_past");
+    assert.equal(decidePageState(input), "all_slots_past");
+    assert.equal(
+      input.serviceCount,
+      3,
+      "the facts are as they were handed over",
+    );
+  });
+});
