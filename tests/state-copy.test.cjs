@@ -499,3 +499,70 @@ describe("the sentence each hold state gets", () => {
   });
 });
 
+describe("the words around the one clock a hold page shows", () => {
+  it("says the time is being kept for the visitor, and nothing else", () => {
+    assert.match(HELD_UNTIL.before, /held for you until/i);
+    assert.equal(HELD_UNTIL.between, "on");
+    assert.equal(HELD_UNTIL.after, ".");
+  });
+
+  // The date is part of the sentence every time, not only when it differs from the slot's: a hold runs
+  // ten minutes from the request, so it usually ends on a different day than the time it is holding,
+  // and a clock on its own beside a row naming tomorrow morning is the ambiguity the page exists to
+  // remove. What asks for the date is the card, so the words have to be here for it to use.
+  it("has a piece for the date the clock falls on", () => {
+    assert.equal(
+      Object.keys(HELD_UNTIL).length,
+      3,
+      Object.keys(HELD_UNTIL).join(", "),
+    );
+    assert.equal(
+      `${HELD_UNTIL.before} 23:38 ${HELD_UNTIL.between} Tuesday, November 24, 2026${HELD_UNTIL.after}`,
+      "Held for you until 23:38 on Tuesday, November 24, 2026.",
+    );
+  });
+
+  // The number in that sentence is the formatter's, arrived at from the stored instant and the
+  // business timezone. A digit written into either half would be a second clock on the page, and the
+  // two could disagree.
+  it("carries no number of its own", () => {
+    for (const piece of Object.values(HELD_UNTIL)) {
+      assert.ok(!/\d/.test(piece), piece);
+      assert.ok(!PROMISES.test(piece), piece);
+      assert.ok(
+        !/\b(invalid|illegal|malformed|error|incorrect|wrong|bad|failed|failure)\b/i.test(
+          piece,
+        ),
+        piece,
+      );
+      // And no weekday, which is the formatter's to write from the stored date.
+      assert.ok(
+        !/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(
+          piece,
+        ),
+        piece,
+      );
+    }
+  });
+
+  it("is not one of the sentences the tables already hold", () => {
+    const sentences = [
+      ...EXPLAINED.flatMap((state) => [
+        copyFor(state).title,
+        copyFor(state).description,
+      ]),
+      ...BOOK_NOTICES.flatMap((notice) => [
+        noticeCopyFor(notice).title,
+        noticeCopyFor(notice).description,
+      ]),
+      ...HELD.flatMap((state) => [
+        holdCopyFor(state).title,
+        holdCopyFor(state).description,
+      ]),
+    ];
+
+    assert.ok(!sentences.includes(HELD_UNTIL.before));
+    assert.notEqual(HELD_UNTIL.before, holdLine());
+  });
+});
+
