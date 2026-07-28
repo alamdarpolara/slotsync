@@ -566,3 +566,74 @@ describe("the words around the one clock a hold page shows", () => {
   });
 });
 
+describe("the words on the one control a hold page has", () => {
+  // "Let go" rather than "cancel", because cancelling reads as undoing a booking and a hold is not one:
+  // the sentence above the times says so, and the sentence the visitor arrives at afterwards says it
+  // again. A control and its consequence use one verb, so they cannot sound like two things happened.
+  it("names letting go, and not cancelling", () => {
+    assert.equal(RELEASE_HOLD, "Let go of this hold");
+    assert.ok(!/cancel/i.test(RELEASE_HOLD));
+    assert.match(holdCopyFor("released").title, /let go/i);
+  });
+
+  // The card also offers a way back to the picker, so a bare verb would have nothing to hold on to and
+  // two buttons would be reading as one choice between them.
+  it("names the thing it acts on", () => {
+    assert.match(RELEASE_HOLD, /this hold/i);
+  });
+
+  // The same three refusals the clock's sentence is held to: no number that could disagree with the
+  // config, no promise this feature cannot keep, and no weekday that belongs to a formatter.
+  it("carries no number, no promise and no weekday", () => {
+    assert.ok(!/\d/.test(RELEASE_HOLD), RELEASE_HOLD);
+    assert.ok(!PROMISES.test(RELEASE_HOLD), RELEASE_HOLD);
+    assert.ok(
+      !/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(
+        RELEASE_HOLD,
+      ),
+      RELEASE_HOLD,
+    );
+    assert.ok(
+      !/\b(invalid|illegal|malformed|error|incorrect|wrong|bad|failed|failure)\b/i.test(
+        RELEASE_HOLD,
+      ),
+      RELEASE_HOLD,
+    );
+  });
+
+  // An instruction rather than an explanation, so it belongs to none of the tables: a title reused here
+  // would put the same words on a button and on the page that button leads to.
+  it("is not one of the sentences the tables already hold", () => {
+    const sentences = [
+      ...EXPLAINED.flatMap((state) => [
+        copyFor(state).title,
+        copyFor(state).description,
+      ]),
+      ...HELD.flatMap((state) => [
+        holdCopyFor(state).title,
+        holdCopyFor(state).description,
+      ]),
+      holdLine(),
+      HELD_UNTIL.before,
+    ];
+
+    assert.ok(!sentences.includes(RELEASE_HOLD));
+  });
+});
+
+describe("the sentence each payment refusal gets", () => {
+  // Taken from the list a hold address is built from rather than written out here, for the reason the
+  // booking refusals are: the claim is that every word a link can carry has a sentence waiting for it,
+  // so the list has to come from the module that decides what a link can carry. A seventh name added
+  // there and forgotten here fails, and so does a sentence left behind for a name removed.
+  it("answers every refusal a payment can be answered with", () => {
+    assert.equal(PAY_NOTICES.length, 6, PAY_NOTICES.join(", "));
+
+    for (const notice of PAY_NOTICES) {
+      const copy = payNoticeCopyFor(notice);
+
+      assert.ok(copy.title.length > 0, `${notice} has no heading`);
+      assert.ok(copy.description.length > 0, `${notice} has no sentence`);
+    }
+  });
+
