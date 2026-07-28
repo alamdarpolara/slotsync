@@ -702,3 +702,76 @@ describe("the sentence each payment refusal gets", () => {
     for (const notice of PAY_NOTICES) {
       const copy = payNoticeCopyFor(notice);
 
+      for (const sentence of [copy.title, copy.description]) {
+        assert.ok(!PROMISES.test(sentence), `${notice}: ${sentence}`);
+        assert.ok(
+          !/\b(invalid|illegal|malformed|error|incorrect|wrong|bad|failed|failure)\b/i.test(
+            sentence,
+          ),
+          `${notice}: ${sentence}`,
+        );
+        // Which provider a currency routes to is this repository's business. Naming one would tell a
+        // customer that a business they chose pays through a company they did not, and would outlive
+        // the routing rule that decided it.
+        assert.ok(
+          !/\b(razorpay|stripe)\b/i.test(sentence),
+          `${notice}: ${sentence}`,
+        );
+      }
+    }
+  });
+
+  // Four of the six are answers this server cannot see the far side of: a request that timed out, a
+  // service that could not be reached, a reply that could not be read, one already seen. What is known
+  // is that no checkout was ever put in front of the customer, and that is the only claim these
+  // sentences make about money — none of them says a charge did or did not happen.
+  it("claims nothing about money that a refusal cannot know", () => {
+    for (const notice of PAY_NOTICES) {
+      const copy = payNoticeCopyFor(notice);
+
+      for (const sentence of [copy.title, copy.description]) {
+        assert.ok(
+          !/\b(charged?|charging|refund\w*|debited?|deducted?|money|cash)\b/i.test(
+            sentence,
+          ),
+          `${notice}: ${sentence}`,
+        );
+      }
+    }
+  });
+
+  it("carries no number and no weekday", () => {
+    for (const notice of PAY_NOTICES) {
+      const copy = payNoticeCopyFor(notice);
+
+      for (const sentence of [copy.title, copy.description]) {
+        assert.ok(!/\d/.test(sentence), `${notice}: ${sentence}`);
+        assert.ok(
+          !/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(
+            sentence,
+          ),
+          `${notice}: ${sentence}`,
+        );
+      }
+    }
+  });
+
+  it("offers a step the visitor can take where they are standing", () => {
+    // The form is on the same page as every one of these, so "try again" is a step rather than advice —
+    // except for the refusal no amount of trying can fix, where the step is the business.
+    for (const notice of PAY_NOTICES) {
+      assert.match(
+        payNoticeCopyFor(notice).description,
+        /try again|get in touch/i,
+        notice,
+      );
+    }
+
+    assert.match(
+      payNoticeCopyFor("not_configured").description,
+      /get in touch/i,
+      "a deployment with no credentials is not fixed by clicking again",
+    );
+  });
+});
+
