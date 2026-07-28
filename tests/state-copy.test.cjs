@@ -301,3 +301,68 @@ describe("the sentence each refusal gets", () => {
   });
 });
 
+describe("the line above the times", () => {
+  it("says how long a chosen time is held for, in the config's own number", () => {
+    const line = holdLine();
+
+    assert.match(line, new RegExp(`\\b${HOLD_MINUTES} minutes\\b`), line);
+    // Derived rather than written out: a sentence with a number in it that the config no longer
+    // agrees with is a promise the hold does not keep.
+    assert.equal(holdLine(25), holdLine().replace(`${HOLD_MINUTES}`, "25"));
+  });
+
+  it("says a hold is not a booking, and promises no booking", () => {
+    const line = holdLine();
+
+    assert.match(line, /not a booking/i, line);
+    assert.ok(!PROMISES.test(line), line);
+    // The line is rendered on the picker, where a hold is the last thing anybody can do — so the one
+    // claim it may make about booking is that it happens somewhere this page is not, and that claim is
+    // checked rather than left to chance because the earlier version of this sentence said the opposite
+    // and stayed saying it for one prompt after the hold page grew a pay step.
+    assert.match(line, /where one is made/i, line);
+    assert.ok(
+      !/\bcannot take (?:a booking|one)\b/i.test(line),
+      `${line} still says a booking cannot be taken anywhere`,
+    );
+  });
+
+  it("is not one of the sentences the eight states or the six refusals already have", () => {
+    const sentences = [
+      ...EXPLAINED.flatMap((state) => [
+        copyFor(state).title,
+        copyFor(state).description,
+      ]),
+      ...BOOK_NOTICES.flatMap((notice) => [
+        noticeCopyFor(notice).title,
+        noticeCopyFor(notice).description,
+      ]),
+    ];
+
+    assert.ok(!sentences.includes(holdLine()));
+  });
+});
+
+describe("the sentence each hold state gets", () => {
+  it("answers every state a hold can be in that the page renders", () => {
+    assert.equal(HELD.length, 5, HELD.join(", "));
+
+    for (const state of HELD) {
+      const copy = holdCopyFor(state);
+
+      assert.ok(copy.title.length > 0, `${state} has no heading`);
+      assert.ok(copy.description.length > 0, `${state} has no sentence`);
+    }
+  });
+
+  // The sixth answer is the route's own not-found boundary, so it has no words here — and no default
+  // clause to fall back on either, which is what makes the switch total over the five rather than
+  // merely able to answer anything.
+  it("has no words for the state the route answers, and no default to invent any", () => {
+    assert.equal(holdCopyFor("unknown"), undefined);
+  });
+
+  it("gives no two hold states the same words", () => {
+    const titles = HELD.map((state) => holdCopyFor(state).title);
+    const descriptions = HELD.map((state) => holdCopyFor(state).description);
+
