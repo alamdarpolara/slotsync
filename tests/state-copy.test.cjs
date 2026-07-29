@@ -840,3 +840,64 @@ describe("the pay step's own words", () => {
 
     assert.equal(new Set(labels).size, labels.length, labels.join(" | "));
 
+    for (const field of PAY_FIELDS) {
+      assert.ok(field.label.length > 0, `${field.name} has no label`);
+      assert.ok(
+        ["text", "email", "tel"].includes(field.type),
+        `${field.name}: ${field.type}`,
+      );
+      assert.ok(
+        field.autoComplete.length > 0,
+        `${field.name} asks a browser for nothing`,
+      );
+      // A label is not a placeholder, and no field is named by its own name: "customerEmail" is a column
+      // and "Email address" is what a person reads.
+      assert.ok(!field.label.includes(field.name), field.label);
+    }
+  });
+});
+
+describe("the sentence each payment return state gets", () => {
+  const RETURN_STATES = [
+    "confirmed",
+    "confirming",
+    "refunded",
+    "refund_required",
+    "unpaid",
+  ];
+
+  it("gives distinct honest words to all five states and distinguishes refunded from refund_required", () => {
+    const titles = RETURN_STATES.map(
+      (state) => paymentReturnCopyFor(state).title,
+    );
+    const descriptions = RETURN_STATES.map(
+      (state) => paymentReturnCopyFor(state).description,
+    );
+
+    assert.equal(new Set(titles).size, RETURN_STATES.length);
+    assert.equal(new Set(descriptions).size, RETURN_STATES.length);
+
+    assert.equal(
+      paymentReturnCopyFor("refunded").title,
+      "Your payment has been refunded",
+    );
+    assert.equal(
+      paymentReturnCopyFor("refund_required").title,
+      "Your payment will be refunded",
+    );
+
+    for (const state of RETURN_STATES) {
+      const copy = paymentReturnCopyFor(state);
+
+      assert.ok(copy.title.length > 0, state);
+      assert.ok(copy.description.length > 0, state);
+      assert.equal(copy.title.includes("confirmed"), state === "confirmed");
+      assert.ok(!/\d/.test(copy.title), copy.title);
+      assert.ok(!/\d/.test(copy.description), copy.description);
+      assert.ok(
+        !/\b(razorpay|stripe)\b/i.test(`${copy.title} ${copy.description}`),
+        state,
+      );
+    }
+  });
+});
