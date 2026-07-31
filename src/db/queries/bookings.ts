@@ -721,3 +721,77 @@ export async function listOwnerBookingsForExport(
   filter: {
     startsAtFrom: Date;
     startsAtBefore: Date;
+    status?: BookingStatus;
+  },
+  executor: DbExecutor = getDb(),
+): Promise<OwnerBookingListRow[]> {
+  return executor
+    .select({
+      id: bookings.id,
+      serviceId: bookings.serviceId,
+      serviceName: services.name,
+      durationMinutes: services.durationMinutes,
+      servicePrice: services.price,
+      serviceCurrency: services.currency,
+      startsAt: bookings.startsAt,
+      endsAt: bookings.endsAt,
+      status: bookings.status,
+      holdExpiresAt: bookings.holdExpiresAt,
+      customerName: bookings.customerName,
+      paymentId: payments.id,
+      paymentProvider: payments.provider,
+      paymentStatus: payments.status,
+      paymentAmount: payments.amount,
+      paymentCurrency: payments.currency,
+      refundRequired: sql<boolean>`coalesce(${payments.refundRequired}, false)`,
+      providerRefundId: payments.providerRefundId,
+    })
+    .from(bookings)
+    .innerJoin(services, eq(bookings.serviceId, services.id))
+    .leftJoin(
+      payments,
+      and(
+        eq(payments.bookingId, bookings.id),
+        sql`${payments.status} <> 'failed'`,
+      ),
+    )
+    .where(ownerBookingsWhere(filter))
+    .orderBy(asc(bookings.startsAt), asc(bookings.id));
+}
+
+export type NewConfirmedOwnerBooking = {
+  serviceId: string;
+  startsAt: Date;
+  endsAt: Date;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  internalNotes: string | null;
+};
+
+export async function insertConfirmedOwnerBooking(
+  input: NewConfirmedOwnerBooking,
+  executor: DbExecutor = getDb(),
+): Promise<BookingRow> {
+  try {
+    const rows = await executor
+      .insert(bookings)
+      .values({
+        serviceId: input.serviceId,
+        startsAt: input.startsAt,
+        endsAt: input.endsAt,
+        status: "confirmed",
+        holdExpiresAt: null,
+        holdToken: null,
+        customerName: input.customerName,
+        customerEmail: input.customerEmail,
+        customerPhone: input.customerPhone,
+        internalNotes: input.internalNotes,
+      })
+      .returning();
+
+    return insertedRow(rows, "owner confirmed booking insert");
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
