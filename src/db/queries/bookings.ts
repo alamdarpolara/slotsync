@@ -350,3 +350,66 @@ export async function cancelLiveHold(
       ),
     )
     .returning({ id: bookings.id });
+
+  return cancelled.length;
+}
+
+// One column, for the answer a release owes when it changed nothing: "that hold has ended" and "there
+// is no such hold" are different sentences, and only the row can say which is true. Not getHoldPageRow,
+// which joins the service to render a wall clock this path never shows.
+export async function getBookingStatus(
+  holdId: string,
+  executor: DbExecutor = getDb(),
+): Promise<BookingStatus | undefined> {
+  const [row] = await executor
+    .select({ status: bookings.status })
+    .from(bookings)
+    .where(eq(bookings.id, holdId));
+
+  return row?.status;
+}
+
+// A refused insert aborts the transaction that ran it, and the token rule has to read the row that won
+// after the one that lost — so the hold insert runs inside a savepoint. Two functions rather than an
+// interpolated name, because a savepoint name cannot be a bind parameter and nothing here should ever
+// concatenate one.
+export async function beginHoldInsert(
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor.execute(sql`savepoint hold_insert`);
+}
+
+export async function undoHoldInsert(
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor.execute(sql`rollback to savepoint hold_insert`);
+}
+
+export async function beginBookingCancelAttempt(
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor.execute(sql`savepoint booking_cancel_attempt`);
+}
+
+export async function undoBookingCancelAttempt(
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor.execute(sql`rollback to savepoint booking_cancel_attempt`);
+}
+
+export async function lockBookingStatus(
+  bookingId: string,
+  executor: DbExecutor = getDb(),
+): Promise<{ id: string; status: BookingStatus; startsAt: Date } | undefined> {
+  const [row] = await executor
+    .select({
+      id: bookings.id,
+      status: bookings.status,
+      startsAt: bookings.startsAt,
+    })
+    .from(bookings)
+    .where(eq(bookings.id, bookingId))
+    .for("update", { of: bookings });
+
+  return row;
+}
