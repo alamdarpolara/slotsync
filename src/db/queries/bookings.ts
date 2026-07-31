@@ -537,3 +537,76 @@ export async function listOwnerBookingsPage(
     .leftJoin(
       payments,
       and(
+        eq(payments.bookingId, bookings.id),
+        sql`${payments.status} <> 'failed'`,
+      ),
+    )
+    .where(ownerBookingsWhere(filter))
+    .orderBy(desc(bookings.startsAt), desc(bookings.id))
+    .limit(filter.limit)
+    .offset(filter.offset);
+}
+
+export async function countOwnerBookings(
+  filter: {
+    startsAtFrom: Date;
+    startsAtBefore: Date;
+    status?: BookingStatus;
+  },
+  executor: DbExecutor = getDb(),
+): Promise<number> {
+  const [row] = await executor
+    .select({ total: sql<number>`count(*)::int` })
+    .from(bookings)
+    .where(ownerBookingsWhere(filter));
+
+  return row?.total ?? 0;
+}
+
+export async function getOwnerBookingDetailRow(
+  bookingId: string,
+  executor: DbExecutor = getDb(),
+): Promise<OwnerBookingDetailRow | undefined> {
+  const [row] = await executor
+    .select({
+      id: bookings.id,
+      serviceId: bookings.serviceId,
+      serviceName: services.name,
+      durationMinutes: services.durationMinutes,
+      bufferMinutes: services.bufferMinutes,
+      servicePrice: services.price,
+      serviceCurrency: services.currency,
+      startsAt: bookings.startsAt,
+      endsAt: bookings.endsAt,
+      status: bookings.status,
+      holdExpiresAt: bookings.holdExpiresAt,
+      createdAt: bookings.createdAt,
+      updatedAt: bookings.updatedAt,
+      customerName: bookings.customerName,
+      customerEmail: bookings.customerEmail,
+      customerPhone: bookings.customerPhone,
+      internalNotes: bookings.internalNotes,
+      paymentId: payments.id,
+      paymentProvider: payments.provider,
+      paymentStatus: payments.status,
+      paymentOrderId: payments.providerOrderId,
+      paymentReferenceId: payments.providerPaymentId,
+      providerRefundId: payments.providerRefundId,
+      paymentAmount: payments.amount,
+      paymentCurrency: payments.currency,
+      refundRequired: sql<boolean>`coalesce(${payments.refundRequired}, false)`,
+      refundAttempt: payments.refundAttempt,
+    })
+    .from(bookings)
+    .innerJoin(services, eq(bookings.serviceId, services.id))
+    .leftJoin(
+      payments,
+      and(
+        eq(payments.bookingId, bookings.id),
+        sql`${payments.status} <> 'failed'`,
+      ),
+    )
+    .where(eq(bookings.id, bookingId));
+
+  return row;
+}
