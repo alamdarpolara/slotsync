@@ -462,3 +462,78 @@ export type OwnerBookingListRow = {
   refundRequired: boolean;
   providerRefundId: string | null;
 };
+
+export type OwnerBookingDetailRow = {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  durationMinutes: number;
+  bufferMinutes: number;
+  servicePrice: number;
+  serviceCurrency: string;
+  startsAt: Date;
+  endsAt: Date;
+  status: BookingStatus;
+  holdExpiresAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  internalNotes: string | null;
+  paymentId: string | null;
+  paymentProvider: PaymentProvider | null;
+  paymentStatus: PaymentStatus | null;
+  paymentOrderId: string | null;
+  paymentReferenceId: string | null;
+  providerRefundId: string | null;
+  paymentAmount: number | null;
+  paymentCurrency: string | null;
+  refundRequired: boolean;
+  refundAttempt: number | null;
+};
+
+function ownerBookingsWhere(filter: {
+  startsAtFrom: Date;
+  startsAtBefore: Date;
+  status?: BookingStatus;
+}) {
+  return and(
+    gte(bookings.startsAt, filter.startsAtFrom),
+    lt(bookings.startsAt, filter.startsAtBefore),
+    filter.status !== undefined
+      ? eq(bookings.status, filter.status)
+      : undefined,
+  );
+}
+
+export async function listOwnerBookingsPage(
+  filter: OwnerBookingListFilter,
+  executor: DbExecutor = getDb(),
+): Promise<OwnerBookingListRow[]> {
+  return executor
+    .select({
+      id: bookings.id,
+      serviceId: bookings.serviceId,
+      serviceName: services.name,
+      durationMinutes: services.durationMinutes,
+      servicePrice: services.price,
+      serviceCurrency: services.currency,
+      startsAt: bookings.startsAt,
+      endsAt: bookings.endsAt,
+      status: bookings.status,
+      holdExpiresAt: bookings.holdExpiresAt,
+      customerName: bookings.customerName,
+      paymentId: payments.id,
+      paymentProvider: payments.provider,
+      paymentStatus: payments.status,
+      paymentAmount: payments.amount,
+      paymentCurrency: payments.currency,
+      refundRequired: sql<boolean>`coalesce(${payments.refundRequired}, false)`,
+      providerRefundId: payments.providerRefundId,
+    })
+    .from(bookings)
+    .innerJoin(services, eq(bookings.serviceId, services.id))
+    .leftJoin(
+      payments,
+      and(
