@@ -661,3 +661,63 @@ export async function summarizeOwnerPaymentsOverview(
         trim(${payments.currency}) AS currency,
         coalesce(sum(${payments.amount}), 0)::bigint AS total_minor_units,
         count(*)::int AS captured_rows
+      FROM ${payments}
+      WHERE ${payments.status} = 'captured'
+        AND ${payments.refundRequired} = false
+      GROUP BY trim(${payments.currency})
+      ORDER BY trim(${payments.currency}) ASC
+    )
+    SELECT
+      counts.captured_count,
+      counts.pending_refunds_count,
+      counts.stuck_created_count,
+      counts.refunds_needing_retry_count,
+      coalesce(
+        (
+          SELECT jsonb_agg(
+            jsonb_build_object(
+              'currency', by_currency.currency,
+              'totalMinorUnits', by_currency.total_minor_units::bigint,
+              'count', by_currency.captured_rows
+            )
+          )
+          FROM by_currency
+        ),
+        '[]'::jsonb
+      ) AS captured_by_currency
+    FROM counts
+  `);
+
+  const raw = (result.rows[0] ?? {}) as Record<string, unknown>;
+  const rawCurrencies = Array.isArray(raw.captured_by_currency)
+    ? raw.captured_by_currency
+    : typeof raw.captured_by_currency === "string"
+      ? (JSON.parse(raw.captured_by_currency) as unknown[])
+      : [];
+
+  const capturedByCurrency: CapturedRevenueByCurrency[] = rawCurrencies.map(
+    (entry) => {
+      const obj = entry as Record<string, unknown>;
+      return {
+        currency: String(obj.currency ?? "")
+          .trim()
+          .toUpperCase(),
+        totalMinorUnits: Number(obj.totalMinorUnits ?? 0),
+        count: Number(obj.count ?? 0),
+      };
+    },
+  );
+
+  return {
+    capturedByCurrency,
+    capturedCount: Number(raw.captured_count ?? 0),
+    pendingRefundsCount: Number(raw.pending_refunds_count ?? 0),
+    stuckCreatedCount: Number(raw.stuck_created_count ?? 0),
+    refundsNeedingRetryCount: Number(raw.refunds_needing_retry_count ?? 0),
+  };
+}
+
+export async function listOwnerBookingsForExport(
+  filter: {
+    startsAtFrom: Date;
+    startsAtBefore: Date;
