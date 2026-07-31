@@ -226,3 +226,54 @@ export async function takeHoldLocks(
 // reader; and the service's buffer, which is the owner's cleanup rule and not something a customer's
 // page has any reason to name. What is left is what a person who held this time already knows — the
 // service, how long it runs, what it costs, when it was — plus what they themselves typed into it,
+// plus the one payment row that a pay step on this page cannot do without.
+//
+// The settings row is not joined here, and that is a decision rather than an oversight: a missing
+// settings row and an identifier that matches no row have to stay two different answers, because one
+// is a page that says the business is not set up and the other is the route's not-found. A join would
+// collapse them into one empty result, and a left join would leave the timezone validation in
+// readBusinessContext to be written a second time here.
+//
+// The payment row *is* left-joined, and that costs the read nothing: it is one more join in the same
+// statement rather than a second statement, which is what keeps this page at two statements however
+// far a hold has got. At most one row can match, because `payments_booking_live_unique` — the partial
+// unique index on `booking_id` that excludes `failed` — is the same guarantee the join's predicate
+// spells out, so the join cannot multiply the hold. A hold that never reached the pay step joins to
+// nothing and every payment column arrives null, which is how the page tells "no order yet" from
+// "an order exists" without asking a second question.
+// The provider column's own type, spelled the way `BookingStatus` is spelled from the booking row: the
+// enum in `src/db/schema/payments.ts` is the authoritative list of the two names, so a third provider
+// arrives there first and this alias follows it rather than being edited to match.
+export type PaymentProvider = (typeof payments.$inferSelect)["provider"];
+export type PaymentStatus = (typeof payments.$inferSelect)["status"];
+
+export type HoldPageRow = {
+  id: string;
+  serviceId: string;
+  status: BookingStatus;
+  startsAt: Date;
+  endsAt: Date;
+  holdExpiresAt: Date | null;
+  serviceName: string;
+  durationMinutes: number;
+  price: number;
+  currency: string;
+  // All three or none, because the one statement that writes them writes them together and
+  // bookings_confirmed_has_customer refuses a confirmed row missing any of them. Typed as three
+  // separate nulls rather than as one optional object so that the read cannot invent a shape the
+  // columns do not have.
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  // All six or none, for the same reason and from the same index: the live payment row this hold has,
+  // which is the row the pay control opens a checkout from. `paymentOrderId` is nullable on its own
+  // account — a claim commits before the provider is called, so a row can exist with no reference in it
+  // yet, and a control with no order to open has nothing to open.
+  paymentId: string | null;
+  paymentProvider: PaymentProvider | null;
+  paymentStatus: PaymentStatus | null;
+  paymentOrderId: string | null;
+  paymentAmount: number | null;
+  paymentCurrency: string | null;
+};
+
