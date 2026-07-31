@@ -610,3 +610,54 @@ export async function getOwnerBookingDetailRow(
 
   return row;
 }
+
+export type CapturedRevenueByCurrency = {
+  currency: string;
+  totalMinorUnits: number;
+  count: number;
+};
+
+export type OwnerPaymentsOverviewRow = {
+  capturedByCurrency: CapturedRevenueByCurrency[];
+  capturedCount: number;
+  pendingRefundsCount: number;
+  stuckCreatedCount: number;
+  refundsNeedingRetryCount: number;
+};
+
+// Single-statement SQL aggregate for the /dashboard financial & exception overview strip.
+export async function summarizeOwnerPaymentsOverview(
+  now: Date = new Date(),
+  executor: DbExecutor = getDb(),
+): Promise<OwnerPaymentsOverviewRow> {
+  const stuckBefore = new Date(now.getTime() - 30 * 60_000);
+  const result = await executor.execute(sql`
+    WITH counts AS (
+      SELECT
+        count(*) FILTER (
+          WHERE ${payments.status} = 'captured'
+            AND ${payments.refundRequired} = false
+        )::int AS captured_count,
+        count(*) FILTER (
+          WHERE ${payments.status} = 'captured'
+            AND ${payments.refundRequired} = true
+        )::int AS pending_refunds_count,
+        count(*) FILTER (
+          WHERE ${payments.status} = 'created'
+            AND (
+              ${payments.attentionFlaggedAt} IS NOT NULL
+              OR ${payments.createdAt} <= ${stuckBefore}
+            )
+        )::int AS stuck_created_count,
+        count(*) FILTER (
+          WHERE ${payments.status} = 'captured'
+            AND ${payments.refundRequired} = true
+            AND ${payments.providerRefundId} IS NULL
+        )::int AS refunds_needing_retry_count
+      FROM ${payments}
+    ),
+    by_currency AS (
+      SELECT
+        trim(${payments.currency}) AS currency,
+        coalesce(sum(${payments.amount}), 0)::bigint AS total_minor_units,
+        count(*)::int AS captured_rows
