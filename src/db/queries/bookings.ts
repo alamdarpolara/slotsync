@@ -79,3 +79,80 @@ export async function listBlockingBookings(
     '[)'
   )`;
 
+  return (
+    executor
+      .select({
+        id: bookings.id,
+        serviceId: bookings.serviceId,
+        startsAt: bookings.startsAt,
+        endsAt: bookings.endsAt,
+        bufferMinutes: services.bufferMinutes,
+      })
+      .from(bookings)
+      // service_id is NOT NULL with a foreign key, so an inner join cannot drop a booking.
+      .innerJoin(services, eq(bookings.serviceId, services.id))
+      .where(
+        and(
+          inArray(bookings.status, [...BLOCKING_BOOKING_STATUSES]),
+          sql`tstzrange(${bookings.startsAt}, ${bookings.endsAt}, '[)') && ${window}`,
+        ),
+      )
+      .orderBy(asc(bookings.startsAt))
+  );
+}
+
+export async function listCalendarWindowBookings(
+  from: Date,
+  to: Date,
+  executor: DbExecutor = getDb(),
+): Promise<CalendarWindowBooking[]> {
+  const window = sql`tstzrange(
+    ${from}::timestamptz - make_interval(mins => ${widestBufferMinutes}),
+    ${to}::timestamptz + make_interval(mins => ${widestBufferMinutes}),
+    '[)'
+  )`;
+
+  return executor
+    .select({
+      id: bookings.id,
+      serviceId: bookings.serviceId,
+      status: bookings.status,
+      startsAt: bookings.startsAt,
+      endsAt: bookings.endsAt,
+      holdExpiresAt: bookings.holdExpiresAt,
+      bufferMinutes: services.bufferMinutes,
+    })
+    .from(bookings)
+    .innerJoin(services, eq(bookings.serviceId, services.id))
+    .where(
+      sql`tstzrange(${bookings.startsAt}, ${bookings.endsAt}, '[)') && ${window}`,
+    )
+    .orderBy(asc(bookings.startsAt));
+}
+
+export type BookingRow = typeof bookings.$inferSelect;
+
+export type BookingStatus = BookingRow["status"];
+
+export type NewHold = {
+  serviceId: string;
+  startsAt: Date;
+  endsAt: Date;
+  holdExpiresAt: Date;
+  holdToken: string;
+};
+
+// The widest buffer in the catalogue as a number, for the caller that has to derive lock keys from it
+// rather than widen a range with it. Cast to int because max() over an integer column comes back as a
+// bigint, which the driver would hand over as a string.
+export async function readWidestBufferMinutes(
+  executor: DbExecutor = getDb(),
+): Promise<number> {
+  const [row] = await executor
+    .select({
+      minutes: sql<number>`coalesce(max(${services.bufferMinutes}), 0)::int`,
+    })
+    .from(services);
+
+  return row?.minutes ?? 0;
+}
