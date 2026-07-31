@@ -156,3 +156,73 @@ export async function readWidestBufferMinutes(
 
   return row?.minutes ?? 0;
 }
+
+// One hold, written by the only path that writes one. No contact details: a hold has no customer yet,
+// which is what bookings_confirmed_has_customer allows and what Feature 8 fills at payment. A
+// refusal by the exclusion constraint or by the token index is translated here and interpreted by the
+// caller, so a raw driver error never reaches an action.
+export async function insertHold(
+  hold: NewHold,
+  executor: DbExecutor = getDb(),
+): Promise<BookingRow> {
+  try {
+    const rows = await executor
+      .insert(bookings)
+      .values({
+        serviceId: hold.serviceId,
+        startsAt: hold.startsAt,
+        endsAt: hold.endsAt,
+        status: "pending",
+        holdExpiresAt: hold.holdExpiresAt,
+        holdToken: hold.holdToken,
+      })
+      .returning();
+
+    return insertedRow(rows, "hold insert");
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
+
+// The live hold a token has already made, which is what lets a replayed submit answer with the hold it
+// meant rather than with an error. The partial unique index answers it: one row at most.
+export async function findPendingHoldByToken(
+  token: string,
+  executor: DbExecutor = getDb(),
+): Promise<BookingRow | undefined> {
+  const [row] = await executor
+    .select()
+    .from(bookings)
+    .where(and(eq(bookings.holdToken, token), eq(bookings.status, "pending")));
+
+  return row;
+}
+
+// The keys are derived in src/services/hold.ts and taken here, in the order given, one statement each.
+// Sequential rather than Promise.all because ascending order is what stops two multi-date holds from
+// deadlocking, and a parallel batch would hand that order to the pool. xact-scoped, so they are
+// released by the commit or rollback of the transaction that took them and cannot outlive it.
+export async function takeHoldLocks(
+  keys: readonly string[],
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  for (const key of keys) {
+    await executor.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+    );
+  }
+}
+
+// What the hold page reads: one row and the service it names, in one statement.
+//
+// The selection is the page's whole vocabulary and nothing else. The three contact columns are here
+// because a hold can now have them: the pay step's action stores what its visitor typed at the moment
+// it claims an order, and a step that asked for the same three again on the way back would be a form
+// that had forgotten what it was told. They are that visitor's own values arriving at the address they
+// were sent to — the same capability that already exposed the time — and they are read as stored
+// rather than as parsed, so what the fields show is what the row holds.
+//
+// Still deliberately absent: the token, which is what makes a submit idempotent and is no use to a
+// reader; and the service's buffer, which is the owner's cleanup rule and not something a customer's
+// page has any reason to name. What is left is what a person who held this time already knows — the
+// service, how long it runs, what it costs, when it was — plus what they themselves typed into it,
