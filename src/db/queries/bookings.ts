@@ -413,3 +413,52 @@ export async function lockBookingStatus(
 
   return row;
 }
+
+export async function markConfirmedBookingCancelled(
+  bookingId: string,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<boolean> {
+  const rows = await executor
+    .update(bookings)
+    .set({
+      status: "cancelled",
+      holdExpiresAt: null,
+      updatedAt: now,
+    })
+    .where(and(eq(bookings.id, bookingId), eq(bookings.status, "confirmed")))
+    .returning({ id: bookings.id });
+
+  return rows.length === 1;
+}
+
+export type OwnerBookingListFilter = {
+  startsAtFrom: Date;
+  startsAtBefore: Date;
+  status?: BookingStatus;
+  limit: number;
+  offset: number;
+};
+
+// List rows carry customerName only: customerEmail, customerPhone and holdToken are omitted at the
+// SQL boundary so list views cannot leak contact details by accident.
+export type OwnerBookingListRow = {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  durationMinutes: number;
+  servicePrice: number;
+  serviceCurrency: string;
+  startsAt: Date;
+  endsAt: Date;
+  status: BookingStatus;
+  holdExpiresAt: Date | null;
+  customerName: string | null;
+  paymentId: string | null;
+  paymentProvider: PaymentProvider | null;
+  paymentStatus: PaymentStatus | null;
+  paymentAmount: number | null;
+  paymentCurrency: string | null;
+  refundRequired: boolean;
+  providerRefundId: string | null;
+};
