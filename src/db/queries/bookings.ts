@@ -277,3 +277,76 @@ export type HoldPageRow = {
   paymentCurrency: string | null;
 };
 
+export async function getHoldPageRow(
+  holdId: string,
+  executor: DbExecutor = getDb(),
+): Promise<HoldPageRow | undefined> {
+  const [row] = await executor
+    .select({
+      id: bookings.id,
+      serviceId: bookings.serviceId,
+      status: bookings.status,
+      startsAt: bookings.startsAt,
+      endsAt: bookings.endsAt,
+      holdExpiresAt: bookings.holdExpiresAt,
+      serviceName: services.name,
+      durationMinutes: services.durationMinutes,
+      price: services.price,
+      currency: services.currency,
+      customerName: bookings.customerName,
+      customerEmail: bookings.customerEmail,
+      customerPhone: bookings.customerPhone,
+      paymentId: payments.id,
+      paymentProvider: payments.provider,
+      paymentStatus: payments.status,
+      paymentOrderId: payments.providerOrderId,
+      paymentAmount: payments.amount,
+      paymentCurrency: payments.currency,
+    })
+    .from(bookings)
+    .innerJoin(services, eq(bookings.serviceId, services.id))
+    // The live payment row, joined on the same predicate `payments_booking_live_unique` carries: one
+    // booking, at most one row that is not `failed`. Left rather than inner because most holds have no
+    // payment at all and the page has to render those too — and in the same statement, so a hold that
+    // never paid costs what it cost before this join existed.
+    .leftJoin(
+      payments,
+      and(
+        eq(payments.bookingId, bookings.id),
+        sql`${payments.status} <> 'failed'`,
+      ),
+    )
+    .where(eq(bookings.id, holdId));
+
+  return row;
+}
+
+// Letting a hold go, in one statement and with no lock: freeing a slot is not contending for one, so
+// there is nothing to take an advisory lock for and no transaction to open.
+//
+// The WHERE is the whole decision, and `status = 'pending'` on its own would not be enough. A row whose
+// ten minutes have gone by is still pending until something sweeps it, so cancelling on status alone
+// would make the answer depend on whether a read of the day had happened to run first — the one thing
+// the hold page went to some trouble not to do. The expiry is compared here as well, with the boundary
+// decideHoldState uses: strictly ahead of `now`, so at the expiry itself the sweep wins and the release
+// agrees with it.
+//
+// bookings_hold_invariant ties the status to the expiry, so the statement that changes one clears the
+// other, and updated_at moves because the schema's $onUpdate fires on a Drizzle write. Returns how many
+// rows it cancelled: one, or none because the hold had already ended or the identifier names no row.
+export async function cancelLiveHold(
+  holdId: string,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<number> {
+  const cancelled = await executor
+    .update(bookings)
+    .set({ status: "cancelled", holdExpiresAt: null })
+    .where(
+      and(
+        eq(bookings.id, holdId),
+        eq(bookings.status, "pending"),
+        gt(bookings.holdExpiresAt, now),
+      ),
+    )
+    .returning({ id: bookings.id });
