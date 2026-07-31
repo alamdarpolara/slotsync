@@ -86,3 +86,44 @@ export function payRequestSchema(timezone: string) {
     date: localDateSchema,
   });
 }
+
+export type PayRequestInput = z.infer<ReturnType<typeof payRequestSchema>>;
+
+// The one word a hold address can carry: the reason a payment did not happen, in the URL's own
+// vocabulary. Written down beside the six rather than as six more members of `bookNoticeSchema`,
+// because the two lists render on different pages and a booking-page notice carried to a hold page
+// would have nothing to render it — see PAY_NOTICES for the argument.
+export const payNoticeSchema = z.enum(PAY_NOTICES);
+
+export type PayNoticeInput = z.infer<typeof payNoticeSchema>;
+
+// One of the six, or nothing at all.
+//
+// An unreadable value is answered as absent rather than as a state of its own, and that is a
+// difference from the booking page worth stating: there the query *is* the page, so a link that cannot
+// be read has a sentence ("That link does not open a day") and a visitor who typed it wrong is told
+// so. Here the hold is the page and the query is an annotation on it, so `?pay=banana` on a running
+// hold is a running hold — refusing to describe it would punish a visitor for a word they cannot
+// affect, and inventing a sentence for it would be a seventh notice nobody asked for. Nothing is
+// logged either, for the reason readBookQuery gives: a public address arrives from anywhere and every
+// way it can be wrong is hostile input to answer rather than a fault to raise.
+export function readPayNotice(input: unknown): PayNoticeInput | null {
+  const parsed = parseWith(payNoticeSchema, input);
+
+  return parsed.ok ? parsed.data : null;
+}
+
+// Whether the limiter refused the request that produced this address. One readable spelling, from the
+// same module that builds the link, so the value a builder writes is the value a reader accepts.
+export const limitedSchema = z.literal(LIMITED_VALUE);
+
+// True, or false for anything else — absent, a different value, or a repeated parameter, which arrives
+// as an array and so is not the literal.
+//
+// Answered as a boolean rather than as a state of its own, for the reason `readPayNotice` gives: the
+// hold is the page and the query is an annotation on it, so an address nobody built correctly still
+// renders the hold it names. Nothing is logged, because a public address arrives from anywhere and
+// every way it can be wrong is hostile input to answer rather than a fault to raise.
+export function readLimitedFlag(input: unknown): boolean {
+  return parseWith(limitedSchema, input).ok;
+}
