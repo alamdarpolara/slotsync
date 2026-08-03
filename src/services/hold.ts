@@ -151,3 +151,71 @@ export type HoldRequest = {
   // Issued per rendered slot form, so a double click replays the same one by construction.
   holdToken: string;
 };
+
+export type HoldOptions = {
+  now?: Date;
+  onInconsistency?: (finding: SlotInconsistency) => void;
+};
+
+// Why a hold did not happen. The first six are the ones a customer may be told about, taken from the
+// URL's own vocabulary rather than written out a second time here: each has a sentence waiting for it
+// in state-copy.ts, and a name that existed only in this file could drift from the copy written for
+// it. The seventh is about the catalogue rather than the request, so it is logged and never shown —
+// refusing is sound because a refused hold writes no row, and locking less is not, as
+// MAX_HOLD_LOCK_KEYS above explains. That one extra member is the whole difference between the two
+// unions, which is what lets the action narrow a refusal to a notice by excluding it.
+export type HoldRefusal = BookNotice | "lock_window_too_wide";
+
+// What a hold is, as the row records it. Deliberately lean: the hold page reads the row again when it
+// renders, because a page has to describe the moment it was asked about and not the moment the hold
+// was made.
+export type HeldSlot = {
+  id: string;
+  serviceId: string;
+  startsAt: Date;
+  endsAt: Date;
+  holdExpiresAt: Date;
+};
+
+export type HoldResult =
+  | { status: "held"; hold: HeldSlot }
+  | { status: "refused"; reason: HoldRefusal }
+  // Not a refusal: the business is not configured, or the request could not be read at all.
+  | { status: "invalid"; issues: ValidationIssue[] };
+
+const refused = (reason: HoldRefusal): HoldResult => ({
+  status: "refused",
+  reason,
+});
+
+const invalid = (issues: ValidationIssue[]): HoldResult => ({
+  status: "invalid",
+  issues,
+});
+
+// bookings_hold_invariant guarantees a pending row carries an expiry, so a row without one is a fault
+// rather than a hold — and a fault is the one thing this function is allowed to throw.
+function held(row: BookingRow): HoldResult {
+  if (row.holdExpiresAt === null) {
+    throw new Error(
+      `The database returned a pending booking with no hold expiry: ${row.id}`,
+    );
+  }
+
+  return {
+    status: "held",
+    hold: {
+      id: row.id,
+      serviceId: row.serviceId,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+      holdExpiresAt: row.holdExpiresAt,
+    },
+  };
+}
+
+// Is this the hold the token already made, or a different one wearing the same token?
+const sameHold = (row: BookingRow, input: HoldRequest): boolean =>
+  row.serviceId === input.serviceId &&
+  row.startsAt.getTime() === input.startsAt.getTime();
+
