@@ -859,3 +859,60 @@ export async function deleteUnpaidExpiredBooking(
     RETURNING b.id
   `);
 
+  return result.rows.length > 0;
+}
+
+export type OwnerWindowAnalyticsRow = {
+  startsAt: Date;
+  status: BookingStatus;
+  serviceId: string;
+  serviceName: string;
+  settledAmount: number;
+  settledCurrency: string | null;
+};
+
+// Strictly PII-free projection for dashboard charts across a UTC window.
+export async function listOwnerWindowAnalyticsRows(
+  filter: {
+    startsAtFrom: Date;
+    startsAtBefore: Date;
+  },
+  executor: DbExecutor = getDb(),
+): Promise<OwnerWindowAnalyticsRow[]> {
+  return executor
+    .select({
+      startsAt: bookings.startsAt,
+      status: bookings.status,
+      serviceId: bookings.serviceId,
+      serviceName: services.name,
+      settledAmount: sql<number>`CASE WHEN ${payments.status} = 'captured' AND ${payments.refundRequired} = false THEN ${payments.amount} ELSE 0 END`,
+      settledCurrency: sql<
+        string | null
+      >`CASE WHEN ${payments.status} = 'captured' AND ${payments.refundRequired} = false THEN ${payments.currency} ELSE NULL END`,
+    })
+    .from(bookings)
+    .innerJoin(services, eq(services.id, bookings.serviceId))
+    .leftJoin(payments, eq(payments.bookingId, bookings.id))
+    .where(
+      and(
+        gte(bookings.startsAt, filter.startsAtFrom),
+        lt(bookings.startsAt, filter.startsAtBefore),
+      ),
+    )
+    .orderBy(asc(bookings.startsAt));
+}
+
+export async function purgeUnpaidExpiredBookings(
+  executor: DbExecutor = getDb(),
+): Promise<number> {
+  const result = await executor.execute(sql`
+    DELETE FROM ${bookings} AS b
+    WHERE b.status = 'expired'
+      AND NOT EXISTS (
+        SELECT 1 FROM ${payments} AS p WHERE p.booking_id = b.id
+      )
+    RETURNING b.id
+  `);
+
+  return result.rows.length;
+}
