@@ -219,3 +219,70 @@ const sameHold = (row: BookingRow, input: HoldRequest): boolean =>
   row.serviceId === input.serviceId &&
   row.startsAt.getTime() === input.startsAt.getTime();
 
+export async function holdSlot(
+  input: HoldRequest,
+  options: HoldOptions = {},
+): Promise<HoldResult> {
+  // One read of the clock for the whole decision. The sweep, the grid and the expiry all answer to it,
+  // so a caller that pins `now` gets a repeatable decision and the suite can hold this to an instant.
+  const now = options.now ?? new Date();
+
+  return getDb().transaction(async (executor) => {
+    // The sweep first, in the transaction that owns the work that follows. Everything below therefore
+    // describes this instant: a hold that lapsed a moment ago is already `expired`, its slot is back
+    // on offer, and its token is free again.
+    await expireStaleHolds(now, executor);
+
+    // A replay is answered before anything else is decided, because the customer's own hold blocks the
+    // slot it holds: left until after the grid read, a double click would be told the slot it is
+    // already holding is no longer available.
+    const replay = await findPendingHoldByToken(input.holdToken, executor);
+
+    if (replay) {
+      return sameHold(replay, input)
+        ? held(replay)
+        : refused("hold_already_exists");
+    }
+
+    const context = await readBusinessContext(executor);
+
+    if (!context.ok) {
+      return invalid(context.issues);
+    }
+
+    const { timezone } = context.settings;
+
+    // Read off the row, not inferred from the grid: readSlots answers an inactive service with a quiet
+    // empty day, so inferring would report a retired service as a fully booked one.
+    const service = await getService(input.serviceId, executor);
+
+    if (!service) {
+      return refused("unknown_service");
+    }
+
+    if (!service.active) {
+      return refused("service_inactive");
+    }
+
+    // A price that cannot be shown cannot be held, so the customer is never handed a slot whose price
+    // the hold page would have to render as unavailable.
+    if (!isKnownCurrency(service.currency)) {
+      return refused("price_unavailable");
+    }
+
+    // Locked before the grid is read, so nothing can move between the read that justifies this hold
+    // and the insert that makes it.
+    const widestBufferMinutes = await readWidestBufferMinutes(executor);
+    const keys = holdLockKeys({
+      timezone,
+      startsAt: input.startsAt,
+      endsAt: shiftByMinutes(input.startsAt, service.durationMinutes),
+      widestBufferMinutes,
+    });
+
+    if (!keys.ok) {
+      return refused("lock_window_too_wide");
+    }
+
+    await takeHoldLocks(keys.data, executor);
+
