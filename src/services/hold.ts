@@ -361,3 +361,74 @@ export async function holdSlot(
         }
       }
 
+      // Anything else is a fault, and a fault is not a refusal.
+      throw error;
+    }
+  });
+}
+
+// -----------------------------------------------------------------------------------------------
+// The read path: one hold, described at the instant it is asked about.
+//
+// A page has to say what is true when it is read rather than what was true when the hold was made,
+// so this decides the hold's state from the row and one clock read and renders nothing that depends
+// on a sweep having happened to run first. It writes nothing: keeping a page that only describes one
+// hold free of writes is what lets it be read as often as a visitor reloads it.
+// -----------------------------------------------------------------------------------------------
+
+// The states a hold address can answer with. "live" is the hold running; "lapsed" is the ten minutes
+// having gone by, whether or not anything has swept the row yet; "released" is somebody having let it
+// go; "booked" is the row having become a booking, which nothing in this feature does but the status
+// enum admits and a total function has to answer honestly rather than fold into one of the others.
+export type HoldPageState =
+  "unknown" | "not_configured" | "live" | "lapsed" | "released" | "booked";
+
+// The row's half of the decision, narrowed so the impossible cannot be expressed: a pending row
+// carries an expiry and no other status does, which is bookings_hold_invariant as a type. Building
+// this is where a row that breaks the invariant is refused, so the decision below never has to
+// imagine one.
+export type HoldRowFacts =
+  | { status: "pending"; holdExpiresAt: Date }
+  | { status: Exclude<BookingStatus, "pending">; holdExpiresAt: null };
+
+// Everything the decision needs and nothing it could read, so it stays a pure function.
+export type HoldFacts = {
+  // A settings row exists and its timezone is one Intl recognises: without one there is no wall
+  // clock to describe a hold in, and a time with no zone is not an answer a visitor can act on.
+  configured: boolean;
+  // The row the address matched, or nothing at all.
+  row: HoldRowFacts | null;
+  // The same instant the read used, so the state and the expiry describe one moment.
+  now: Date;
+};
+
+export function decideHoldState(facts: HoldFacts): HoldPageState {
+  // A link to nothing is answered before the business is, which is the opposite order to
+  // decidePageState. There the configuration comes first, because a page that cannot show a single
+  // time says so before it comments on a URL; here the URL is the only input, and when it names no
+  // row there is no hold left to describe in any timezone, so the route's own not-found is the more
+  // useful answer than "not set up yet".
+  if (facts.row === null) {
+    return "unknown";
+  }
+
+  if (!facts.configured) {
+    return "not_configured";
+  }
+
+  switch (facts.row.status) {
+    // Compared with the same boundary the sweep uses — expireStaleHolds expires a row whose expiry is
+    // at or before `now` — so the page and the sweep cannot disagree about the instant between them:
+    // at exactly the expiry the sweep takes the row and the page says it has ended. Strictly after
+    // is the only "still held".
+    case "pending":
+      return facts.row.holdExpiresAt.getTime() > facts.now.getTime()
+        ? "live"
+        : "lapsed";
+
+    // Swept. The same answer as a pending row whose time has gone by, and deliberately so: which of
+    // the two a visitor gets depends on whether anything read the day in between, which is an
+    // implementation detail rather than a different fact about their hold.
+    case "expired":
+      return "lapsed";
+
