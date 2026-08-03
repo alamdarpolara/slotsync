@@ -648,3 +648,61 @@ export async function readHoldPage(
     checkout: checkoutOf(row),
   };
 }
+
+// The checkout this hold can open, or null. Four conditions, each of which is a reason a control would
+// have nothing to do:
+//
+// - the row has a payment at all, which most holds never get;
+// - that payment is still `created`, because a captured one is a payment that has already happened and a
+//   control offering to open it again would be offering to take a second one;
+// - it has an order reference, which is what a provider's checkout is opened against — a claim that
+//   committed before the provider answered has no reference yet, and there is nothing to open;
+// - and the provider is one whose checkout runs in the customer's browser. Stripe hosts its own page and
+//   the action sent that browser to it, so a Stripe row arriving here is a row whose customer came back,
+//   and the honest answer is no control rather than a button for a window that does not exist.
+//
+// The key id is read last and from the environment rather than the row, because it is a deployment fact
+// and not a fact about this hold. A row can only exist if the provider was constructible when it was
+// placed, so an absent variable here means the deployment changed underneath a live order — and the
+// answer is still no control, since a constructor handed `undefined` would open nothing and say nothing
+// about why.
+function checkoutOf(row: HoldPageRow): Checkout | null {
+  const {
+    paymentProvider,
+    paymentStatus,
+    paymentOrderId,
+    paymentAmount,
+    paymentCurrency,
+  } = row;
+
+  if (
+    paymentProvider === null ||
+    paymentStatus !== "created" ||
+    paymentOrderId === null ||
+    paymentAmount === null ||
+    paymentCurrency === null
+  ) {
+    return null;
+  }
+
+  if (paymentProvider !== "razorpay") {
+    return {
+      provider: "hosted",
+      orderId: paymentOrderId,
+    };
+  }
+
+  const keyId = env.RAZORPAY_KEY_ID;
+
+  if (keyId === undefined || keyId.length === 0) {
+    return null;
+  }
+
+  return {
+    provider: paymentProvider,
+    keyId,
+    orderId: paymentOrderId,
+    amount: paymentAmount,
+    currency: paymentCurrency,
+  };
+}
