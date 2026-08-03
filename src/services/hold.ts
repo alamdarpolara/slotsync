@@ -774,3 +774,27 @@ export type ReleaseOptions = {
   now?: Date;
 };
 
+export async function releaseHold(
+  input: { holdId: string },
+  options: ReleaseOptions = {},
+): Promise<ReleaseResult> {
+  const now = options.now ?? new Date();
+
+  const cancelled = await cancelLiveHold(input.holdId, now);
+
+  if (cancelled > 0) {
+    return { status: "released", holdId: input.holdId };
+  }
+
+  // Nothing was cancelled, and the reason is worth exactly one more statement: an ended hold and an
+  // identifier nobody ever held are different answers, and only the row can say which. Read after the
+  // cancel rather than before it, so the common case — a visitor letting go of a hold they are looking
+  // at — costs one statement and never reads a row it is about to change.
+  const status = await getBookingStatus(input.holdId);
+
+  if (!status) {
+    return { status: "unknown" };
+  }
+
+  return { status: "already_ended", state: endedStateOf(status) };
+}
