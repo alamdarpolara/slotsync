@@ -507,3 +507,73 @@ export type HostedCheckout = {
 
 export type Checkout = InPageCheckout | HostedCheckout;
 
+// The page's answer when there is a hold to describe.
+export type RenderedHold = {
+  state: "live" | "lapsed" | "released" | "booked";
+  business: { name: string; timezone: string };
+  hold: HeldTime;
+  // The local date the slot starts on, and how the zone reads on that date: the same pair the
+  // navigator shows, so a hold and the day it came from cannot name the zone differently.
+  date: string;
+  zoneLabel: string;
+  // The one instant this page names, and the only sentence that carries a clock: when the hold ends,
+  // while it is still running. Null for every other state, which is a decision rather than a missing
+  // value — a row still pending past its expiry has an instant stored, and naming it would make the
+  // page say something different depending on whether a sweep had happened to run first. The visitor
+  // gets one sentence for "this hold has ended" whichever of the two rows they land on.
+  heldUntil: Date | null;
+  // The three details this visitor typed, exactly as the row stores them, or null when the row holds
+  // none — which is every hold that has not reached a payment. Read for one purpose: the pay step
+  // shows them back rather than asking for them twice, so a customer sent back to a hold whose order
+  // was already claimed sees what they wrote and not three empty fields. They are that visitor's own
+  // values arriving at the address they were sent to, which is the same capability that already
+  // exposed the time; nothing here is another customer's, because a hold row holds one submission.
+  customer: { name: string; email: string; phone: string } | null;
+  // The checkout a browser can open for this hold, or null when there is none to open. Read for one
+  // purpose: the pay control renders from it and from nothing else, so a control on the page always has
+  // an order behind it and an order behind it is always one this row still calls openable.
+  checkout: Checkout | null;
+};
+
+export type HoldPage =
+  { state: "unknown" } | { state: "not_configured" } | RenderedHold;
+
+// A price the formatter cannot divide is reported here rather than by the formatter, once per read,
+// for the reason Prompt 1 settled: the stored integer belongs where a person can act on it, and a
+// customer gets the page's sentence instead. Reachable at all only because the owner can change a
+// service's currency after the hold was made — holdSlot refuses a price it cannot show.
+export type UnformattableHoldPrice = {
+  holdId: string;
+  code: string;
+  storedPrice: string;
+};
+
+export type HoldPageOptions = {
+  // One clock read for the whole page, so the state and the expiry describe one moment.
+  now?: Date;
+  onUnformattablePrice?: (finding: UnformattableHoldPrice) => void;
+};
+
+function warnUnformattableHoldPrice(finding: UnformattableHoldPrice): void {
+  logger.warn("hold.unformattable_price", {
+    holdId: finding.holdId,
+    code: finding.code,
+    message: `Cannot show a price for hold ${finding.holdId}: no exponent is known for ${finding.code}. Stored as ${finding.storedPrice}.`,
+  });
+}
+
+export async function readHoldPage(
+  id: HoldIdRead,
+  options: HoldPageOptions = {},
+): Promise<HoldPage> {
+  const now = options.now ?? new Date();
+
+  // An address that is not an identifier matches no row and cannot, so it is answered without
+  // spending a statement to discover that — and without handing PostgreSQL text it would have to
+  // fail to cast to a uuid, which would turn a bad link into a fault.
+  if (id.status !== "usable") {
+    return { state: "unknown" };
+  }
+
+  const row = await getHoldPageRow(id.id);
+
