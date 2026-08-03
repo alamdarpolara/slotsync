@@ -795,3 +795,67 @@ export async function insertConfirmedOwnerBooking(
     throw classifyWriteError(error);
   }
 }
+
+export async function updateConfirmedBookingWindow(
+  options: {
+    bookingId: string;
+    startsAt: Date;
+    endsAt: Date;
+    now: Date;
+  },
+  executor: DbExecutor = getDb(),
+): Promise<BookingRow | undefined> {
+  try {
+    const [row] = await executor
+      .update(bookings)
+      .set({
+        startsAt: options.startsAt,
+        endsAt: options.endsAt,
+        updatedAt: options.now,
+      })
+      .where(
+        and(
+          eq(bookings.id, options.bookingId),
+          eq(bookings.status, "confirmed"),
+        ),
+      )
+      .returning();
+
+    return row;
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
+
+export async function updateBookingInternalNotes(
+  bookingId: string,
+  internalNotes: string | null,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<BookingRow | undefined> {
+  const [row] = await executor
+    .update(bookings)
+    .set({
+      internalNotes,
+      updatedAt: now,
+    })
+    .where(eq(bookings.id, bookingId))
+    .returning();
+
+  return row;
+}
+
+export async function deleteUnpaidExpiredBooking(
+  bookingId: string,
+  executor: DbExecutor = getDb(),
+): Promise<boolean> {
+  const result = await executor.execute(sql`
+    DELETE FROM ${bookings} AS b
+    WHERE b.id = ${bookingId}
+      AND b.status = 'expired'
+      AND NOT EXISTS (
+        SELECT 1 FROM ${payments} AS p WHERE p.booking_id = b.id
+      )
+    RETURNING b.id
+  `);
+
