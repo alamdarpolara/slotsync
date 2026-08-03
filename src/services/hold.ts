@@ -80,3 +80,74 @@ export const HOLD_LOCK_KEY_PREFIX = "slotsync-hold:";
 // through. Refusing keeps the guarantee and costs nothing real, because the only way to reach the cap
 // is catalogue data that makes the day read itself expensive long before it makes a hold.
 export const MAX_HOLD_LOCK_KEYS = 8;
+
+const TOO_WIDE_CODE = "lock_window_too_wide";
+const TOO_WIDE_MESSAGE =
+  "That slot cannot be held safely with the current buffer settings";
+
+export type HoldLockInput = {
+  // The business timezone, since the keys are the dates where the business is.
+  timezone: string;
+  // The candidate slot, half-open, exactly as the grid produced it.
+  startsAt: Date;
+  endsAt: Date;
+  // max(services.buffer_minutes) over the catalogue — the same value listBlockingBookings widens by.
+  widestBufferMinutes: number;
+};
+
+export function holdLockKey(date: string): string {
+  return `${HOLD_LOCK_KEY_PREFIX}${date}`;
+}
+
+// The advisory keys one hold must take, in ascending order, or a typed refusal when the window is
+// wider than the cap. Pure: no clock, no database, no randomness, so the two inequalities above can
+// be checked against it directly.
+export function holdLockKeys(input: HoldLockInput): ValidationResult<string[]> {
+  const { timezone, startsAt, endsAt, widestBufferMinutes } = input;
+
+  // Widened by the catalogue's widest buffer on both sides, the way the read widens its window: a
+  // row that ends before this slot can still reach into it, and this slot reaches into what follows.
+  const from = shiftByMinutes(startsAt, -widestBufferMinutes);
+  const to = shiftByMinutes(endsAt, widestBufferMinutes);
+
+  const first = utcToLocal(timezone, from).date;
+  const last = utcToLocal(timezone, to).date;
+
+  // Both ends are taken as dates the window touches, inclusive of `to`. A half-open window that ends
+  // exactly on local midnight does not touch the next date, and covering it anyway costs one extra
+  // key in that one case; under-covering would cost the containment the argument needs. Over-covering
+  // is always sound, so the boundary is not reasoned about at all. ISO dates order lexicographically,
+  // which is what the loop condition relies on.
+  const dates: string[] = [];
+
+  for (let date = first; date <= last; date = addDays(date, 1)) {
+    dates.push(date);
+
+    // Checked inside the loop, so an absurd window costs the cap's worth of iterations rather than
+    // enumerating every date in it first.
+    if (dates.length > MAX_HOLD_LOCK_KEYS) {
+      return rejected(issue("", TOO_WIDE_CODE, TOO_WIDE_MESSAGE));
+    }
+  }
+
+  return success(dates.map(holdLockKey));
+}
+
+// -----------------------------------------------------------------------------------------------
+// The write path.
+//
+// One transaction, one clock read, and no way out except a typed result: the sweep, the locks, the
+// grid re-read and the insert all answer to the same `now`, so a hold is either justified by the list
+// the grid returned at that instant or it does not happen.
+// -----------------------------------------------------------------------------------------------
+
+// Assumed parsed rather than parsed here: the action that calls this validates the form with
+// holdRequestSchema first, so a malformed value reaching this point is a bug and not a refusal.
+export type HoldRequest = {
+  serviceId: string;
+  // The instant the customer asked for, as an instant rather than a wall clock: the grid produced it
+  // and the form carried it back.
+  startsAt: Date;
+  // Issued per rendered slot form, so a double click replays the same one by construction.
+  holdToken: string;
+};
