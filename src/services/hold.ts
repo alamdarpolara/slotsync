@@ -706,3 +706,71 @@ function checkoutOf(row: HoldPageRow): Checkout | null {
     currency: paymentCurrency,
   };
 }
+
+// All three or none. The write path stores the details in one statement and
+// bookings_confirmed_has_customer refuses a confirmed row missing any of them, so a row holding one or
+// two is not a row this application can produce. Answering null for one is the honest reading of a row
+// that is not a submission — there is nothing to show back — rather than a form half filled in from
+// columns that half happened to be written.
+function customerOf(
+  row: HoldPageRow,
+): { name: string; email: string; phone: string } | null {
+  const { customerName, customerEmail, customerPhone } = row;
+
+  if (
+    customerName === null ||
+    customerEmail === null ||
+    customerPhone === null
+  ) {
+    return null;
+  }
+
+  return { name: customerName, email: customerEmail, phone: customerPhone };
+}
+
+// -----------------------------------------------------------------------------------------------
+// The write path's other half: letting a hold go.
+//
+// A release frees a slot rather than contending for one, so it takes no advisory lock, opens no
+// transaction and reads no settings row: there is no grid to re-read, no window to lock and no wall
+// clock to render. What it does need is the same boundary the sweep and the hold page use, so that
+// whether a sweep has run stays invisible from here too.
+// -----------------------------------------------------------------------------------------------
+
+// What a release came to. "released" is the row this call changed; "already_ended" carries the state
+// the hold page renders for a row that was already past being held, so the visitor is sent to the page
+// that can say which; "unknown" is an identifier that names no row, which is the route's not-found
+// rather than a sentence.
+export type ReleaseResult =
+  | { status: "released"; holdId: string }
+  | { status: "already_ended"; state: "lapsed" | "released" | "booked" }
+  | { status: "unknown" };
+
+// The same mapping decideHoldState makes for a row that is not live, written here rather than borrowed
+// from there because that function also answers for a business with no clock — a fact this path never
+// reads, since it renders nothing and needs no timezone. A pending row that survived the cancel can
+// only have done so on its expiry, so it is lapsed by construction rather than by inspection, and a
+// swept one is lapsed by its status: one answer for two rows, exactly as on the page.
+function endedStateOf(status: BookingStatus): "lapsed" | "released" | "booked" {
+  switch (status) {
+    case "pending":
+    case "expired":
+      return "lapsed";
+
+    case "cancelled":
+      return "released";
+
+    // Nothing in this feature confirms a booking, so this is Feature 8's row. Answered rather than
+    // folded into "lapsed", because a time that became a booking is not one that ran out of minutes,
+    // and cancelling it here would be the one destructive thing this function could do.
+    case "confirmed":
+      return "booked";
+  }
+}
+
+export type ReleaseOptions = {
+  // One clock read, and the same boundary as the sweep: a hold at exactly its expiry is not live, so it
+  // cannot be released, and the visitor is told it has ended.
+  now?: Date;
+};
+
