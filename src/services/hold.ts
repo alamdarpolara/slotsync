@@ -432,3 +432,78 @@ export function decideHoldState(facts: HoldFacts): HoldPageState {
     case "expired":
       return "lapsed";
 
+    case "cancelled":
+      return "released";
+
+    // Nothing in this feature confirms a booking, so this is Feature 8's row rather than one this
+    // page can produce today. Answered rather than defaulted: a confirmed row is not a hold that
+    // ended, and calling it one would be the only false sentence available.
+    case "confirmed":
+      return "booked";
+  }
+}
+
+// bookings_hold_invariant ties a pending row to an expiry, so a pending row without one is a fault
+// rather than a hold — the same fault held() refuses on the write path, answered the same way here so
+// the two paths cannot disagree about what the database is allowed to say.
+function rowFactsOf(row: HoldPageRow): HoldRowFacts {
+  if (row.status === "pending") {
+    if (row.holdExpiresAt === null) {
+      throw new Error(
+        `The database returned a pending booking with no hold expiry: ${row.id}`,
+      );
+    }
+
+    return { status: "pending", holdExpiresAt: row.holdExpiresAt };
+  }
+
+  // Every other status must have cleared the column, so the stored value is not merely unused here
+  // but impossible; null is written rather than passed through so no stale instant can reach a page.
+  return { status: row.status, holdExpiresAt: null };
+}
+
+// What the page shows about the time itself. No token, no buffer and nothing else the row carries
+// about the hour: getHoldPageRow's selection is the whole of it, so a hold address exposes what the
+// picker already showed everybody plus the fact that this time was kept. The visitor's own three
+// details ride beside this rather than inside it — see RenderedHold.customer — because they are about
+// the person paying and not about the time being held.
+export type HeldTime = {
+  serviceId: string;
+  serviceName: string;
+  durationMinutes: number;
+  // Stored minor units and the code beside them, formatted by the component the way the picker does,
+  // so a price that cannot be shown is answered with the page's own sentence rather than an integer.
+  price: number;
+  currency: string;
+  startsAt: Date;
+  endsAt: Date;
+};
+
+// What a browser needs in order to open a checkout, and the whole of what this page hands one.
+//
+// Present only for a hold whose payment is still openable, and null for every other hold — including
+// one whose order was placed with a provider that hosts its own checkout, because that browser was sent
+// to the provider's address and never came here looking for a script. The five values are the ones the
+// provider's own constructor asks for, read from the row rather than assembled from the request: the
+// amount and the currency come from the payment the order was placed for, so what a customer is charged
+// is what the ledger holds and not what a form carried.
+//
+// `keyId` is a public value — it is what a browser presents to identify the merchant — and it arrives as
+// a prop rather than as a `NEXT_PUBLIC_` variable for the reason `src/config/payments.ts` gives: a
+// prefixed variable is copied into the client build whether or not anything reads it, and the pay step is
+// server-rendered, so there is no bundle that needs it inlined.
+export type InPageCheckout = {
+  provider: "razorpay";
+  keyId: string;
+  orderId: string;
+  amount: number;
+  currency: string;
+};
+
+export type HostedCheckout = {
+  provider: "hosted";
+  orderId: string;
+};
+
+export type Checkout = InPageCheckout | HostedCheckout;
+
