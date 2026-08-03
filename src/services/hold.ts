@@ -286,3 +286,78 @@ export async function holdSlot(
 
     await takeHoldLocks(keys.data, executor);
 
+    // Re-validated against the list the grid returns, with the same `now`, the same settings row and
+    // the same transaction. The client's copy of the grid is not evidence: a start that is not in this
+    // list is refused whatever the browser sent, which is what makes a tampered form field inert.
+    const read = await readSlots(
+      {
+        serviceId: input.serviceId,
+        date: utcToLocal(timezone, input.startsAt).date,
+      },
+      { now, context, executor, onInconsistency: options.onInconsistency },
+    );
+
+    if (!read.ok) {
+      return invalid(read.issues);
+    }
+
+    const offered = read.data.slots.find(
+      (slot) => slot.startsAt.getTime() === input.startsAt.getTime(),
+    );
+
+    if (offered === undefined) {
+      // Distinguished from shipped output alone, so no grid rule is re-derived here: a day with nothing
+      // left means somebody took the last of it, and any other empty means this start was never on
+      // offer. The customer is told the same sentence either way; the split is for the log.
+      return refused(
+        read.data.empty === "fully_booked" ? "just_taken" : "slot_not_offered",
+      );
+    }
+
+    await beginHoldInsert(executor);
+
+    try {
+      return held(
+        await insertHold(
+          {
+            serviceId: input.serviceId,
+            // The slot the grid offered rather than the instant the client asked for, so the row
+            // cannot disagree with the list that justified it.
+            startsAt: offered.startsAt,
+            endsAt: offered.endsAt,
+            holdExpiresAt: shiftByMinutes(
+              now,
+              context.settings.holdMinutes ?? HOLD_MINUTES,
+            ),
+            holdToken: input.holdToken,
+          },
+          executor,
+        ),
+      );
+    } catch (error) {
+      await undoHoldInsert(executor);
+
+      if (error instanceof DbConflictError) {
+        // Race 1: the grid offered it, and the exclusion constraint says somebody got there first.
+        if (error.constraint === "bookings_no_overlap") {
+          return refused("just_taken");
+        }
+
+        // Race 2's cousin: the same token reached the insert twice at once, so one of them won after
+        // this transaction had already checked. The winner's row decides the answer.
+        if (error.constraint === "bookings_hold_token_live_unique") {
+          const winner = await findPendingHoldByToken(
+            input.holdToken,
+            executor,
+          );
+
+          if (winner && sameHold(winner, input)) {
+            return held(winner);
+          }
+
+          // Returning the earlier hold here would tell a customer they hold 14:00 when the database
+          // says 13:00, which is the one dishonest answer available.
+          return refused("hold_already_exists");
+        }
+      }
+
