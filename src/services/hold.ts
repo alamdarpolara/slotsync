@@ -577,3 +577,74 @@ export async function readHoldPage(
 
   const row = await getHoldPageRow(id.id);
 
+  if (!row) {
+    return { state: "unknown" };
+  }
+
+  // Read after the row, so a link to nothing costs one statement rather than two. There is no hold to
+  // describe in a timezone, so the settings row would have been read for nothing.
+  const context = await readBusinessContext();
+
+  // Narrowed once, here: bookings_hold_invariant ties a pending row to an expiry, and the row is
+  // refused rather than passed on if it breaks it, so everything below works from a shape the
+  // database cannot contradict.
+  const facts = rowFactsOf(row);
+
+  const state = decideHoldState({
+    configured: context.ok,
+    row: facts,
+    now,
+  });
+
+  // Written out rather than returned as `state`, so the union narrows to the member each answer is:
+  // a HoldPageState is six names wide and the page's answer is two of them here and one of the four
+  // below.
+  if (state === "unknown") {
+    return { state: "unknown" };
+  }
+
+  // The row exists, so decideHoldState answered not_configured exactly when the context did — and
+  // this is the check that narrows the context for the wall clock below.
+  if (!context.ok) {
+    return { state: "not_configured" };
+  }
+
+  const { businessName, timezone } = context.settings;
+
+  if (!isKnownCurrency(row.currency)) {
+    (options.onUnformattablePrice ?? warnUnformattableHoldPrice)({
+      holdId: row.id,
+      code: row.currency,
+      storedPrice: formatStoredPrice(row.price, row.currency),
+    });
+  }
+
+  // The slot's own local date, from the same timezone the wall clock below is rendered in.
+  const date = utcToLocal(timezone, row.startsAt).date;
+
+  // Taken from the row's status rather than from the state, because the two conditions are the same
+  // condition — decideHoldState answers "live" only for a pending row, and only a pending row has an
+  // end to name — and this is the one the compiler can see. Written this way, the value the sentence
+  // renders and the comparison that decided the state are the same instant.
+  const heldUntil =
+    state === "live" && facts.status === "pending" ? facts.holdExpiresAt : null;
+
+  return {
+    state,
+    business: { name: businessName, timezone },
+    hold: {
+      serviceId: row.serviceId,
+      serviceName: row.serviceName,
+      durationMinutes: row.durationMinutes,
+      price: row.price,
+      currency: row.currency,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+    },
+    date,
+    zoneLabel: zoneLabelFor(timezone, date),
+    heldUntil,
+    customer: customerOf(row),
+    checkout: checkoutOf(row),
+  };
+}
