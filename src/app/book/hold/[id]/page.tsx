@@ -81,3 +81,45 @@ export default async function HoldPage({
     live.checkout?.provider === "hosted" &&
     submission === null;
 
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-10 px-4 py-12 sm:gap-14 sm:px-6 sm:py-16 lg:px-8">
+      <header className="flex flex-col gap-4">
+        <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+          {page.business.name}
+        </p>
+        <h1 className="text-4xl font-semibold text-foreground">Your hold</h1>
+        <p className="max-w-prose text-lg text-muted-foreground">
+          The time that was chosen, and the hold on it.
+        </p>
+        <BookingStepper currentStep={2} />
+      </header>
+
+      <HoldCard hold={page} holdId={read.id} action={release} />
+
+      {refusal ? <RefusalNotice copy={refusal} /> : null}
+
+      {live && !hasHostedResume ? (
+        <PayStep
+          hold={live}
+          holdId={read.id}
+          submission={submission}
+          action={pay}
+        />
+      ) : null}
+
+      {live?.checkout ? (
+        <Card>
+          <CardContent>
+            <PayControl
+              checkout={live.checkout}
+              businessName={live.business.name}
+              serviceName={live.hold.serviceName}
+              bookingId={read.id}
+              onResume={resumePayment}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
+  );
+}
