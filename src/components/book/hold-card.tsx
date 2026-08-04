@@ -87,3 +87,69 @@ export function HoldCard({
         <CardDescription>{copy.description}</CardDescription>
       </CardHeader>
 
+      {/* The one clock on the page, and the reason it exists. Rendered as an element carrying the
+          instant rather than as interpolated text, so a screen reader and a browser both get the
+          moment and not just the digits it happens to show in this zone. */}
+      {heldUntil ? (
+        <CardContent>
+          <p className="font-heading text-xl leading-snug font-medium text-foreground">
+            {HELD_UNTIL.before}{" "}
+            <time dateTime={heldUntil.iso}>{heldUntil.time}</time>{" "}
+            {HELD_UNTIL.between}{" "}
+            <time dateTime={heldUntil.date}>{formatDate(heldUntil.date)}</time>
+            {HELD_UNTIL.after}
+          </p>
+        </CardContent>
+      ) : null}
+
+      <CardContent className="flex flex-col gap-3">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Service</dt>
+          {/* The one value on this card with no bound on its length, in a grid column whose minimum is
+              its content by default — so the two classes are what keeps a long service name from
+              pushing the page wider than a 360px viewport. `min-w-0` lets the column shrink below its
+              content and `break-words` gives a name with no spaces somewhere to break. */}
+          <dd className="min-w-0 break-words font-medium text-foreground">
+            {hold.hold.serviceName}
+          </dd>
+
+          <dt className="text-muted-foreground">Time</dt>
+          <dd>
+            <time dateTime={hold.date}>{formatDate(hold.date)}</time>,{" "}
+            <time dateTime={hold.hold.startsAt.toISOString()}>
+              {starts.time}
+            </time>
+            <span aria-hidden="true">–</span>
+            <span className="sr-only">to</span>
+            <time dateTime={hold.hold.endsAt.toISOString()}>{ends.time}</time>
+          </dd>
+
+          <dt className="text-muted-foreground">Length</dt>
+          <dd>{formatDuration(hold.hold.durationMinutes)}</dd>
+
+          {/* The stored integer never reaches the page: a price with no exponent to divide by is the
+              formatter's null and becomes the picker's own words, so the two pages cannot show one
+              service at two prices. */}
+          <dt className="text-muted-foreground">Price</dt>
+          <dd>{price}</dd>
+        </dl>
+
+        <p className="text-sm text-muted-foreground">
+          Times are shown in {hold.zoneLabel}.
+        </p>
+      </CardContent>
+
+      {/* The way back is the day the hold came from rather than the picker's front, so a visitor who
+          wants a different hour on the same day gets one step instead of two. Following it does not let
+          the hold go: it ends when its ten minutes are up, or when the control beside it is used. */}
+      <CardFooter className="flex-wrap gap-3">
+        {/* Only a hold that is still running has anything to let go of, and `heldUntil` is non-null
+            exactly then — the service decides that, not this component. A form rather than a button with
+            a handler, so it works with JavaScript off; a double click posts one release, and the second
+            of the two is answered honestly as a hold that has already been let go. */}
+        {heldUntil ? (
+          <form action={action}>
+            <input type="hidden" name="holdId" value={holdId} />
+            <input type="hidden" name="serviceId" value={hold.hold.serviceId} />
+            <input type="hidden" name="date" value={hold.date} />
+
