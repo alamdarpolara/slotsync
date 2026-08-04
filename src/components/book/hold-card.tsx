@@ -153,3 +153,20 @@ export function HoldCard({
             <input type="hidden" name="serviceId" value={hold.hold.serviceId} />
             <input type="hidden" name="date" value={hold.date} />
 
+            <Button type="submit" variant="outline" size="lg">
+              {RELEASE_HOLD}
+            </Button>
+          </form>
+        ) : null}
+
+        <Button asChild variant="secondary" size="lg">
+          <Link
+            href={bookHref({ service: hold.hold.serviceId, date: hold.date })}
+          >
+            Choose another time
+          </Link>
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
