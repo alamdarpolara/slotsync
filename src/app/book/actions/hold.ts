@@ -84,3 +84,64 @@ export async function hold(input: FormData): Promise<void> {
 
   let outcome: Outcome;
 
+  try {
+    outcome = await holdSlot({ serviceId, startsAt, holdToken });
+  } catch (error) {
+    // Reported the way the page's own read reports a row it cannot make a grid from, and answered
+    // rather than thrown: a fault in the business's data is no reason to show a visitor an error page.
+    // Anything else is a fault, and a fault belongs to the route's error boundary.
+    if (error instanceof SlotGridError) {
+      logger.warn("hold.service_degraded", {
+        serviceId,
+        message: `Service ${serviceId} cannot be offered: ${error.message}`,
+      });
+      outcome = { status: "degraded" };
+    } else {
+      throw error;
+    }
+  }
+
+  if (outcome.status === "degraded") {
+    backTo("unknown_service");
+  }
+
+  if (outcome.status === "held") {
+    // The identifier is the visitor's only proof of the hold and the only thing standing between them
+    // and somebody else's, so the page it opens is not indexed and not linked from anywhere else.
+    redirect(holdHref(outcome.hold.id));
+  }
+
+  if (outcome.status === "invalid") {
+    // The business has no settings row, or a timezone Intl cannot read: there is no grid to hold
+    // against, and the page says so better than any notice would. Reported because it is the
+    // business's to fix and no visitor can.
+    logger.warn("hold.business_unconfigured", {
+      message: `A hold was refused because the business cannot offer any: ${describeIssues(outcome.issues)}`,
+    });
+
+    redirect(bookHref({}));
+  }
+
+  backTo(noticeFor(outcome.reason));
+}
+
+// Six of the seven reasons have a sentence a customer reads, and the seventh does not: a window too
+// wide to lock is a fact about the catalogue's buffers, which no visitor can act on and which would
+// read as a failure they caused. It is named here, where the reason is still known, and shown with the
+// sentence `slot_not_offered` already has — which stays true, because the time they asked for is not
+// one they can have.
+function noticeFor(reason: HoldRefusal): BookNotice {
+  if (reason === "lock_window_too_wide") {
+    logger.warn("hold.lock_window_too_wide", {
+      reason,
+      message:
+        "A hold was refused because the catalogue's widest buffer makes its window too wide to lock. " +
+        "No notice names this reason, so the visitor is told the time is not available; the buffer is " +
+        "the owner's to reduce.",
+    });
+
+    return "slot_not_offered";
+  }
+
+  return reason;
+}
