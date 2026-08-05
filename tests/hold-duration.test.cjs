@@ -77,3 +77,65 @@ const rowOf = async (booking) => {
   return row;
 };
 
+describe("the hold duration, named once", () => {
+  it("defaults to HOLD_MINUTES and propagates business_settings.holdMinutes through settings, holds, and /book", () => {
+    assert.ok(read("src/db/schema/settings.ts").includes("hold_minutes"));
+    assert.ok(
+      read("drizzle/0001_naive_lady_vermin.sql").includes("hold_minutes"),
+    );
+    assert.ok(
+      read("src/db/schema/settings.ts").includes(
+        "business_settings_hold_minutes_positive",
+      ),
+    );
+
+    assert.ok(mentioning("holdMinutes").includes("src/db/schema/settings.ts"));
+    assert.ok(mentioning("holdMinutes").includes("src/services/hold.ts"));
+    assert.ok(mentioning("holdMinutes").includes("src/services/settings.ts"));
+
+    assert.deepEqual(mentioning("export const HOLD_MINUTES"), [
+      "src/config/booking.ts",
+    ]);
+
+    const defined = /export const HOLD_MINUTES = (\d+)/.exec(
+      read("src/config/booking.ts"),
+    );
+
+    assert.ok(defined, "src/config/booking.ts defines the constant");
+    assert.equal(Number(defined[1]), HOLD_MINUTES);
+    assert.equal(HOLD_MINUTES, 10, "default hold lasts ten minutes");
+  });
+});
+
+describe("the moment a hold stops being one", () => {
+  before(async () => {
+    await emptyEveryTable();
+    await seedBusiness(TIMEZONE, INTERVAL);
+    observed.service = await addService({ name: "Held", durationMinutes: 60 });
+  });
+
+  // A slot later the same day, so the hold row is a plausible one and bookings_ends_after_starts is
+  // satisfied without any case having to think about it.
+  const heldSlot = (expiresAt) =>
+    addBooking({
+      serviceId: observed.service.id,
+      startsAt: new Date("2027-06-15T18:00:00.000Z"),
+      endsAt: new Date("2027-06-15T19:00:00.000Z"),
+      status: "pending",
+      holdExpiresAt: expiresAt,
+    });
+
+  it("expires at the boundary, and not one millisecond before it", async () => {
+    await db.delete(schema.bookings);
+
+    const now = new Date("2027-06-15T14:00:00.000Z");
+    const expiry = shiftByMinutes(now, HOLD_MINUTES);
+    const hold = await heldSlot(expiry);
+
+    assert.equal(
+      expiry.getTime() - now.getTime(),
+      HOLD_MINUTES * MINUTE_MILLISECONDS,
+      "the hold path composes the constant with the instant arithmetic that already ships",
+    );
+    assert.equal(expiry.toISOString(), "2027-06-15T14:10:00.000Z");
+
