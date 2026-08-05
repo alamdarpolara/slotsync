@@ -116,3 +116,72 @@ async function warned(run) {
     console.warn = original;
   }
 }
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(TIMEZONE, INTERVAL);
+
+  observed.plain = await addService({ name: "Haircut", durationMinutes: 60 });
+  observed.buffered = await addService({
+    name: "Deep clean",
+    durationMinutes: 60,
+    bufferMinutes: 120,
+  });
+  observed.retired = await addService({
+    name: "Retired",
+    durationMinutes: 60,
+    active: false,
+  });
+  observed.unpriced = await addService({
+    name: "Unpriced",
+    durationMinutes: 60,
+    currency: "XXX",
+  });
+  // Storable, because the column check only asks for a positive duration, and unbookable, because 45
+  // is not a whole number of 30-minute slots.
+  observed.offGrid = await addService({ name: "Odd", durationMinutes: 45 });
+
+  await clearDay();
+});
+
+after(async () => {
+  await emptyEveryTable();
+  await close();
+});
+
+describe("a form that holds a time", () => {
+  beforeEach(clearDay);
+
+  it("sends the visitor to the hold it made, and the hold is the row it names", async () => {
+    const token = randomUUID();
+    const location = await posted(formFor({ holdToken: token }));
+
+    assert.match(location, /^\/book\/hold\//);
+    assert.equal(location, holdHref(location.slice("/book/hold/".length)));
+
+    const [row] = await db.select().from(schema.bookings);
+
+    assert.equal((await counts()).bookings, 1);
+    assert.equal(location, holdHref(row.id));
+    assert.equal(row.status, "pending");
+    assert.equal(row.holdToken, token);
+    assert.equal(row.serviceId, observed.plain.id);
+    assert.deepEqual(row.startsAt, instantOf(DATE, "09:00"));
+    assert.deepEqual(row.endsAt, instantOf(DATE, "10:00"));
+    assert.equal(row.customerName, null);
+  });
+
+  it("posts back the instant the grid produced, not one the visitor could invent", async () => {
+    // The form carries text; the hold compares instants. A text that is an instant but is not on the
+    // grid is refused below, and one that is not an instant at all never reaches the hold.
+    const location = await posted(
+      formFor({ startsAt: instantOf(DATE, "14:30").toISOString() }),
+    );
+
+    const [row] = await db.select().from(schema.bookings);
+
+    assert.equal(location, holdHref(row.id));
+    assert.deepEqual(row.startsAt, instantOf(DATE, "14:30"));
+    assert.deepEqual(row.endsAt, instantOf(DATE, "15:30"));
+  });
+
