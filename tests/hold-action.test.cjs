@@ -185,3 +185,74 @@ describe("a form that holds a time", () => {
     assert.deepEqual(row.endsAt, instantOf(DATE, "15:30"));
   });
 
+  it("answers a second post of the same form with the same hold", async () => {
+    const token = randomUUID();
+    const first = await posted(formFor({ holdToken: token }));
+    const second = await posted(formFor({ holdToken: token }));
+
+    assert.equal(second, first);
+    assert.equal((await counts()).bookings, 1);
+  });
+});
+
+describe("a form that is refused", () => {
+  beforeEach(clearDay);
+
+  it("sends the visitor back to the day they were looking at, with the reason in the link", async () => {
+    // A day that is not today, so the date the redirect carries can only have come from the form: a
+    // refusal that lost it would send the visitor somewhere else entirely.
+    const location = await posted(
+      formFor({
+        startsAt: instantOf(OTHER_DATE, "08:30").toISOString(),
+        date: OTHER_DATE,
+      }),
+    );
+
+    assert.equal(
+      location,
+      bookHref({
+        service: observed.plain.id,
+        date: OTHER_DATE,
+        notice: "slot_not_offered",
+      }),
+    );
+    assert.equal((await counts()).bookings, 0);
+  });
+
+  it("answers every refusal with the notice that names it", async () => {
+    const cases = [
+      // Not on the grid at all.
+      [
+        "slot_not_offered",
+        formFor({ startsAt: instantOf(DATE, "09:07").toISOString() }),
+      ],
+      // On the grid, before the window opens.
+      [
+        "slot_not_offered",
+        formFor({ startsAt: instantOf(DATE, "08:30").toISOString() }),
+      ],
+      [
+        "unknown_service",
+        formFor({ serviceId: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed" }),
+      ],
+      ["service_inactive", formFor({ serviceId: observed.retired.id })],
+      ["price_unavailable", formFor({ serviceId: observed.unpriced.id })],
+    ];
+
+    for (const [notice, form] of cases) {
+      const location = await posted(form);
+
+      assert.equal(noticeOf(location), notice, location);
+      assert.equal(
+        location,
+        bookHref({
+          service: form.get("serviceId"),
+          date: DATE,
+          notice,
+        }),
+      );
+    }
+
+    assert.equal((await counts()).bookings, 0);
+  });
+
