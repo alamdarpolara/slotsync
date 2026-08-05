@@ -91,3 +91,61 @@ describe("a hold, which has no customer yet", () => {
       ),
     );
 
+    assert.equal(observed.refused.code, "23514");
+    assert.equal(
+      observed.refused.constraint,
+      "bookings_confirmed_has_customer",
+    );
+  });
+
+  it("is left exactly as it was by the statement it refused", async () => {
+    const held = await theRow();
+
+    assert.equal(
+      held.status,
+      "pending",
+      "still a hold, not a half-confirmed row",
+    );
+    assert.equal(held.holdExpiresAt.toISOString(), EXPIRES_AT);
+    assert.equal(held.customerEmail, null);
+  });
+
+  it("confirms once the customer is on the row", async () => {
+    const failure = await rawWrite(
+      sql.raw(
+        `update bookings set
+           customer_name = 'Acceptance Customer',
+           customer_email = 'customer@example.com',
+           customer_phone = '0000000000',
+           status = 'confirmed',
+           hold_expires_at = null`,
+      ),
+    );
+
+    assert.deepEqual(failure, {});
+
+    const confirmed = await theRow();
+
+    assert.equal(confirmed.status, "confirmed");
+    assert.equal(
+      confirmed.holdExpiresAt,
+      null,
+      "the invariant clears the expiry in the same statement",
+    );
+    assert.equal(confirmed.customerEmail, "customer@example.com");
+  });
+
+  it("cannot have a contact taken back off it", async () => {
+    observed.takenBack = await rawWrite(
+      sql.raw(`update bookings set customer_phone = null`),
+    );
+
+    assert.equal(observed.takenBack.code, "23514");
+    assert.equal(
+      observed.takenBack.constraint,
+      "bookings_confirmed_has_customer",
+      "the constraint guards the row in both directions, not only the way in",
+    );
+    assert.equal((await theRow()).customerPhone, "0000000000");
+  });
+});
