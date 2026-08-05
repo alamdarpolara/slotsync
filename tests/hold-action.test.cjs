@@ -457,3 +457,68 @@ describe("a form this page could not have sent", () => {
     try {
       const { result, warnings } = await warned(() => posted(formFor()));
 
+      assert.equal(result, bookHref({}));
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /the business cannot offer any/);
+      assert.equal((await counts()).bookings, 0);
+    } finally {
+      await seedBusiness(TIMEZONE, INTERVAL);
+    }
+  });
+
+  it("answers a catalogue too wide to lock with a sentence that is still true, and names the reason", async () => {
+    // The seventh reason has no notice, because no visitor can act on a buffer. It wears the sentence
+    // slot_not_offered already has — true, since the time they asked for is not one they can have —
+    // and the log is where the real reason goes.
+    const absurd = await addService({
+      name: "Overnight",
+      durationMinutes: 60,
+      bufferMinutes: 525600,
+    });
+
+    try {
+      const { result, warnings } = await warned(() => posted(formFor()));
+
+      assert.equal(noticeOf(result), "slot_not_offered");
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /too wide to lock/);
+      assert.match(warnings[0], /buffer/);
+      assert.equal((await counts()).bookings, 0);
+    } finally {
+      await db.delete(schema.services).where(eq(schema.services.id, absurd.id));
+    }
+
+    // And with the row gone the same form holds, so the refusal was the catalogue's and not the slot's.
+    assert.match(await posted(formFor()), /^\/book\/hold\//);
+  });
+});
+
+describe("what the action is not", () => {
+  beforeEach(clearDay);
+
+  it("writes nothing when it refuses, and one row when it holds", async () => {
+    const before = await counts();
+
+    await posted(formFor({ startsAt: instantOf(DATE, "08:30").toISOString() }));
+
+    assert.deepEqual(await counts(), before);
+
+    await posted(formFor());
+
+    assert.equal((await counts()).bookings, before.bookings + 1);
+  });
+
+  it("takes no account of who is asking", async () => {
+    // The action asks for no session and the hold writes no customer, which is the whole reason a
+    // hold's identifier has to be unguessable: it is the only thing standing between two visitors.
+    const location = await posted(formFor());
+    const [row] = await db
+      .select()
+      .from(schema.bookings)
+      .where(eq(schema.bookings.id, location.slice("/book/hold/".length)));
+
+    assert.equal(row.customerName, null);
+    assert.equal(row.customerEmail, null);
+    assert.equal(row.customerPhone, null);
+  });
+});
