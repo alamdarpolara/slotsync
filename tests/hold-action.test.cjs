@@ -256,3 +256,72 @@ describe("a form that is refused", () => {
     assert.equal((await counts()).bookings, 0);
   });
 
+  it("answers one slot going as not available, because the grid does not say why", async () => {
+    // The day still has times in it, so all the grid can say is that this instant is not one of them.
+    // Claiming somebody took it would be a guess: a slot is also missing when it is inside another
+    // booking's buffer, or was never on offer at all. just_taken is reserved for the two answers that
+    // know — a day with nothing left, and the constraint saying a row got there first.
+    await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(DATE, "11:00"),
+      endsAt: instantOf(DATE, "12:00"),
+      status: "confirmed",
+    });
+
+    const location = await posted(
+      formFor({ startsAt: instantOf(DATE, "11:00").toISOString() }),
+    );
+
+    assert.equal(noticeOf(location), "slot_not_offered");
+    assert.equal((await counts()).bookings, 1);
+  });
+
+  it("answers the last slot of the day going as just_taken", async () => {
+    // Nine offered hours, nine confirmed bookings: nothing left, so a missing start can only mean it
+    // was taken.
+    for (let hour = 9; hour <= 17; hour += 1) {
+      const opens = `${String(hour).padStart(2, "0")}:00`;
+      const closes = `${String(hour + 1).padStart(2, "0")}:00`;
+
+      await addBooking({
+        serviceId: observed.plain.id,
+        startsAt: instantOf(DATE, opens),
+        endsAt: instantOf(DATE, closes),
+        status: "confirmed",
+      });
+    }
+
+    const location = await posted(
+      formFor({ startsAt: instantOf(DATE, "14:00").toISOString() }),
+    );
+
+    assert.equal(noticeOf(location), "just_taken");
+    assert.equal(
+      location,
+      bookHref({
+        service: observed.plain.id,
+        date: DATE,
+        notice: "just_taken",
+      }),
+    );
+    assert.equal((await counts()).bookings, 9);
+  });
+
+  it("answers a token that has already held another time as hold_already_exists", async () => {
+    const token = randomUUID();
+
+    assert.match(
+      await posted(formFor({ holdToken: token })),
+      /^\/book\/hold\//,
+    );
+
+    const location = await posted(
+      formFor({
+        holdToken: token,
+        startsAt: instantOf(DATE, "15:00").toISOString(),
+      }),
+    );
+
+    assert.equal(noticeOf(location), "hold_already_exists");
+    assert.equal((await counts()).bookings, 1);
+
