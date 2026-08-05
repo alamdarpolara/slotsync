@@ -139,3 +139,61 @@ describe("the moment a hold stops being one", () => {
     );
     assert.equal(expiry.toISOString(), "2027-06-15T14:10:00.000Z");
 
+    // The sweep filter is <=, so the boundary instant itself is already stale.
+    assert.equal(
+      await expireStaleHolds(new Date(expiry.getTime() - 1)),
+      0,
+      "a millisecond early changes nothing",
+    );
+    const early = await rowOf(hold);
+
+    assert.equal(
+      early.status,
+      "pending",
+      "a millisecond early it is still a hold",
+    );
+    assert.equal(early.holdExpiresAt.getTime(), expiry.getTime());
+
+    assert.equal(
+      await expireStaleHolds(expiry),
+      1,
+      "at the boundary it sweeps",
+    );
+
+    const swept = await rowOf(hold);
+
+    assert.equal(swept.status, "expired");
+    assert.equal(
+      swept.holdExpiresAt,
+      null,
+      "cleared in the same statement, as bookings_hold_invariant requires",
+    );
+  });
+
+  it("counts elapsed time, so the night the clocks fall back does not stretch a hold", async () => {
+    await db.delete(schema.bookings);
+
+    // 01:55 where the business is, on the first Sunday of November 2027: the hour repeats at 02:00,
+    // so ten minutes of elapsed time lands on a wall clock that reads earlier than the one the hold
+    // was taken at. A hold that meant ten minutes on the clock would last seventy.
+    const now = new Date("2027-11-07T05:55:00.000Z");
+    const expiry = shiftByMinutes(now, HOLD_MINUTES);
+
+    assert.deepEqual(time.utcToLocal(TIMEZONE, now), {
+      date: "2027-11-07",
+      time: "01:55",
+    });
+    assert.deepEqual(time.utcToLocal(TIMEZONE, expiry), {
+      date: "2027-11-07",
+      time: "01:05",
+    });
+    assert.equal(expiry.toISOString(), "2027-11-07T06:05:00.000Z");
+
+    const hold = await addBooking({
+      serviceId: observed.service.id,
+      startsAt: new Date("2027-11-07T15:00:00.000Z"),
+      endsAt: new Date("2027-11-07T16:00:00.000Z"),
+      status: "pending",
+      holdExpiresAt: expiry,
+    });
+
