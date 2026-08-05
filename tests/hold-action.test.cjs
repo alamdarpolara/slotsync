@@ -325,3 +325,66 @@ describe("a form that is refused", () => {
     assert.equal(noticeOf(location), "hold_already_exists");
     assert.equal((await counts()).bookings, 1);
 
+    const [row] = await db.select().from(schema.bookings);
+
+    assert.deepEqual(row.startsAt, instantOf(DATE, "09:00"));
+  });
+
+  it("uses every notice it has, and none it does not", async () => {
+    // Six of the seven a link may carry are the six a *hold* refusal can be answered with, so no notice
+    // is dead copy and no reason is left without a sentence. The seventh is the limiter's, which is not
+    // a refusal of a hold at all — the time was never looked at — and is proved by its own cases in
+    // `tests/rate-limit.test.cjs` rather than by one here.
+    assert.equal(BOOK_NOTICES.length, 7);
+
+    const reachable = new Set([
+      noticeOf(
+        await posted(
+          formFor({ startsAt: instantOf(DATE, "08:30").toISOString() }),
+        ),
+      ),
+      noticeOf(await posted(formFor({ serviceId: observed.retired.id }))),
+      noticeOf(await posted(formFor({ serviceId: observed.unpriced.id }))),
+      noticeOf(
+        await posted(
+          formFor({ serviceId: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed" }),
+        ),
+      ),
+    ]);
+
+    assert.ok(reachable.has("slot_not_offered"));
+    assert.ok(reachable.has("service_inactive"));
+    assert.ok(reachable.has("price_unavailable"));
+    assert.ok(reachable.has("unknown_service"));
+    assert.ok(!reachable.has("too_many_attempts"));
+    // just_taken and hold_already_exists are proved by their own cases above.
+
+    // Every refusal the hold can give is a notice, and no notice is left unreachable by the two of them
+    // together — which is the claim the case's name makes, stated as a set difference rather than as six
+    // assertions that could each be forgotten.
+    assert.deepEqual(
+      BOOK_NOTICES.filter(
+        (notice) => notice !== "too_many_attempts" && !reachable.has(notice),
+      ).filter(
+        (notice) => !["just_taken", "hold_already_exists"].includes(notice),
+      ),
+      [],
+    );
+  });
+});
+
+describe("a form this page could not have sent", () => {
+  beforeEach(clearDay);
+
+  it("answers a tampered instant that is not on the grid with a notice rather than a fault", async () => {
+    // Still an instant, so it passes the schema and is refused by the grid: the case the page cannot
+    // produce but a hand-built POST can, and the one that must not become an error page.
+    const { result, warnings } = await warned(() =>
+      posted(formFor({ startsAt: "2027-06-15T09:07:00.000Z" })),
+    );
+
+    assert.equal(noticeOf(result), "slot_not_offered");
+    assert.equal((await counts()).bookings, 0);
+    assert.deepEqual(warnings, []);
+  });
+
