@@ -388,3 +388,72 @@ describe("a form this page could not have sent", () => {
     assert.deepEqual(warnings, []);
   });
 
+  it("answers text that is not an instant at all by sending the visitor to the picker", async () => {
+    for (const startsAt of [
+      "09:00",
+      "2027-06-15",
+      "yesterday",
+      "",
+      "2027-06-15T09:00:00",
+    ]) {
+      const { result, warnings } = await warned(() =>
+        posted(formFor({ startsAt })),
+      );
+
+      assert.equal(result, bookHref({}), startsAt);
+      assert.equal(warnings.length, 1, startsAt);
+      assert.match(warnings[0], /not one this page could have sent/);
+    }
+
+    assert.equal((await counts()).bookings, 0);
+  });
+
+  it("answers a missing field, an empty one and a token that is not a token the same way", async () => {
+    const missing = new FormData();
+
+    missing.set("serviceId", observed.plain.id);
+    missing.set("startsAt", instantOf(DATE, "09:00").toISOString());
+
+    const forms = [
+      missing,
+      formFor({ holdToken: "" }),
+      // Derived from the slot rather than issued with the form, which is the guess a token must not
+      // allow: two visitors looking at the same time would present the same one.
+      formFor({ holdToken: `${DATE}T09:00` }),
+      formFor({ date: "banana" }),
+      formFor({ serviceId: "haircut" }),
+    ];
+
+    for (const form of forms) {
+      const { result, warnings } = await warned(() => posted(form));
+
+      assert.equal(result, bookHref({}));
+      assert.equal(warnings.length, 1);
+    }
+
+    assert.equal((await counts()).bookings, 0);
+  });
+
+  it("answers a service whose stored row cannot produce a grid, and reports the row", async () => {
+    // The picker names such a service instead of linking to it, so only a hand-built form reaches
+    // this. readSlots throws on the row, and an error page would be a fault the visitor caused.
+    const { result, warnings } = await warned(() =>
+      posted(formFor({ serviceId: observed.offGrid.id })),
+    );
+
+    assert.equal(noticeOf(result), "unknown_service");
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /cannot be offered/);
+    assert.ok(
+      warnings[0].includes(observed.offGrid.id),
+      "the report does not name the row",
+    );
+    assert.equal((await counts()).bookings, 0);
+  });
+
+  it("answers a business that cannot offer anything by sending the visitor to the picker", async () => {
+    await db.delete(schema.businessSettings);
+
+    try {
+      const { result, warnings } = await warned(() => posted(formFor()));
+
