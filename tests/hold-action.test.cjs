@@ -55,3 +55,64 @@ async function clearDay() {
     { weekday: OTHER_WEEKDAY, opens: "09:00", closes: "18:00" },
   ]);
 }
+
+// A form as the slot list renders one: four text fields, and nothing else.
+function formFor(over = {}) {
+  const form = new FormData();
+
+  form.set("serviceId", over.serviceId ?? observed.plain.id);
+  form.set("holdToken", over.holdToken ?? randomUUID());
+  form.set("date", over.date ?? DATE);
+  form.set("startsAt", over.startsAt ?? instantOf(DATE, "09:00").toISOString());
+
+  return form;
+}
+
+// Where the visitor is sent. The action returns nothing on any path, so a return is a failure; what
+// arrives instead is the genuine Next control-flow error, whose digest carries the location.
+//
+// Run inside a request scope rather than called directly, which is the one change the rate limit forced
+// on this file: the action reads the request's headers to work out which bucket to count against, and
+// `headers()` outside a request throws an invariant rather than answering. An action that calls
+// `cookies()` cannot be tested by calling it directly, and one that calls `headers()` has joined that
+// list — so every case below runs in the scope `tests/support/request-scope.cjs` builds, which is the
+// scope the pay action's suite already used. `requestHeaders` is what a case supplies to arrive as one
+// address rather than another.
+async function posted(form, { requestHeaders } = {}) {
+  const { result: error } = await inActionScope(
+    { path: "/book", requestHeaders },
+    () =>
+      hold(form).then(
+        () => null,
+        (thrown) => thrown,
+      ),
+  );
+
+  assert.ok(error !== null, "the action returned instead of redirecting");
+
+  const digest = String(error.digest);
+
+  assert.match(digest, /^NEXT_REDIRECT;/, digest);
+
+  return digest.split(";")[2];
+}
+
+// The notice a redirect is carrying, or null when it has none.
+function noticeOf(location) {
+  return new URL(location, "http://x").searchParams.get("notice");
+}
+
+// Warnings the action reports, collected rather than printed: a reason no notice names has to turn up
+// somewhere, and the log is that somewhere.
+async function warned(run) {
+  const warnings = [];
+  const original = console.warn;
+
+  console.warn = (...parts) => warnings.push(parts.join(" "));
+
+  try {
+    return { result: await run(), warnings };
+  } finally {
+    console.warn = original;
+  }
+}
