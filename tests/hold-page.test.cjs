@@ -824,3 +824,74 @@ describe("the checkout a hold can open", () => {
     const page = await pageFor(hold.id);
     const checkout = page.checkout;
 
+    assert.deepEqual(checkout, {
+      provider: "razorpay",
+      // The environment's own value, asserted against the constant the contract suite assigns rather
+      // than against a second spelling of it: this is a public identifier and the reason it is not a
+      // NEXT_PUBLIC_ variable is recorded where the variable is declared.
+      keyId: KEY_ID,
+      orderId: ORDER_RAZORPAY,
+      amount: 120000,
+      currency: "INR",
+    });
+    assert.deepEqual(Object.keys(checkout).sort(), [
+      "amount",
+      "currency",
+      "keyId",
+      "orderId",
+      "provider",
+    ]);
+  });
+
+  // Stripe hosts its own checkout page, so returning to a live hold exposes a resumable hosted
+  // checkout descriptor rather than stranding the visitor or storing a session URL in PostgreSQL.
+  it("exposes a hosted resume descriptor for a provider that hosts its own checkout", async () => {
+    const hold = await liveWith({
+      provider: "stripe",
+      orderId: ORDER_STRIPE,
+      amount: 120000,
+      currency: "INR",
+    });
+
+    const page = await pageFor(hold.id);
+
+    assert.equal(page.state, "live");
+    assert.deepEqual(page.checkout, {
+      provider: "hosted",
+      orderId: ORDER_STRIPE,
+    });
+  });
+
+  // The crash window the order path is built around: the claim commits, then the provider is called, so
+  // a row can exist with no reference in it. Nothing sweeps those in this feature, and a control handed
+  // one would be a button that opens nothing.
+  it("renders no control for a claim the provider never answered", async () => {
+    const hold = await liveWith({
+      provider: "razorpay",
+      orderId: null,
+      amount: 120000,
+      currency: "INR",
+    });
+
+    const page = await pageFor(hold.id);
+
+    assert.equal(page.state, "live");
+    assert.equal(page.checkout, null);
+  });
+
+  // A captured payment is a payment that has happened. Offering to open its checkout again is offering
+  // to take a second one, which is the failure mode the whole idempotency design exists to prevent.
+  it("renders no control for a payment that has already been taken", async () => {
+    const hold = await liveWith({
+      provider: "razorpay",
+      orderId: ORDER_CAPTURED,
+      amount: 120000,
+      currency: "INR",
+      status: "captured",
+    });
+
+    const page = await pageFor(hold.id);
+
+    assert.equal(page.checkout, null);
+  });
+
