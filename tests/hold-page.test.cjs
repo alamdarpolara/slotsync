@@ -159,3 +159,71 @@ before(async () => {
     currency: "XYZ",
   });
 });
+
+after(close);
+
+describe("the state a hold is in, decided from the row and one instant", () => {
+  // The order is the claim: an address that named no row is answered before the business is asked
+  // about, because there is no hold left to describe in any timezone. The booking page decides the
+  // other way round, and both are right — see decideHoldState for why.
+  it("answers an address that matched nothing before it answers the business", () => {
+    assert.equal(decided(null, true), "unknown");
+    assert.equal(decided(null, false), "unknown");
+  });
+
+  it("answers a row it has no clock to describe", () => {
+    assert.equal(
+      decided(pending(shiftByMinutes(NOW, 5)), false),
+      "not_configured",
+    );
+    // A hold that has ended is still a row that needs a timezone to be described in, so the business
+    // comes before the status rather than after it.
+    assert.equal(decided(otherwise("expired"), false), "not_configured");
+  });
+
+  it("calls a hold live only while its expiry is still ahead", () => {
+    assert.equal(decided(pending(shiftByMinutes(NOW, 1))), "live");
+    assert.equal(decided(pending(shiftByMinutes(NOW, -1))), "lapsed");
+  });
+
+  // expireStaleHolds takes a row whose expiry is at or before the instant it is given, so the page has
+  // to call that same row ended: at exactly the expiry the sweep wins and the page agrees with it,
+  // rather than the two answering one moment differently. The database half of this claim is below.
+  it("shares its boundary with the sweep, at the expiry rather than after it", () => {
+    assert.equal(decided(pending(NOW)), "lapsed");
+    assert.equal(decided(pending(new Date(NOW.getTime() + 1))), "live");
+  });
+
+  it("gives a swept row and an unswept one the same answer", () => {
+    assert.equal(decided(otherwise("expired")), "lapsed");
+    assert.equal(decided(pending(shiftByMinutes(NOW, -10))), "lapsed");
+  });
+
+  it("tells a hold somebody let go apart from one that ran out of time", () => {
+    assert.equal(decided(otherwise("cancelled")), "released");
+    assert.notEqual(
+      decided(otherwise("cancelled")),
+      decided(otherwise("expired")),
+    );
+  });
+
+  it("answers a row that became a booking instead of folding it into an ended hold", () => {
+    assert.equal(decided(otherwise("confirmed")), "booked");
+  });
+
+  it("has an answer for every status the column can hold", () => {
+    const statuses = schema.bookings.status.enumValues;
+
+    assert.deepEqual([...statuses].sort(), [
+      "cancelled",
+      "confirmed",
+      "expired",
+      "pending",
+    ]);
+
+    for (const status of statuses) {
+      const row =
+        status === "pending"
+          ? pending(shiftByMinutes(NOW, 5))
+          : otherwise(status);
+
