@@ -412,3 +412,79 @@ describe("the page a hold renders", () => {
       instantOf(DATE, "11:00"),
     );
 
+    assert.deepEqual(await pageFor(row.id), {
+      state: "live",
+      business: { name: "Acceptance Studio", timezone: TIMEZONE },
+      hold: {
+        serviceId: observed.plain.id,
+        serviceName: "Haircut",
+        durationMinutes: 60,
+        price: 120000,
+        currency: "INR",
+        startsAt,
+        endsAt: instantOf(DATE, "11:00"),
+      },
+      date: DATE,
+      zoneLabel: time.zoneLabelFor(TIMEZONE, DATE),
+      heldUntil: holdExpiresAt,
+      // Nothing stored, so nothing carried: the field is null rather than three empty strings, because
+      // a row nobody has typed into yet has no details and an empty string would be a placeholder for
+      // one.
+      customer: null,
+      // No payment row, so no checkout: this is the hold the picker has just made, which is the state
+      // most holds are in and the reason the field is nullable rather than always present.
+      checkout: null,
+    });
+  });
+
+  // The other half of the widened read, and the reason it was widened: a hold that has reached a
+  // payment carries the details its own visitor typed, and the pay step shows them back rather than
+  // asking a second time. What is asserted is that the three arrive exactly as stored — folded,
+  // normalised, the value the booking carries — and that nothing arrived beside them.
+  it("carries the details a submission stored, as the row holds them", async () => {
+    const startsAt = instantOf(DATE, "10:00");
+    const row = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt,
+      endsAt: instantOf(DATE, "11:00"),
+      status: "pending",
+      holdExpiresAt: shiftByMinutes(NOW, 6),
+      customer: {
+        name: "Zephyrine Quorum",
+        email: "zephyrine.quorum@example.com",
+        phone: "+19876500011",
+      },
+    });
+
+    const page = await pageFor(row.id);
+
+    assert.equal(page.state, "live");
+    assert.deepEqual(page.customer, {
+      name: "Zephyrine Quorum",
+      email: "zephyrine.quorum@example.com",
+      phone: "+19876500011",
+    });
+    // And the whole answer is still the same shape it was, so a column added later fails a case rather
+    // than arriving on a page quietly.
+    assert.deepEqual(Object.keys(page).sort(), [
+      "business",
+      "checkout",
+      "customer",
+      "date",
+      "heldUntil",
+      "hold",
+      "state",
+      "zoneLabel",
+    ]);
+  });
+
+  // The address is the only thing standing between a visitor and somebody else's hold, so the page it
+  // opens carries what the picker already showed everybody and nothing that was not on it: no token to
+  // replay, and no buffer to reason about. The three contact values are among what is withheld because
+  // this row has none — a hold the picker has just made has not been typed into — and the case above is
+  // the other half of that claim: a row that has been carries its own visitor's three, and nothing
+  // beside them.
+  it("carries nothing the picker did not already show", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
