@@ -687,3 +687,74 @@ describe("the page a hold renders", () => {
     }
   });
 
+  // Reported once, naming the hold and the stored integer, because the integer belongs where somebody
+  // can act on it and the customer gets the page's own sentence. The booking page summarises a
+  // catalogue; this reads one row, so the finding names that row instead.
+  it("reports a price it cannot divide, and still describes the hold", async () => {
+    const row = await liveHold(
+      observed.token.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "10:30"),
+    );
+
+    const findings = [];
+    const page = await pageFor(row.id, {
+      onUnformattablePrice: (finding) => findings.push(finding),
+    });
+
+    assert.equal(page.state, "live");
+    assert.equal(page.hold.currency, "XYZ");
+    assert.deepEqual(findings, [
+      {
+        holdId: row.id,
+        code: "XYZ",
+        storedPrice: formatStoredPrice(123450, "XYZ"),
+      },
+    ]);
+  });
+
+  it("says nothing about a price it can divide", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+
+    const findings = [];
+
+    await pageFor(row.id, {
+      onUnformattablePrice: (finding) => findings.push(finding),
+    });
+
+    assert.deepEqual(findings, []);
+  });
+
+  // The two halves of one claim, against the same row and the same instant: the sweep takes a hold
+  // whose expiry has arrived, and the page calls that hold ended. Neither is derived from the other, so
+  // this is where they are compared rather than where either is written.
+  it("agrees with the sweep about the instant a hold ends", async () => {
+    const exactlyNow = await liveHold(
+      observed.plain.id,
+      NOW,
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+    const justAfter = await liveHold(
+      observed.plain.id,
+      new Date(NOW.getTime() + 1),
+      instantOf(DATE, "14:00"),
+      instantOf(DATE, "15:00"),
+    );
+
+    assert.equal(decided(pending(NOW)), "lapsed");
+    assert.equal(decided(pending(new Date(NOW.getTime() + 1))), "live");
+
+    const swept = await expireStaleHolds(NOW);
+
+    assert.equal(swept, 1, "only the row at the boundary had arrived");
+
+    const [ended] = await db
+      .select()
+      .from(schema.bookings)
