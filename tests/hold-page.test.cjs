@@ -227,3 +227,73 @@ describe("the state a hold is in, decided from the row and one instant", () => {
           ? pending(shiftByMinutes(NOW, 5))
           : otherwise(status);
 
+      assert.ok(
+        ["live", "lapsed", "released", "booked"].includes(decided(row)),
+        `${status} has no answer`,
+      );
+    }
+  });
+});
+
+describe("an address that is not an identifier", () => {
+  beforeEach(async () => {
+    await db.delete(schema.bookings);
+  });
+
+  // The point is what is not spent: a value the schema refuses matches no row and cannot, so there is
+  // nothing to look up, and looking it up anyway would hand PostgreSQL text it has to fail to cast to
+  // a uuid — a fault where the page owes an answer.
+  it("costs no statement at all", async () => {
+    const { result, statements } = await countedStatements(() =>
+      pageFor("not-a-hold"),
+    );
+
+    assert.deepEqual(result, { state: "unknown" });
+    assert.deepEqual(textsOf(statements), []);
+  });
+
+  it("answers every shape an identifier cannot have the same way", async () => {
+    const shapes = [
+      "",
+      "haircut",
+      "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4be",
+      "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bedd",
+      // The right length in the wrong place: the variant nibble is part of the shape.
+      "1b9d6bcd-bbfd-4b2d-0b5d-ab8dfbbd4bed",
+      "  1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed  ",
+      "%31b9d6bcd",
+    ];
+
+    for (const shape of shapes) {
+      assert.equal(readHoldId(shape).status, "hostile_input", shape);
+      assert.deepEqual(await pageFor(shape), { state: "unknown" }, shape);
+    }
+  });
+
+  it("reads a parameter that is not a string as hostile input rather than as a fault", async () => {
+    const read = readHoldId(["1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"]);
+
+    assert.equal(read.status, "hostile_input");
+    assert.deepEqual(await readHoldPage(read, { now: NOW }), {
+      state: "unknown",
+    });
+  });
+
+  // Postgres compares uuids, not text, so an address that arrives in capitals names the same hold. A
+  // string comparison in the read would answer this one "unknown" and be wrong.
+  it("names the same hold in capitals as in lower case", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+
+    const lower = await pageFor(row.id);
+    const upper = await pageFor(row.id.toUpperCase());
+
+    assert.equal(lower.state, "live");
+    assert.deepEqual(upper, lower);
+  });
+});
+
