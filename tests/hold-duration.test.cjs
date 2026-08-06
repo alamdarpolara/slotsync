@@ -197,3 +197,20 @@ describe("the moment a hold stops being one", () => {
       holdExpiresAt: expiry,
     });
 
+    assert.equal(
+      await expireStaleHolds(new Date("2027-11-07T06:04:59.999Z")),
+      0,
+      "still a hold while the repeated hour is running",
+    );
+    assert.equal((await rowOf(hold)).status, "pending");
+    assert.equal(
+      await expireStaleHolds(new Date("2027-11-07T06:05:00.000Z")),
+      1,
+    );
+
+    const swept = await rowOf(hold);
+
+    assert.equal(swept.status, "expired");
+    assert.equal(swept.holdExpiresAt, null);
+  });
+});
