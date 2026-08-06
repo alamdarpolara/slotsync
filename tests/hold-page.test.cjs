@@ -488,3 +488,75 @@ describe("the page a hold renders", () => {
     const row = await liveHold(
       observed.plain.id,
       shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+    const token = randomUUID();
+
+    await db
+      .update(schema.bookings)
+      .set({ holdToken: token })
+      .where(eq(schema.bookings.id, row.id));
+
+    const page = await pageFor(row.id);
+    const rendered = JSON.stringify(page);
+
+    assert.equal(page.state, "live");
+
+    for (const withheld of [
+      token,
+      row.id,
+      "Acceptance Customer",
+      "customer@example.com",
+      "0000000000",
+      "buffer",
+      "holdToken",
+    ]) {
+      assert.ok(!rendered.includes(withheld), `${withheld} reached the page`);
+    }
+  });
+
+  // The join fetches the service the hold names, and does not filter it: a service retired between the
+  // click and the reload still has a hold on it, and the visitor is looking at that hold rather than at
+  // the catalogue. Answering "unknown" here would be a lie about a row that exists.
+  it("describes a hold on a service the business has since stopped offering", async () => {
+    const row = await liveHold(
+      observed.retired.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+
+    const page = await pageFor(row.id);
+
+    assert.equal(page.state, "live");
+    assert.equal(page.hold.serviceName, "Retired");
+  });
+
+  // The state comes from the hold's own expiry and never from the slot's clock: a time chosen minutes
+  // before it starts is still being held, and saying it had gone by would be a rule the page invented.
+  it("still calls a hold live on a time that has already begun", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 4),
+      shiftByMinutes(NOW, -2),
+      shiftByMinutes(NOW, 58),
+    );
+
+    const page = await pageFor(row.id);
+
+    assert.equal(page.state, "live");
+    assert.equal(page.date, TODAY);
+    assert.deepEqual(page.heldUntil, shiftByMinutes(NOW, 4));
+  });
+
+  it("names no instant for a hold that has ended", async () => {
+    const unswept = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+
+    const page = await pageFor(unswept.id);
+
