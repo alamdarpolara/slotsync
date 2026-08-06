@@ -626,3 +626,64 @@ describe("the page a hold renders", () => {
     );
   });
 
+  it("can name an expiry that falls on the next local date", async () => {
+    const late = instantOf(TODAY, "23:55");
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(late, 10),
+      instantOf(TODAY, "23:00"),
+      instantOf(TODAY, "23:30"),
+    );
+
+    const page = await pageFor(row.id, { now: late });
+
+    assert.equal(page.state, "live");
+    assert.equal(page.date, TODAY);
+    assert.equal(
+      time.utcToLocal(TIMEZONE, page.heldUntil).date,
+      addDays(TODAY, 1),
+      "the hold ends after local midnight",
+    );
+    assert.equal(time.utcToLocal(TIMEZONE, page.heldUntil).time, "00:05");
+  });
+
+  it("says the hold cannot be placed when there is no business to place it in", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+
+    await db.delete(schema.businessSettings);
+
+    try {
+      assert.deepEqual(await pageFor(row.id), { state: "not_configured" });
+    } finally {
+      await seedBusiness(TIMEZONE, INTERVAL);
+    }
+  });
+
+  it("says the same when the timezone is not one Intl knows", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+
+    await db
+      .update(schema.businessSettings)
+      .set({ timezone: "Mars/Olympus" })
+      .where(eq(schema.businessSettings.timezone, TIMEZONE));
+
+    try {
+      assert.deepEqual(await pageFor(row.id), { state: "not_configured" });
+    } finally {
+      await db
+        .update(schema.businessSettings)
+        .set({ timezone: TIMEZONE })
+        .where(eq(schema.businessSettings.timezone, "Mars/Olympus"));
+    }
+  });
+
