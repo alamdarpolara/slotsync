@@ -297,3 +297,73 @@ describe("an address that is not an identifier", () => {
   });
 });
 
+describe("what the read costs", () => {
+  beforeEach(async () => {
+    await db.delete(schema.bookings);
+  });
+
+  // The settings row is read after the hold rather than before it, so an address that names nothing
+  // costs one statement. A missing settings row and an identifier nobody held have to stay two
+  // different answers, which is why the read does not fold them into one query.
+  it("spends one statement on an identifier nobody ever held, and no settings row", async () => {
+    const { result, statements } = await countedStatements(() =>
+      pageFor(NEVER_EXISTED),
+    );
+
+    assert.deepEqual(result, { state: "unknown" });
+    assert.equal(statements.length, 1);
+    assert.match(statements[0].text, /from "bookings"/);
+    assert.equal(matching(statements, /from "business_settings"/), 0);
+  });
+
+  it("spends two on a hold it can describe, the row first and the business second", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+
+    const { result, statements } = await countedStatements(() =>
+      pageFor(row.id),
+    );
+
+    assert.equal(result.state, "live");
+    assert.equal(statements.length, 2);
+    assert.match(statements[0].text, /from "bookings"/);
+    assert.match(statements[1].text, /from "business_settings"/);
+    // One row, one join: the service the hold names is fetched with it rather than after it.
+    assert.equal(matching(statements, /inner join "services"/), 1);
+    assert.equal(matching(statements, /from "services"/), 0);
+  });
+
+  // Not a sweep, not an update to updated_at, not a write of any kind. This is what makes the page
+  // readable as often as a visitor reloads it, and what keeps a read of one hold out of the way of the
+  // writes that contend for the same day.
+  it("writes nothing, whichever state it answers with", async () => {
+    const live = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+    const ended = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      instantOf(DATE, "14:00"),
+      instantOf(DATE, "15:00"),
+    );
+
+    const reads = await countedStatements(async () => [
+      await pageFor(live.id),
+      await pageFor(ended.id),
+      await pageFor(NEVER_EXISTED),
+      await pageFor("not-a-hold"),
+    ]);
+
+    const texts = textsOf(reads.statements);
+
+    assert.ok(texts.length > 0, "nothing was read, so nothing was proved");
+
+    for (const text of texts) {
+      assert.match(text, /^select /i, text);
