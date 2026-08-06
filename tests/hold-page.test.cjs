@@ -367,3 +367,48 @@ describe("what the read costs", () => {
 
     for (const text of texts) {
       assert.match(text, /^select /i, text);
+    }
+  });
+
+  it("reads the clock once, and not at all when the caller pinned it", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+
+    const pinned = await countedClockReads(() => pageFor(row.id));
+
+    assert.equal(pinned.reads, 0, "the caller's instant was enough");
+
+    const unpinned = await countedClockReads(() =>
+      readHoldPage(readHoldId(row.id), { onUnformattablePrice: () => {} }),
+    );
+
+    assert.equal(unpinned.reads, 1, "one read for the whole page");
+    // And the state and the instant it names come from that one read, so they cannot disagree.
+    assert.equal(unpinned.result.state, "live");
+  });
+});
+
+describe("the page a hold renders", () => {
+  beforeEach(async () => {
+    // Payments first: a row references the booking it was made for, so deleting a booking a case left
+    // a payment on would be refused rather than quietly incomplete.
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  // The whole answer, field by field: a deepEqual here is also the claim that there is nothing else in
+  // it, so a column added to the read shows up as a case that fails rather than as a leak.
+  it("describes a hold that is still running", async () => {
+    const startsAt = instantOf(DATE, "10:00");
+    const holdExpiresAt = shiftByMinutes(NOW, 6);
+    const row = await liveHold(
+      observed.plain.id,
+      holdExpiresAt,
+      startsAt,
+      instantOf(DATE, "11:00"),
+    );
+
