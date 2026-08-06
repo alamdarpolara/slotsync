@@ -82,3 +82,80 @@ function pageFor(id, options = {}) {
     ...options,
   });
 }
+
+// A pending row, which is the only kind that carries an expiry: bookings_hold_invariant ties the two,
+// and addBooking writes the column from the status so a case cannot store a row the database refuses.
+// Written with no customer details because that is what a hold the picker has just made looks like —
+// the three columns are filled by a payment, not by a hold — and a fixture that arrived with them would
+// make every case below about a row most holds are not.
+function liveHold(serviceId, expiresAt, startsAt, endsAt) {
+  return addBooking({
+    serviceId,
+    startsAt,
+    endsAt,
+    status: "pending",
+    holdExpiresAt: expiresAt,
+    customer: null,
+  });
+}
+
+// The order references these cases write, each distinct because `payments_provider_order_unique` is a
+// uniqueness over (provider, provider_order_id) and nulls are the only values that never conflict.
+const ORDER_RAZORPAY = "order_holdpage_razorpay";
+const ORDER_STRIPE = "order_holdpage_stripe";
+const ORDER_CLAIMED = "order_holdpage_claimed";
+const ORDER_CAPTURED = "order_holdpage_captured";
+const ORDER_DECLINED = "order_holdpage_declined";
+const ORDER_RETRIED = "order_holdpage_retried";
+
+// A payment row beside a hold, written the way the order path writes one: the amount and the currency
+// come from the row the claim was made against, and `created` is the status a claim commits with.
+function addPayment(
+  bookingId,
+  { provider, orderId, amount, currency, status = "created" },
+) {
+  return db
+    .insert(schema.payments)
+    .values({
+      bookingId,
+      provider,
+      providerOrderId: orderId,
+      amount,
+      currency,
+      status,
+    })
+    .returning();
+}
+
+// The hour after a wall clock, for a fixture that needs two holds on one day without overlapping them.
+const nextHour = (wallClock) =>
+  `${String(Number(wallClock.slice(0, 2)) + 1).padStart(2, "0")}:00`;
+
+const pending = (holdExpiresAt) => ({ status: "pending", holdExpiresAt });
+const otherwise = (status) => ({ status, holdExpiresAt: null });
+const decided = (row, configured = true, now = NOW) =>
+  decideHoldState({ configured, row, now });
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(TIMEZONE, INTERVAL);
+  observed.plain = await addService({
+    name: "Haircut",
+    durationMinutes: 60,
+    price: 120000,
+  });
+  observed.retired = await addService({
+    name: "Retired",
+    durationMinutes: 60,
+    price: 90000,
+    active: false,
+  });
+  // Storable, because the column only asks for three letters, and unshowable, because Intl has no
+  // exponent for a code it does not know.
+  observed.token = await addService({
+    name: "Token",
+    durationMinutes: 30,
+    price: 123450,
+    currency: "XYZ",
+  });
+});
