@@ -560,3 +560,69 @@ describe("the page a hold renders", () => {
 
     const page = await pageFor(unswept.id);
 
+    assert.equal(page.state, "lapsed");
+    assert.equal(
+      page.heldUntil,
+      null,
+      "the row still stores an expiry, and the page still names none",
+    );
+  });
+
+  // Which of these two rows a visitor lands on depends on whether anything read the day in between,
+  // which is an implementation detail rather than a different fact about their hold. So the two pages
+  // are not merely similar, they are the same value.
+  it("cannot tell a visitor whether the sweep has been past", async () => {
+    const startsAt = instantOf(DATE, "10:00");
+    const endsAt = instantOf(DATE, "11:00");
+
+    const unswept = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      startsAt,
+      endsAt,
+    );
+    const swept = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt,
+      endsAt,
+      status: "expired",
+      // The same hold, and so the same details on it: none. Two rows differing in anything but the
+      // sweep would make this a comparison of two holds rather than of one hold two ways, and the case
+      // would pass or fail on a column nobody was asking about.
+      customer: null,
+    });
+
+    assert.notEqual(unswept.id, swept.id);
+    assert.deepEqual(await pageFor(unswept.id), await pageFor(swept.id));
+  });
+
+  // The expiry is ten minutes from the request rather than from the slot, so it lands on the day the
+  // visitor asked and not on the day they asked for. That is the common case, not an edge: a hold made
+  // this evening for a time tomorrow morning ends this evening, and the card has to name both dates or
+  // the one clock on the page reads as belonging to the row underneath it. The rare version of the same
+  // fact is a business whose grid runs to just before midnight — nothing caps the closing hour, and the
+  // interval is only checked positive — where the expiry crosses into the next local date.
+  it("names an expiry that falls on another local date than the slot", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, "10:00"),
+      instantOf(DATE, "11:00"),
+    );
+
+    const page = await pageFor(row.id);
+
+    assert.equal(page.state, "live");
+    assert.equal(page.date, DATE, "the slot's own local date");
+    assert.equal(
+      time.utcToLocal(TIMEZONE, page.heldUntil).date,
+      TODAY,
+      "the expiry is on the day the request was made, five months earlier",
+    );
+    assert.notEqual(
+      time.utcToLocal(TIMEZONE, page.heldUntil).date,
+      page.date,
+      "so the card has two dates to name, and cannot borrow one for the other",
+    );
+  });
+
