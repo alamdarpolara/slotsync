@@ -758,3 +758,69 @@ describe("the page a hold renders", () => {
     const [ended] = await db
       .select()
       .from(schema.bookings)
+      .where(eq(schema.bookings.id, exactlyNow.id));
+    const [running] = await db
+      .select()
+      .from(schema.bookings)
+      .where(eq(schema.bookings.id, justAfter.id));
+
+    assert.equal(ended.status, "expired");
+    assert.equal(running.status, "pending");
+
+    // And the page answers both the same way it answered the rows before the sweep touched them.
+    assert.equal((await pageFor(exactlyNow.id)).state, "lapsed");
+    assert.equal((await pageFor(justAfter.id)).state, "live");
+  });
+});
+
+// The one thing on this page a browser has to be handed rather than shown: what a checkout is opened
+// from. Four conditions decide it and each has its own case, because each is a different reason a
+// control would have nothing to do — and because three of the four describe rows this application can
+// genuinely produce rather than rows a test invented.
+describe("the checkout a hold can open", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  // Two holds in one case have to be at two different hours, because bookings_no_overlap is an
+  // exclusion constraint over the interval a pending row occupies and one service has one grid. So the
+  // hour is a parameter rather than a constant, and the service is the sixty-minute one.
+  const liveWith = async (payment, wallClock = "10:00") => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      instantOf(DATE, wallClock),
+      instantOf(DATE, nextHour(wallClock)),
+    );
+
+    if (payment !== null) {
+      await addPayment(row.id, payment);
+    }
+
+    return row;
+  };
+
+  // The absence first, because it is the state most holds are in and the reason the field is nullable:
+  // a hold the picker has just made has no payment row at all, and the join answers that with nulls
+  // rather than with a second question.
+  it("carries no checkout for a hold that never reached a payment", async () => {
+    const hold = await liveWith(null);
+
+    const page = await pageFor(hold.id);
+
+    assert.equal(page.state, "live");
+    assert.equal(page.checkout, null);
+  });
+
+  it("hands a browser the five values its constructor asks for, and nothing else", async () => {
+    const hold = await liveWith({
+      provider: "razorpay",
+      orderId: ORDER_RAZORPAY,
+      amount: 120000,
+      currency: "INR",
+    });
+
+    const page = await pageFor(hold.id);
+    const checkout = page.checkout;
+
