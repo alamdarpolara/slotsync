@@ -322,3 +322,63 @@ describe("the answer a release gives", () => {
     assert.deepEqual(after.holdExpiresAt, shiftByMinutes(NOW, -5));
   });
 
+  // Which of the two rows a visitor's click lands on depends on whether anything read the day in
+  // between, which is an implementation detail rather than a different fact about their hold.
+  it("cannot tell whether the sweep has been past", async () => {
+    const unswept = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      at("10:00"),
+      at("11:00"),
+    );
+    const swept = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: at("14:00"),
+      endsAt: at("15:00"),
+      status: "expired",
+    });
+
+    assert.deepEqual(
+      await released({ holdId: unswept.id }),
+      await released({ holdId: swept.id }),
+    );
+  });
+
+  it("answers an identifier nobody ever held as unknown", async () => {
+    assert.deepEqual(await released({ holdId: NEVER_EXISTED }), {
+      status: "unknown",
+    });
+    assert.equal((await counts()).bookings, 0);
+  });
+
+  // The one status this feature cannot write, answered rather than folded in: cancelling a booking would
+  // be the destructive thing a release could do, and "your hold has ended" would be a lie about a time
+  // somebody has.
+  it("answers a booking as booked, and leaves it a booking", async () => {
+    const row = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: at("10:00"),
+      endsAt: at("11:00"),
+      status: "confirmed",
+    });
+
+    assert.deepEqual(await released({ holdId: row.id }), {
+      status: "already_ended",
+      state: "booked",
+    });
+
+    const after = await oneRow(row.id);
+
+    assert.equal(after.status, "confirmed");
+    assert.equal(
+      after.customerEmail,
+      "customer@example.com",
+      "the row was not touched",
+    );
+  });
+
+  // Every status the column can hold, and the answer each one gets. Written out rather than looped over
+  // a list of expectations, so a fifth status arrives as a case that fails instead of as a silent gap.
+  it("has an answer for every status the column can hold", async () => {
+    const window = { startsAt: at("10:00"), endsAt: at("11:00") };
+
