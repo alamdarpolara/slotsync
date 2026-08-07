@@ -79,3 +79,60 @@ async function clearDay() {
   ]);
 }
 
+// A pending row, which is the only kind that carries an expiry: bookings_hold_invariant ties the two,
+// and addBooking writes the column from the status so a case cannot store a row the database refuses.
+function liveHold(serviceId, expiresAt, startsAt, endsAt) {
+  return addBooking({
+    serviceId,
+    startsAt,
+    endsAt,
+    status: "pending",
+    holdExpiresAt: expiresAt,
+  });
+}
+
+const oneRow = async (id) => {
+  const [row] = await db
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.id, id));
+
+  return row;
+};
+
+// The day as /book reads it: the same call the page makes, with the same pinned instant, reduced to the
+// instants it offers. A held time is not offered at all — the grid hides it rather than labelling it — so
+// presence in this list is the whole of "the time is back".
+async function offeredOn(date = DATE) {
+  const page = await readBookingPage(
+    readBookQuery({ service: observed.plain.id, date }),
+    { now: NOW, onDegraded: () => {} },
+  );
+
+  assert.equal(
+    page.state,
+    "slots",
+    "the fixture day has to be one with times on it",
+  );
+
+  return page.slots.map((slot) => slot.startsAt.toISOString());
+}
+
+const offered = (list, wallClock) => list.includes(at(wallClock).toISOString());
+
+// Where the visitor is sent. The action returns nothing on any path, so a return is a failure; what
+// arrives instead is Next's own control-flow error, whose digest carries the location.
+async function posted(form) {
+  const error = await release(form).then(
+    () => null,
+    (thrown) => thrown,
+  );
+
+  assert.ok(error !== null, "the action returned instead of redirecting");
+
+  const digest = String(error.digest);
+
+  assert.match(digest, /^NEXT_REDIRECT;/, digest);
+
+  return digest.split(";")[2];
+}
