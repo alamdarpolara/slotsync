@@ -456,3 +456,76 @@ describe("the answer a release gives", () => {
     assert.deepEqual(
       textsOf(freeing.statements).map((text) => text.slice(0, 6)),
       ["update"],
+    );
+    assert.deepEqual(
+      textsOf(explaining.statements).map((text) => text.slice(0, 6)),
+      ["update", "select"],
+    );
+    assert.deepEqual(
+      textsOf(unknown.statements).map((text) => text.slice(0, 6)),
+      ["update", "select"],
+    );
+
+    // Nothing else runs: no settings row, no service row, no sweep and no lock, because a release
+    // renders nothing and contends for nothing.
+    assert.equal(explaining.statements.length, 2);
+    assert.equal(unknown.statements.length, 2);
+  });
+
+  // A pinned instant decides the answer, and the one clock read that still happens is not part of the
+  // decision: it is the schema's $onUpdate filling updated_at while the statement is built. The row is
+  // arranged so the two clocks disagree about it — five minutes before the pinned instant, five weeks
+  // after the real one — which makes "the pin decided" an observation rather than a claim.
+  it("decides from the caller's instant, and reads the clock only to date the row", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    assert.ok(
+      row.holdExpiresAt > new Date(),
+      "the fixture has to be live against the real clock, or the pin proves nothing",
+    );
+
+    const pinned = await countedClockReads(() => released({ holdId: row.id }));
+
+    assert.equal(pinned.result.status, "already_ended");
+    assert.equal(
+      (await oneRow(row.id)).status,
+      "pending",
+      "the pin refused it",
+    );
+    assert.equal(pinned.reads, 1);
+
+    // And that read is the statement's own timestamp rather than the release asking what time it is:
+    // the select that explains a refusal reads no clock at all.
+    const explained = await countedClockReads(() => getBookingStatus(row.id));
+
+    assert.equal(explained.reads, 0);
+    assert.equal(explained.result, "pending");
+
+    // Unpinned, the same row is live: the real clock is five weeks short of its expiry, so the release
+    // takes it. Two reads now — the decision's and the row's.
+    const unpinned = await countedClockReads(() =>
+      releaseHold({ holdId: row.id }),
+    );
+
+    assert.equal(unpinned.reads, 2);
+    assert.equal(unpinned.result.status, "released");
+    assert.equal((await oneRow(row.id)).status, "cancelled");
+  });
+});
+
+describe("the day after a release", () => {
+  beforeEach(clearDay);
+
+  // The proof a release owes. Not the redirect, not the row and not the count: the same read the page
+  // makes, run again, offering the time it was hiding.
+  it("offers the freed time on the very next read of the day", async () => {
+    assert.ok(
+      offered(await offeredOn(), "10:00"),
+      "the fixture starts with the time free",
+    );
+
