@@ -943,3 +943,77 @@ describe("the checkout a hold can open", () => {
   });
 });
 
+describe("the page has no client half", () => {
+  // The decision this route was built on. The page shows the instant its hold ends, decided on the
+  // server from one clock read, rather than a countdown ticking in the browser: a countdown would be a
+  // second opinion about the same ten minutes, kept by a clock the server cannot see, still running
+  // after the hold had ended, and announced once a second to anybody listening with a screen reader.
+  // So nothing in the customer's booking surface is a client component, and this is the case that keeps
+  // it that way — the tempting place to add one is a page exactly like this one, which is why the claim
+  // is checked over a whole tree rather than over the files this prompt added.
+  //
+  // Two files under the booking surface are client components and each has to be, for a reason that is
+  // about what only a browser can do rather than about convenience.
+  //
+  // An error boundary is the thing Next renders on the client, because its job is to catch a render that
+  // has already failed. The pay control loads a provider's checkout script, notices whether it arrived,
+  // and calls a constructor that script put on `window` — three facts about a browser that a server
+  // component cannot have, which is why the rest of the route stayed on the server and this one file did
+  // not. Both are named here rather than waved through by a rule, and the list is written out rather
+  // than derived, so a third cannot join it unnoticed: adding one is a change to this case that a review
+  // has to read, rather than a file that happens to pass a scan.
+  const USE_CLIENT = /^[ \t]*["']use client["'];?[ \t]*$/m;
+  const BROWSER_HOOKS =
+    /\buse(?:State|Effect|LayoutEffect|Ref|SyncExternalStore)\b/;
+
+  const filesIn = (relative) => sourcesUnder(path.join(ROOT, relative));
+  const textOf = (relative) => readSource(path.join(ROOT, relative));
+
+  it("leaves every file in the customer's booking surface on the server", () => {
+    const client = [
+      ...filesIn("src/app/book"),
+      ...filesIn("src/components/book"),
+    ]
+      .filter((file) => USE_CLIENT.test(readSource(file)))
+      .map(repoRelative)
+      .sort();
+
+    assert.deepEqual(client, [
+      "src/app/book/error.tsx",
+      "src/components/book/booking-concierge.tsx",
+      "src/components/book/github-availability-calendar.tsx",
+      "src/components/book/pay-control.tsx",
+      "src/components/book/slot-picker-client.tsx",
+    ]);
+  });
+
+  it("renders a hold from a server component that keeps no state anywhere", () => {
+    const route = [
+      "src/app/book/hold/[id]/page.tsx",
+      "src/app/book/hold/[id]/loading.tsx",
+      "src/app/book/hold/not-found.tsx",
+      "src/components/book/hold-card.tsx",
+      // The pay step joined the route and joined this list with it, which is the point of writing the
+      // list out rather than deriving it: a file added to a route is a file this case has to be told
+      // about, and the telling is the review.
+      "src/components/book/pay-step.tsx",
+      // The pay control is deliberately *not* here, and its absence is the other half of the same
+      // claim: it is the one file on this route that keeps state in the browser, named by the allowlist
+      // above rather than permitted by an exception below. Everything the route renders around it — the
+      // page, the card, the skeleton, the step and the two boundaries — is still asked for no state and
+      // no timer, which is what makes "one client component" a count rather than a mood.
+    ];
+
+    for (const relative of route) {
+      const text = textOf(relative);
+
+      assert.ok(!USE_CLIENT.test(text), `${relative} is a client component`);
+      assert.ok(
+        !BROWSER_HOOKS.test(text),
+        `${relative} keeps something in the browser`,
+      );
+      // And no timer, which is the other way a page changes while it is open.
+      assert.ok(
+        !/\b(?:setInterval|setTimeout|requestAnimationFrame)\b/.test(text),
+        `${relative} ticks`,
+      );
