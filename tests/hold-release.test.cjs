@@ -198,3 +198,64 @@ describe("the statement that lets a hold go", () => {
 
     const counted = await countedStatements(() => cancelLiveHold(row.id, NOW));
 
+    assert.equal(counted.result, 1, "one row was cancelled");
+    assert.equal(
+      counted.statements.length,
+      1,
+      textsOf(counted.statements).join("\n"),
+    );
+    assert.match(counted.statements[0].text, /^update /i);
+
+    const after = await oneRow(row.id);
+
+    assert.equal(after.status, "cancelled");
+    assert.equal(after.holdExpiresAt, null);
+    // And the row says when it changed, which is what an owner reading a cancelled row has to go on.
+    assert.ok(after.updatedAt > after.createdAt, "updated_at did not move");
+  });
+
+  // The reason the WHERE carries the expiry and not only the status: a row whose minutes have gone by is
+  // still pending until something sweeps it, and cancelling it would be an answer that depends on
+  // whether a read of the day happened to run first.
+  it("leaves a hold whose minutes have gone by exactly as it was", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    assert.equal(await cancelLiveHold(row.id, NOW), 0);
+
+    const after = await oneRow(row.id);
+
+    assert.equal(after.status, "pending");
+    assert.deepEqual(after.holdExpiresAt, shiftByMinutes(NOW, -5));
+  });
+
+  // The boundary is the sweep's, and this is where the two are compared rather than where either is
+  // written: at the expiry itself the sweep wins, so the release agrees with it instead of racing it.
+  it("shares its boundary with the sweep, at the expiry rather than after it", async () => {
+    const atTheBoundary = await liveHold(
+      observed.plain.id,
+      NOW,
+      at("10:00"),
+      at("11:00"),
+    );
+    const justAfter = await liveHold(
+      observed.plain.id,
+      new Date(NOW.getTime() + 1),
+      at("14:00"),
+      at("15:00"),
+    );
+
+    assert.equal(await cancelLiveHold(atTheBoundary.id, NOW), 0);
+    assert.equal(await cancelLiveHold(justAfter.id, NOW), 1);
+
+    // And the sweep, run at the same instant, takes the one row the release declined — the two halves
+    // of one boundary, neither derived from the other.
+    assert.equal(await expireStaleHolds(NOW), 1);
+    assert.equal((await oneRow(atTheBoundary.id)).status, "expired");
+    assert.equal((await oneRow(justAfter.id)).status, "cancelled");
+  });
+
