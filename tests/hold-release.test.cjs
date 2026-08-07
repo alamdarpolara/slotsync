@@ -666,3 +666,71 @@ describe("the day after a release", () => {
     );
 
     const second = await hold(at("10:00"));
+
+    assert.equal(
+      second.status,
+      "held",
+      "the time was free again, so the token could take it",
+    );
+    assert.notEqual(second.hold.id, first.hold.id);
+    assert.equal((await counts()).bookings, 2);
+
+    const [letGo, heldAgain] = await db
+      .select({
+        status: schema.bookings.status,
+        holdToken: schema.bookings.holdToken,
+      })
+      .from(schema.bookings)
+      .orderBy(schema.bookings.createdAt);
+
+    assert.equal(letGo.status, "cancelled");
+    assert.equal(heldAgain.status, "pending");
+    assert.equal(
+      letGo.holdToken,
+      token,
+      "the released row kept the token it was held with",
+    );
+    assert.equal(heldAgain.holdToken, token);
+  });
+});
+
+describe("the form that lets a hold go", () => {
+  beforeEach(clearDay);
+
+  it("sends the visitor back to the day the hold was on", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      fromNow(5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    const location = await posted(formFor(row.id));
+
+    assert.equal(
+      location,
+      bookHref({ service: observed.plain.id, date: DATE }),
+    );
+    assert.equal((await oneRow(row.id)).status, "cancelled");
+  });
+
+  // The day is where a visitor who let go of a time looks for it, but it is not the proof of anything:
+  // the redirect carries the service and the date the form carried, and the release is decided by the
+  // identifier alone. Pinned so the two cannot be confused for one another.
+  it("releases the hold the identifier names, whichever day the form asks to be sent to", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      fromNow(5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    const location = await posted(formFor(row.id, { date: OTHER_DATE }));
+
+    assert.equal(
+      location,
+      bookHref({ service: observed.plain.id, date: OTHER_DATE }),
+    );
+    assert.equal((await oneRow(row.id)).status, "cancelled");
+  });
+
