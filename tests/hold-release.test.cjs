@@ -14,3 +14,68 @@ const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { after, before, beforeEach, describe, it } = require("node:test");
 const { eq } = require("drizzle-orm");
+
+const {
+  addBooking,
+  addService,
+  close,
+  counts,
+  db,
+  emptyEveryTable,
+  schema,
+  seedBusiness,
+  time,
+} = require("./support/harness.cjs");
+const {
+  countedStatements,
+  textsOf,
+} = require("./support/count-statements.cjs");
+const { countedClockReads } = require("./support/count-clock-reads.cjs");
+const { ROOT, readSource } = require("./support/sources.cjs");
+
+const { release } = require("@/app/book/actions/release");
+const {
+  cancelLiveHold,
+  expireStaleHolds,
+  getBookingStatus,
+} = require("@/db/queries/bookings");
+const { shiftByMinutes } = require("@/lib/ranges");
+const { bookHref, holdHref } = require("@/lib/links");
+const { readBookingPage } = require("@/services/booking");
+const { holdSlot, releaseHold } = require("@/services/hold");
+const { readBookQuery } = require("@/validation/book");
+
+const TIMEZONE = "America/New_York";
+const INTERVAL = 30;
+const DATE = "2027-06-15";
+const OTHER_DATE = "2027-06-16";
+// The same pin the hold page's suite uses: 19:00 on the last day of 2026 where the business is, and the
+// first of January in UTC. Six months before the day being asked about, so every slot on it is ahead of
+// the instant the grid is read at.
+const NOW = new Date("2027-01-01T00:00:00.000Z");
+const NEVER_EXISTED = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed";
+
+// Derived from the calendar rather than hardcoded, so the fixture follows the date.
+const WEEKDAY = new Date(`${DATE}T12:00:00Z`).getUTCDay();
+const OTHER_WEEKDAY = new Date(`${OTHER_DATE}T12:00:00Z`).getUTCDay();
+
+const observed = {};
+
+const instantOf = (date, wallClock) =>
+  time.localToUtc(TIMEZONE, date, wallClock).instant;
+const at = (wallClock) => instantOf(DATE, wallClock);
+
+// The action reads the real clock, because a server action has no caller to pin one for it. Its rows
+// therefore have to be live against now rather than against NOW.
+const fromNow = (minutes) => new Date(Date.now() + minutes * 60_000);
+
+async function clearDay() {
+  await db.delete(schema.bookings);
+  await db.delete(schema.dateExceptions);
+  await db.delete(schema.weeklyHours);
+  await db.insert(schema.weeklyHours).values([
+    { weekday: WEEKDAY, opens: "09:00", closes: "18:00" },
+    { weekday: OTHER_WEEKDAY, opens: "09:00", closes: "18:00" },
+  ]);
+}
+
