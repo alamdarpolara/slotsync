@@ -529,3 +529,67 @@ describe("the day after a release", () => {
       "the fixture starts with the time free",
     );
 
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    assert.ok(
+      !offered(await offeredOn(), "10:00"),
+      "a held time is not offered",
+    );
+
+    const outcome = await releaseHold({ holdId: row.id }, { now: NOW });
+
+    assert.equal(outcome.status, "released");
+
+    const afterRelease = await offeredOn();
+
+    assert.ok(offered(afterRelease, "10:00"), "the time came back");
+    // And only that time moved: the rest of the day is the same list it was.
+    assert.equal(afterRelease.length, 17, afterRelease.join(", "));
+  });
+
+  // The other way a time comes back, so the case above is not read as the only one. It needs no click
+  // and no separate sweep either: reading the day expires lapsed holds inside its own transaction before
+  // it works out what is free, so the read that discovers a hold has ended is the read that offers the
+  // time again. Which is also why a release cannot be made to look like the reason a time came back.
+  it("offers a time back when its minutes are up, with no release involved", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    assert.ok(
+      offered(await offeredOn(), "10:00"),
+      "the time came back on the read that swept it",
+    );
+
+    const after = await oneRow(row.id);
+
+    assert.equal(after.status, "expired", "and the row says why");
+    assert.equal(after.holdExpiresAt, null);
+
+    // Nobody released anything, and a release of the swept row would say so rather than claim the row.
+    assert.deepEqual(await releaseHold({ holdId: row.id }, { now: NOW }), {
+      status: "already_ended",
+      state: "lapsed",
+    });
+  });
+
+  // What freeing a time is for. The exclusion constraint runs over pending and confirmed rows only, so a
+  // cancelled one has to stop blocking — asserted by taking the slot again through the shipped path
+  // rather than by inserting a row behind it, because a hold that succeeds is the fact a visitor cares
+  // about and a raw insert would only prove the constraint's own WHERE.
+  it("lets somebody else hold the same time afterwards", async () => {
+    const first = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      at("10:00"),
+      at("11:00"),
+    );
+
