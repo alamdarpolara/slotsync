@@ -1017,3 +1017,45 @@ describe("the page has no client half", () => {
         !/\b(?:setInterval|setTimeout|requestAnimationFrame)\b/.test(text),
         `${relative} ticks`,
       );
+    }
+  });
+
+  // A scan is satisfied by deleting what it looks for, so here is what stands in place of a client
+  // half: the address is the state, asking again is a request rather than an interval, and the one thing
+  // a visitor can do — choose a time — is a form posting to a server action, which works with
+  // JavaScript off and replays one token by construction.
+  it("asks again with a request, and chooses with a form", () => {
+    assert.match(
+      textOf("src/app/book/hold/[id]/page.tsx"),
+      /await connection\(\)/,
+      "the page answers at request time",
+    );
+    assert.match(
+      textOf("src/app/book/hold/[id]/page.tsx"),
+      /readHoldPage/,
+      "the page reads the hold rather than being told it",
+    );
+    assert.match(
+      textOf("src/components/book/slot-list.tsx"),
+      /<form action=/,
+      "choosing a time posts to a server action",
+    );
+    assert.match(
+      textOf("src/components/book/pay-step.tsx"),
+      /<form action=/,
+      "paying posts to one too, so the step works with JavaScript off",
+    );
+    // The pay step's fields are named by label elements rather than by placeholders, which is what the
+    // markup cases in pay-page.test.cjs assert the association of and what a screen reader reads.
+    assert.match(
+      textOf("src/components/book/pay-step.tsx"),
+      /htmlFor=\{id\}/,
+      "each field is named by a label",
+    );
+    assert.match(
+      textOf("src/components/book/hold-card.tsx"),
+      /bookHref/,
+      "the way back is a link, so it survives a reload and a copied address",
+    );
+  });
+});
