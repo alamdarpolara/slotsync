@@ -259,3 +259,66 @@ describe("the statement that lets a hold go", () => {
     assert.equal((await oneRow(justAfter.id)).status, "cancelled");
   });
 
+  it("cancels nothing for an identifier nobody ever held", async () => {
+    await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    assert.equal(await cancelLiveHold(NEVER_EXISTED, NOW), 0);
+    assert.equal(
+      (await counts()).bookings,
+      1,
+      "the row that does exist was left alone",
+    );
+  });
+});
+
+describe("the answer a release gives", () => {
+  beforeEach(clearDay);
+
+  const released = (input, options = {}) =>
+    releaseHold(input, { now: NOW, ...options });
+
+  it("releases a hold that is still running", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    assert.deepEqual(await released({ holdId: row.id }), {
+      status: "released",
+      holdId: row.id,
+    });
+
+    const after = await oneRow(row.id);
+
+    assert.equal(after.status, "cancelled");
+    assert.equal(after.holdExpiresAt, null);
+  });
+
+  // "That hold has ended" and "that hold was let go" are different sentences, and the hold page has one
+  // for each, so a release that changed nothing owes the visitor the reason rather than a shrug.
+  it("answers a hold that ran out of minutes as ended, and does not cancel it", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    assert.deepEqual(await released({ holdId: row.id }), {
+      status: "already_ended",
+      state: "lapsed",
+    });
+
+    const after = await oneRow(row.id);
+
+    assert.equal(after.status, "pending", "the row was not rewritten");
+    assert.deepEqual(after.holdExpiresAt, shiftByMinutes(NOW, -5));
+  });
+
