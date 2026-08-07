@@ -136,3 +136,65 @@ async function posted(form) {
 
   return digest.split(";")[2];
 }
+
+// The form the hold card renders: the identifier, and the service and date the card was given to send
+// the visitor back to.
+function formFor(holdId, over = {}) {
+  const form = new FormData();
+
+  form.set("holdId", over.holdId ?? holdId);
+  form.set("serviceId", over.serviceId ?? observed.plain.id);
+  form.set("date", over.date ?? DATE);
+
+  return form;
+}
+
+// Warnings the action reports, collected rather than printed: a refused form has to turn up somewhere,
+// and the log is that somewhere.
+async function warned(run) {
+  const warnings = [];
+  const original = console.warn;
+
+  console.warn = (...parts) => warnings.push(parts.join(" "));
+
+  try {
+    return { result: await run(), warnings };
+  } finally {
+    console.warn = original;
+  }
+}
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(TIMEZONE, INTERVAL);
+
+  observed.plain = await addService({
+    name: "Haircut",
+    durationMinutes: 60,
+    price: 120000,
+  });
+
+  await clearDay();
+});
+
+after(async () => {
+  await emptyEveryTable();
+  await close();
+});
+
+describe("the statement that lets a hold go", () => {
+  beforeEach(clearDay);
+
+  // One statement, and the two columns the invariant ties together move in it: a status with no expiry
+  // beside it is a row the database refuses, so clearing one without the other is not a slower way to
+  // write this, it is a way that cannot be written at all.
+  it("cancels a live hold and clears its expiry in the same statement", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    const counted = await countedStatements(() => cancelLiveHold(row.id, NOW));
+
