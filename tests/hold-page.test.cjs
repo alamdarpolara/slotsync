@@ -895,3 +895,51 @@ describe("the checkout a hold can open", () => {
     assert.equal(page.checkout, null);
   });
 
+  // A declined attempt is a record rather than a claim, so it must not be what the page opens from —
+  // and the retry beside it must be, because that is the row the customer's second click made. Both
+  // halves are asserted here since either alone would pass with a join predicate that read the wrong row.
+  it("reads the retry and not the attempt that was declined", async () => {
+    const declined = await liveWith({
+      provider: "razorpay",
+      orderId: ORDER_DECLINED,
+      amount: 120000,
+      currency: "INR",
+      status: "failed",
+    });
+    const retried = await liveWith(
+      {
+        provider: "razorpay",
+        orderId: ORDER_RETRIED,
+        amount: 120000,
+        currency: "INR",
+      },
+      "12:00",
+    );
+
+    assert.equal((await pageFor(declined.id)).checkout, null);
+    assert.equal((await pageFor(retried.id)).checkout.orderId, ORDER_RETRIED);
+  });
+
+  // The join is in the same statement as the hold, which is what keeps this page at two statements
+  // however far a hold has got. A second query for the payment would have made it three and spent a
+  // round trip on every hold that never reached a pay step — which is nearly all of them.
+  it("costs no statement to learn whether an order exists", async () => {
+    const hold = await liveWith({
+      provider: "razorpay",
+      orderId: ORDER_CLAIMED,
+      amount: 120000,
+      currency: "INR",
+    });
+
+    const { result, statements } = await countedStatements(() =>
+      pageFor(hold.id),
+    );
+
+    assert.equal(result.state, "live");
+    assert.equal(result.checkout.orderId, ORDER_CLAIMED);
+    assert.equal(statements.length, 2, textsOf(statements).join(" | "));
+    assert.equal(matching(statements, /from "payments"/), 0);
+    assert.equal(matching(statements, /left join "payments"/), 1);
+  });
+});
+
