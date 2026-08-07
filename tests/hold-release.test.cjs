@@ -593,3 +593,76 @@ describe("the day after a release", () => {
       at("11:00"),
     );
 
+    const refused = await holdSlot(
+      {
+        serviceId: observed.plain.id,
+        startsAt: at("10:00"),
+        holdToken: randomUUID(),
+      },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    // Not just_taken: the grid hides a time that is being held, so a second hold of it is refused as a
+    // time this day does not offer. just_taken is the race answer, for a form rendered before the first
+    // hold landed — which is Prompt 17's case rather than this one.
+    assert.equal(refused.status, "refused", "the time was held");
+    assert.equal(refused.reason, "slot_not_offered");
+
+    assert.equal(
+      (await releaseHold({ holdId: first.id }, { now: NOW })).status,
+      "released",
+    );
+
+    const second = await holdSlot(
+      {
+        serviceId: observed.plain.id,
+        startsAt: at("10:00"),
+        holdToken: randomUUID(),
+      },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(second.status, "held");
+    assert.notEqual(
+      second.hold.id,
+      first.id,
+      "a new row, not the old one revived",
+    );
+    assert.equal((await counts()).bookings, 2);
+
+    // Two rows on one window is exactly what the constraint allows: one cancelled, one pending.
+    const [letGo, held] = await db
+      .select({ status: schema.bookings.status })
+      .from(schema.bookings)
+      .orderBy(schema.bookings.createdAt);
+
+    assert.equal(letGo.status, "cancelled");
+    assert.equal(held.status, "pending");
+  });
+
+  // The token makes one submit one hold, and a release ends that hold rather than the token's meaning:
+  // a visitor who lets go and then chooses the same time again is making a new choice, so the same
+  // token has to be able to hold the slot a second time. The unique index is partial over pending rows
+  // only, which is what allows it, and the cancelled row keeps the token it was held with so the two
+  // rows can be told apart afterwards.
+  it("lets the same token hold the time again, as a new hold", async () => {
+    const token = randomUUID();
+    const hold = (startsAt) =>
+      holdSlot(
+        { serviceId: observed.plain.id, startsAt, holdToken: token },
+        { now: NOW, onInconsistency: () => {} },
+      );
+
+    const first = await hold(at("10:00"));
+
+    assert.equal(first.status, "held");
+
+    // Posted twice, one hold: the token doing the job it exists for.
+    assert.equal((await hold(at("10:00"))).hold.id, first.hold.id);
+
+    assert.equal(
+      (await releaseHold({ holdId: first.hold.id }, { now: NOW })).status,
+      "released",
+    );
+
+    const second = await hold(at("10:00"));
