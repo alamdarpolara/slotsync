@@ -382,3 +382,77 @@ describe("the answer a release gives", () => {
   it("has an answer for every status the column can hold", async () => {
     const window = { startsAt: at("10:00"), endsAt: at("11:00") };
 
+    const pending = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      window.startsAt,
+      window.endsAt,
+    );
+    const ended = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      at("14:00"),
+      at("15:00"),
+    );
+    const swept = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: at("16:00"),
+      endsAt: at("17:00"),
+      status: "expired",
+    });
+    const letGo = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(OTHER_DATE, "10:00"),
+      endsAt: instantOf(OTHER_DATE, "11:00"),
+      status: "cancelled",
+    });
+    const booked = await addBooking({
+      serviceId: observed.plain.id,
+      startsAt: instantOf(OTHER_DATE, "14:00"),
+      endsAt: instantOf(OTHER_DATE, "15:00"),
+      status: "confirmed",
+    });
+
+    assert.deepEqual(
+      [
+        (await released({ holdId: pending.id })).status,
+        (await released({ holdId: ended.id })).state,
+        (await released({ holdId: swept.id })).state,
+        (await released({ holdId: letGo.id })).state,
+        (await released({ holdId: booked.id })).state,
+        (await released({ holdId: NEVER_EXISTED })).status,
+      ],
+      ["released", "lapsed", "lapsed", "released", "booked", "unknown"],
+    );
+  });
+
+  // One statement for the thing a release is for, and one more only when it has to say why it did
+  // nothing. The cancel is read after rather than before, so the common case — a visitor letting go of
+  // the hold they are looking at — never reads a row it is about to change.
+  it("spends one statement on a hold it releases, and two on one it cannot", async () => {
+    const live = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, 5),
+      at("10:00"),
+      at("11:00"),
+    );
+    const ended = await liveHold(
+      observed.plain.id,
+      shiftByMinutes(NOW, -5),
+      at("14:00"),
+      at("15:00"),
+    );
+
+    const freeing = await countedStatements(() =>
+      released({ holdId: live.id }),
+    );
+    const explaining = await countedStatements(() =>
+      released({ holdId: ended.id }),
+    );
+    const unknown = await countedStatements(() =>
+      released({ holdId: NEVER_EXISTED }),
+    );
+
+    assert.deepEqual(
+      textsOf(freeing.statements).map((text) => text.slice(0, 6)),
+      ["update"],
