@@ -555,3 +555,78 @@ describe("a hold that does not happen", () => {
     assert.equal((await counts()).bookings, 0);
   });
 
+  it("reports the last slot going as just_taken, which is the only reason that means it", async () => {
+    await resetDay();
+
+    // Nine offered hours, nine confirmed bookings: the day is full and every start in it is taken.
+    for (let hour = 9; hour <= 17; hour += 1) {
+      const opens = `${String(hour).padStart(2, "0")}:00`;
+      const closes = `${String(hour + 1).padStart(2, "0")}:00`;
+
+      await addBooking({
+        serviceId: observed.hour.id,
+        startsAt: at(opens),
+        endsAt: at(closes),
+        status: "confirmed",
+      });
+    }
+
+    const read = await readSlots(
+      { serviceId: observed.hour.id, date: DATE },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(read.ok, true);
+    assert.deepEqual(read.data, { slots: [], empty: "fully_booked" });
+
+    const result = await hold(at("14:00"));
+
+    assert.equal(result.status, "refused");
+    assert.equal(result.reason, "just_taken");
+    assert.equal((await counts()).bookings, 9);
+  });
+
+  it("honours the buffer on the insert path, in both directions", async () => {
+    await resetDay();
+
+    const first = await holdSlot(
+      {
+        serviceId: observed.buffered.id,
+        startsAt: at("09:00"),
+        holdToken: newToken(),
+      },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(first.status, "held");
+    assert.deepEqual(first.hold.endsAt, at("10:00"));
+
+    // Inside the 120 minutes of buffer that follow it: never offered, so never held. The constraint
+    // is blind to buffers, which is exactly why the grid is asked again here rather than trusted.
+    for (const wallClock of ["10:00", "11:00", "11:30"]) {
+      const refused = await holdSlot(
+        {
+          serviceId: observed.buffered.id,
+          startsAt: at(wallClock),
+          holdToken: newToken(),
+        },
+        { now: NOW, onInconsistency: () => {} },
+      );
+
+      assert.equal(refused.reason, "slot_not_offered", `${wallClock} was held`);
+    }
+
+    // Exactly at the edge, where the half-open ranges stop touching: offered and held.
+    const edge = await holdSlot(
+      {
+        serviceId: observed.buffered.id,
+        startsAt: at("12:00"),
+        holdToken: newToken(),
+      },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(edge.status, "held");
+    assert.equal((await counts()).bookings, 2);
+  });
+
