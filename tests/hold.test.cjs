@@ -285,3 +285,69 @@ describe("two holds that contend", () => {
     assert.ok(b.some((date) => a.has(date)));
   });
 
+  it("covers every local date its own row touches, whichever M it read", () => {
+    // The containment the sufficiency argument rests on, checked rather than assumed: whatever the
+    // widest buffer, the key set includes the dates of the row itself. The row spans local midnight,
+    // because a row inside one date would prove nothing — one key would cover it by accident.
+    const startsAt = instantIn(NEW_YORK, "2027-06-14", "23:30");
+    const endsAt = instantIn(NEW_YORK, "2027-06-15", "00:30");
+    const rowDates = [
+      time.utcToLocal(NEW_YORK, startsAt).date,
+      time.utcToLocal(NEW_YORK, new Date(endsAt.getTime() - 1)).date,
+    ];
+
+    assert.deepEqual(rowDates, ["2027-06-14", "2027-06-15"]);
+
+    for (const widestBufferMinutes of [0, 15, 30, 120, 1440]) {
+      const dates = new Set(keysFor(startsAt, endsAt, widestBufferMinutes));
+
+      for (const date of rowDates) {
+        assert.ok(
+          dates.has(date),
+          `M=${widestBufferMinutes} left ${date} out of ${[...dates].join(", ")}`,
+        );
+      }
+    }
+  });
+});
+
+// -----------------------------------------------------------------------------------------------
+// The write path, against the live database.
+// -----------------------------------------------------------------------------------------------
+
+const DATE = "2027-06-15";
+const SUNDAY = "2027-06-20";
+const INTERVAL = 30;
+
+// Derived from the calendar rather than hardcoded, so the fixture follows the date.
+const WEEKDAY = new Date(`${DATE}T12:00:00Z`).getUTCDay();
+
+// Ahead of every date asked about, so nothing is in the past unless a case pins a later clock.
+const NOW = new Date("2027-01-01T00:00:00.000Z");
+
+const observed = {};
+
+const at = (wallClock, date = DATE) => instantIn(NEW_YORK, date, wallClock);
+const newToken = () => randomUUID();
+
+async function setHours(weekday, opens, closes) {
+  await db.delete(schema.weeklyHours);
+  await db.insert(schema.weeklyHours).values({ weekday, opens, closes });
+}
+
+async function resetDay() {
+  await db.delete(schema.bookings);
+  await db.delete(schema.dateExceptions);
+  await setHours(WEEKDAY, "09:00", "18:00");
+}
+
+const hold = (startsAt, over = {}) =>
+  holdSlot(
+    {
+      serviceId: observed.hour.id,
+      startsAt,
+      holdToken: newToken(),
+      ...over,
+    },
+    { now: NOW, onInconsistency: () => {} },
+  );
