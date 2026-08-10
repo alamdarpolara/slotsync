@@ -805,3 +805,69 @@ describe("the form that lets a hold go", () => {
     );
     const before = await oneRow(row.id);
 
+    for (const over of [
+      { holdId: "not-a-hold" },
+      { serviceId: "haircut" },
+      { date: "2027-02-30" },
+      { date: "" },
+    ]) {
+      const counted = await countedStatements(async () =>
+        warned(() => posted(formFor(row.id, over))),
+      );
+
+      assert.equal(
+        counted.result.result,
+        bookHref({}),
+        `${JSON.stringify(over)} was not sent back to the picker`,
+      );
+      assert.equal(
+        counted.statements.length,
+        0,
+        textsOf(counted.statements).join("\n"),
+      );
+      assert.equal(counted.result.warnings.length, 1, JSON.stringify(over));
+      assert.match(
+        counted.result.warnings[0],
+        /not one this page could have sent/,
+      );
+    }
+
+    const after = await oneRow(row.id);
+
+    assert.equal(after.status, "pending", "the hold survived every refusal");
+    assert.deepEqual(after.holdExpiresAt, before.holdExpiresAt);
+    assert.deepEqual(
+      after.updatedAt,
+      before.updatedAt,
+      "and was never written",
+    );
+  });
+});
+
+// The markup itself is proved over HTTP, where a rendered page can be counted; what is proved here is
+// the structure that decides what gets rendered at all, because a control that only appears with
+// JavaScript on would be a control most visitors do not have.
+describe("the control the card carries", () => {
+  const textOf = (relative) => readSource(path.join(ROOT, relative));
+
+  const card = () => textOf("src/components/book/hold-card.tsx");
+  const page = () => textOf("src/app/book/hold/[id]/page.tsx");
+
+  it("is a form posting to a server action, so it works with JavaScript off", () => {
+    assert.match(card(), /<form action=\{action\}>/);
+    assert.match(
+      page(),
+      /action=\{release\}/,
+      "the route says which action its card posts to",
+    );
+
+    // Three fields, and each one is a value the page was given rather than one it invented: the
+    // identifier from the address, the service and the date from the hold it rendered.
+    for (const name of ["holdId", "serviceId", "date"]) {
+      assert.match(
+        card(),
+        new RegExp(`<input type="hidden" name="${name}" value=\\{`),
+        `${name} is not posted back`,
+      );
+    }
+
