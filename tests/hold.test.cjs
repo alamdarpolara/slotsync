@@ -90,3 +90,70 @@ describe("the keys one hold takes", () => {
     assert.deepEqual(keys.data, [holdLockKey("2027-06-15")]);
   });
 
+  it("is both dates, ascending, when the widened window crosses local midnight", () => {
+    // 22:00 to 23:00, widened by two hours either side: 20:00 on the fourteenth to 01:00 on the
+    // fifteenth. A contender can start on either date, so both are locked, and the order is the
+    // contract that keeps two multi-date holds from deadlocking.
+    const keys = holdLockKeys({
+      timezone: NEW_YORK,
+      startsAt: instantIn(NEW_YORK, "2027-06-14", "22:00"),
+      endsAt: instantIn(NEW_YORK, "2027-06-14", "23:00"),
+      widestBufferMinutes: 120,
+    });
+
+    assert.deepEqual(datesOf(keys), ["2027-06-14", "2027-06-15"]);
+  });
+
+  it("is the date where the business is, not the date in UTC", () => {
+    // One instant, two dates: 02:00Z is the evening of the fourteenth in New York and the morning of
+    // the fifteenth in Kolkata. The keys follow the business, because the contention does.
+    const startsAt = new Date("2027-06-15T02:00:00.000Z");
+    const endsAt = new Date("2027-06-15T03:00:00.000Z");
+
+    assert.deepEqual(
+      datesOf(
+        holdLockKeys({
+          timezone: NEW_YORK,
+          startsAt,
+          endsAt,
+          widestBufferMinutes: 0,
+        }),
+      ),
+      ["2027-06-14"],
+    );
+    assert.deepEqual(
+      datesOf(
+        holdLockKeys({
+          timezone: KOLKATA,
+          startsAt,
+          endsAt,
+          widestBufferMinutes: 0,
+        }),
+      ),
+      ["2027-06-15"],
+    );
+  });
+
+  it("crosses a month end and a year end like any other date", () => {
+    // addDays moves calendar strings, so the enumeration has to survive the boundaries it crosses.
+    const spanning = (startDate, endDate) =>
+      datesOf(
+        holdLockKeys({
+          timezone: NEW_YORK,
+          startsAt: instantIn(NEW_YORK, startDate, "23:30"),
+          endsAt: instantIn(NEW_YORK, endDate, "00:30"),
+          widestBufferMinutes: 0,
+        }),
+      );
+
+    assert.deepEqual(spanning("2027-01-31", "2027-02-01"), [
+      "2027-01-31",
+      "2027-02-01",
+    ]);
+    assert.deepEqual(spanning("2027-12-31", "2028-01-01"), [
+      "2027-12-31",
+      "2028-01-01",
+    ]);
+  });
+});
+
