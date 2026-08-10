@@ -486,3 +486,72 @@ describe("a hold that does not happen", () => {
   it("refuses an inactive service rather than reporting a day that was never offered", async () => {
     await resetDay();
 
+    const result = await holdSlot(
+      {
+        serviceId: observed.retired.id,
+        startsAt: at("09:00"),
+        holdToken: newToken(),
+      },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(result.status, "refused");
+    assert.equal(result.reason, "service_inactive");
+    assert.equal((await counts()).bookings, 0);
+
+    // Which is why the reason is read off the service row: the grid hides a retired service quietly,
+    // answering an open day with no slots, so inferring would have said slot_not_offered.
+    const read = await readSlots(
+      { serviceId: observed.retired.id, date: DATE },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(read.ok, true);
+    assert.deepEqual(read.data, { slots: [], empty: null });
+  });
+
+  it("refuses a price that cannot be shown", async () => {
+    await resetDay();
+
+    const result = await holdSlot(
+      {
+        serviceId: observed.unpriced.id,
+        startsAt: at("09:00"),
+        holdToken: newToken(),
+      },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(result.status, "refused");
+    assert.equal(result.reason, "price_unavailable");
+    assert.equal((await counts()).bookings, 0);
+  });
+
+  it("refuses an instant the grid does not offer, on an open day and on a closed one", async () => {
+    await resetDay();
+
+    // Half an hour before the window opens: the day has slots, this instant is not one of them.
+    const offDay = await hold(at("08:30"));
+
+    assert.equal(offDay.status, "refused");
+    assert.equal(offDay.reason, "slot_not_offered");
+
+    // Off the grid entirely, so no service could ever have offered it.
+    const offGrid = await hold(at("09:07"));
+
+    assert.equal(offGrid.reason, "slot_not_offered");
+
+    // A weekday nobody wrote hours for. Still not just_taken: nothing was ever on offer to be taken.
+    const closed = await holdSlot(
+      {
+        serviceId: observed.hour.id,
+        startsAt: at("09:00", SUNDAY),
+        holdToken: newToken(),
+      },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(closed.reason, "slot_not_offered");
+    assert.equal((await counts()).bookings, 0);
+  });
+
