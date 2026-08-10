@@ -421,3 +421,68 @@ describe("a hold that happens", () => {
 
     const result = await hold(at("09:00"));
 
+    assert.equal(result.status, "held");
+    assert.deepEqual(result.hold.holdExpiresAt, shiftByMinutes(NOW, 25));
+
+    await db
+      .update(schema.businessSettings)
+      .set({ holdMinutes: 10 })
+      .where(sql`true`);
+  });
+
+  it("reports a grid inconsistency through the caller's collector rather than the console", async () => {
+    await resetDay();
+
+    // A booking that starts on the neighbouring local day and reaches into the day asked about: the
+    // known schema limitation, and the only finding the grid reports. It has to end inside the range
+    // the day is scanned over, so it ends in the morning rather than just after midnight.
+    await addBooking({
+      serviceId: observed.hour.id,
+      startsAt: at("20:00", "2027-06-14"),
+      endsAt: at("07:30"),
+      status: "confirmed",
+    });
+
+    const findings = [];
+    const result = await holdSlot(
+      {
+        serviceId: observed.hour.id,
+        startsAt: at("13:00"),
+        holdToken: newToken(),
+      },
+      { now: NOW, onInconsistency: (finding) => findings.push(finding) },
+    );
+
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].kind, "booking_outside_local_day");
+    assert.equal(findings[0].askedFor, DATE);
+    assert.equal(result.status, "held");
+  });
+});
+
+describe("a hold that does not happen", () => {
+  it("refuses an unknown service as a refusal, not as a validation failure", async () => {
+    await resetDay();
+
+    const result = await holdSlot(
+      { serviceId: newToken(), startsAt: at("09:00"), holdToken: newToken() },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(result.status, "refused");
+    assert.equal(result.reason, "unknown_service");
+    assert.equal((await counts()).bookings, 0);
+
+    // The grid answers the same question with a validation failure, so the refusal is a decision this
+    // function made and not one it inherited.
+    const read = await readSlots(
+      { serviceId: newToken(), date: DATE },
+      { now: NOW, onInconsistency: () => {} },
+    );
+
+    assert.equal(read.ok, false);
+  });
+
+  it("refuses an inactive service rather than reporting a day that was never offered", async () => {
+    await resetDay();
+
