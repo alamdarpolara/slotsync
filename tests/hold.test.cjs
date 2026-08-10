@@ -351,3 +351,73 @@ const hold = (startsAt, over = {}) =>
     },
     { now: NOW, onInconsistency: () => {} },
   );
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(NEW_YORK, INTERVAL);
+
+  observed.hour = await addService({ name: "Haircut", durationMinutes: 60 });
+  // Present from the start, so the widest buffer in the catalogue is 120 for every case below: the
+  // lock keys widen by it and the range scan does too, which is what makes the two agree.
+  observed.buffered = await addService({
+    name: "Deep clean",
+    durationMinutes: 60,
+    bufferMinutes: 120,
+  });
+  observed.retired = await addService({
+    name: "Retired",
+    durationMinutes: 60,
+    active: false,
+  });
+  observed.unpriced = await addService({
+    name: "Unpriced",
+    durationMinutes: 60,
+    currency: "XXX",
+  });
+
+  await resetDay();
+});
+
+after(close);
+
+describe("a hold that happens", () => {
+  it("writes the row the grid justified, and nothing a customer could have supplied", async () => {
+    await resetDay();
+
+    const token = newToken();
+    const result = await hold(at("09:00"), { holdToken: token });
+
+    assert.equal(result.status, "held");
+    assert.equal(typeof result.hold.id, "string");
+
+    const [row] = await db.select().from(schema.bookings);
+
+    assert.equal((await counts()).bookings, 1);
+    assert.equal(row.status, "pending");
+    assert.equal(row.serviceId, observed.hour.id);
+    assert.equal(row.holdToken, token);
+
+    // The instant asked for, and the end the grid gave it: the request carries no endsAt, so the row's
+    // end can only have come from the offered slot.
+    assert.deepEqual(row.startsAt, at("09:00"));
+    assert.deepEqual(row.endsAt, at("10:00"));
+
+    // Ten minutes from the one clock read the whole decision answered to.
+    assert.deepEqual(row.holdExpiresAt, shiftByMinutes(NOW, HOLD_MINUTES));
+
+    // A hold has no customer yet, and the check on a confirmed row is what makes that safe.
+    assert.equal(row.customerName, null);
+    assert.equal(row.customerEmail, null);
+    assert.equal(row.customerPhone, null);
+  });
+
+  it("honours the business's configured holdMinutes setting when creating a hold", async () => {
+    await resetDay();
+
+    await db
+      .update(schema.businessSettings)
+      .set({ holdMinutes: 25 })
+      .where(sql`true`);
+
+    const result = await hold(at("09:00"));
+
