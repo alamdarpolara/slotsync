@@ -157,3 +157,67 @@ describe("the keys one hold takes", () => {
   });
 });
 
+describe("the cap on how many dates one hold may lock", () => {
+  // A window of exactly seven days spans eight dates, which is the cap; one more date is past it.
+  const from = new Date("2027-06-15T14:00:00.000Z");
+
+  it("allows exactly the cap", () => {
+    const keys = holdLockKeys({
+      timezone: "UTC",
+      startsAt: from,
+      endsAt: new Date("2027-06-22T14:00:00.000Z"),
+      widestBufferMinutes: 0,
+    });
+
+    const dates = datesOf(keys);
+
+    assert.equal(dates.length, MAX_HOLD_LOCK_KEYS);
+    assert.equal(dates[0], "2027-06-15");
+    assert.equal(
+      dates[MAX_HOLD_LOCK_KEYS - 1],
+      "2027-06-22",
+      "ascending, and the last date is the window's",
+    );
+  });
+
+  it("refuses one date past it, rather than locking less", () => {
+    const tooWide = holdLockKeys({
+      timezone: "UTC",
+      startsAt: from,
+      endsAt: new Date("2027-06-23T02:00:00.000Z"),
+      widestBufferMinutes: 0,
+    });
+
+    assert.equal(tooWide.ok, false);
+    assert.equal(tooWide.issues.length, 1);
+    assert.equal(tooWide.issues[0].code, "lock_window_too_wide");
+
+    // A refusal, not a shorter key set: one global key would not conflict with any date key, so a
+    // hold that took it would not be serialised against the ordinary holds inside its own window.
+    // Refusing keeps the containment the sufficiency argument rests on.
+    assert.equal(
+      "data" in tooWide,
+      false,
+      "there is no key set to take, so nothing is inserted",
+    );
+  });
+
+  it("reaches the refusal without enumerating an absurd window", () => {
+    // The loop checks the cap as it goes, so a window of three thousand years costs nine dates of
+    // work. Enumerating first would cost about a million, which is the difference this measures: a
+    // refusal that arrives promptly, rather than a hang that eventually reports one.
+    const started = process.hrtime.bigint();
+    const absurd = holdLockKeys({
+      timezone: "UTC",
+      startsAt: new Date("2027-06-15T14:00:00.000Z"),
+      endsAt: new Date("9999-12-31T00:00:00.000Z"),
+      widestBufferMinutes: 0,
+    });
+    const milliseconds = Number(process.hrtime.bigint() - started) / 1e6;
+
+    assert.equal(absurd.ok, false);
+    assert.equal(absurd.issues[0].code, "lock_window_too_wide");
+    assert.ok(milliseconds < 50, `${milliseconds}ms for three thousand years`);
+  });
+});
+
