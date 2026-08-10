@@ -705,3 +705,71 @@ describe("a hold that does not happen", () => {
     assert.equal((await hold(at("09:00"))).status, "held");
   });
 });
+
+describe("a token that has already been used", () => {
+  it("answers a replay with the hold it already made, and writes no second row", async () => {
+    await resetDay();
+
+    const token = newToken();
+    const first = await hold(at("09:00"), { holdToken: token });
+    const replay = await hold(at("09:00"), { holdToken: token });
+
+    assert.equal(first.status, "held");
+    assert.equal(replay.status, "held");
+    assert.equal(replay.hold.id, first.hold.id);
+    assert.deepEqual(replay.hold.holdExpiresAt, first.hold.holdExpiresAt);
+    assert.equal((await counts()).bookings, 1);
+  });
+
+  it("treats a lapsed hold's token as free, because the sweep runs before the token is read", async () => {
+    await resetDay();
+
+    const token = newToken();
+    const first = await hold(at("09:00"), { holdToken: token });
+
+    assert.equal(first.status, "held");
+
+    // Lapse it by hand rather than by waiting: the sweep answers to the pinned clock, so a hold that
+    // expired one minute before it is all this needs.
+    await db
+      .update(schema.bookings)
+      .set({ holdExpiresAt: shiftByMinutes(NOW, -1) })
+      .where(eq(schema.bookings.id, first.hold.id));
+
+    const again = await hold(at("09:00"), { holdToken: token });
+
+    assert.equal(again.status, "held");
+    // A second hold, not the first returned: the row it replayed is expired and its token is free
+    // again, which is only true because the sweep ran inside this transaction before the token read.
+    assert.notEqual(again.hold.id, first.hold.id);
+    assert.equal((await counts()).bookings, 2);
+
+    const statuses = (await db.select().from(schema.bookings)).map(
+      (row) => row.status,
+    );
+
+    assert.deepEqual(statuses.sort(), ["expired", "pending"]);
+  });
+
+  it("refuses the same token asking for a different slot, before the grid is consulted", async () => {
+    await resetDay();
+
+    const token = newToken();
+    const first = await hold(at("09:00"), { holdToken: token });
+
+    assert.equal(first.status, "held");
+
+    // 14:00 is on offer and free, so only the token rule can refuse it — and the reason says which
+    // rule fired rather than reporting the slot as taken.
+    const second = await hold(at("14:00"), { holdToken: token });
+
+    assert.equal(second.status, "refused");
+    assert.equal(second.reason, "hold_already_exists");
+    assert.equal((await counts()).bookings, 1);
+
+    const [row] = await db.select().from(schema.bookings);
+
+    assert.deepEqual(row.startsAt, at("09:00"));
+  });
+});
+
