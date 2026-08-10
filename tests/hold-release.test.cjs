@@ -871,3 +871,44 @@ describe("the control the card carries", () => {
       );
     }
 
+    assert.match(
+      page(),
+      /holdId=\{read\.id\}/,
+      "the identifier comes from the address",
+    );
+  });
+
+  it("takes its words from the copy module rather than writing them in the card", () => {
+    assert.match(card(), /\{RELEASE_HOLD\}/);
+    assert.ok(
+      !card().includes("Let go of this hold"),
+      "the sentence is written in two places, so the two can drift apart",
+    );
+  });
+
+  // heldUntil is non-null only while the hold is running, and it is the service that decides that. A
+  // control for a hold that has ended would offer to do the one thing that cannot be done, and would
+  // answer with a sentence about a hold that ran out of time — true, and beside the point.
+  it("is rendered only while the hold is running", () => {
+    assert.match(card(), /heldUntil \?\s*\(\s*<form action=\{action\}>/);
+    assert.equal(
+      (card().match(/<form /g) ?? []).length,
+      1,
+      "the way back is a link, not a second form",
+    );
+  });
+
+  it("gives every answer the action can produce a redirect, and returns nothing", () => {
+    const action = textOf("src/app/book/actions/release.ts");
+
+    assert.match(action, /^"use server";/);
+    assert.match(
+      action,
+      /export async function release\(input: FormData\): Promise<void>/,
+    );
+    // One for a form this page could not have sent, one for a hold that was released, one for a hold
+    // that had already ended. A fourth path with no redirect would leave a visitor staring at the page
+    // they were already on, with nothing said about what their click did.
+    assert.equal((action.match(/redirect\(/g) ?? []).length, 3);
+  });
+});
