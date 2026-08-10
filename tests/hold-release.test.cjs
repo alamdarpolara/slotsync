@@ -734,3 +734,74 @@ describe("the form that lets a hold go", () => {
     assert.equal((await oneRow(row.id)).status, "cancelled");
   });
 
+  // Both are answered by the page that describes the hold, because that is the only place with a
+  // sentence for them: the day would show a free time and leave the visitor guessing whether their click
+  // did anything.
+  it("sends a visitor to the hold's own page when there was nothing left to release", async () => {
+    // Ended against the real clock rather than the pinned one: a server action has no caller to pin an
+    // instant for it, so this is the row a visitor clicking twice actually arrives with.
+    const ended = await liveHold(
+      observed.plain.id,
+      fromNow(-5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    assert.equal(await posted(formFor(ended.id)), holdHref(ended.id));
+    assert.equal(
+      (await oneRow(ended.id)).status,
+      "pending",
+      "the row was not rewritten",
+    );
+
+    assert.equal(await posted(formFor(NEVER_EXISTED)), holdHref(NEVER_EXISTED));
+    assert.equal(
+      (await counts()).bookings,
+      1,
+      "nothing was written for an identifier nobody held",
+    );
+  });
+
+  // The second click of a double click, and the reload afterwards: one release happened, the row says
+  // when, and the visitor is told the hold is gone rather than being sent back to a day that looks as
+  // though nothing was done.
+  it("posts the same release twice and answers the second honestly", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      fromNow(5),
+      at("10:00"),
+      at("11:00"),
+    );
+
+    assert.equal(
+      await posted(formFor(row.id)),
+      bookHref({ service: observed.plain.id, date: DATE }),
+    );
+
+    const once = await oneRow(row.id);
+
+    assert.equal(once.status, "cancelled");
+
+    assert.equal(await posted(formFor(row.id)), holdHref(row.id));
+
+    const twice = await oneRow(row.id);
+
+    assert.deepEqual(
+      twice.updatedAt,
+      once.updatedAt,
+      "the second post changed nothing",
+    );
+    assert.equal((await counts()).bookings, 1);
+  });
+
+  // Nothing in the form can be trusted, so a form that is not one this page could have sent has no day
+  // to go back to. The picker is the honest answer, the refusal is reported, and nothing is spent on it.
+  it("refuses a form this page could not have sent, and spends nothing on it", async () => {
+    const row = await liveHold(
+      observed.plain.id,
+      fromNow(5),
+      at("10:00"),
+      at("11:00"),
+    );
+    const before = await oneRow(row.id);
+
