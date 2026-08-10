@@ -630,3 +630,78 @@ describe("a hold that does not happen", () => {
     assert.equal((await counts()).bookings, 2);
   });
 
+  it("sweeps a lapsed hold inside its own transaction, so the slot comes back", async () => {
+    await resetDay();
+
+    // Expiring exactly at the pinned clock: the sweep's filter is <=, so this one is gone by the time
+    // the grid is read, and the token it held is free again.
+    const lapsed = await addBooking({
+      serviceId: observed.hour.id,
+      startsAt: at("09:00"),
+      endsAt: at("10:00"),
+      status: "pending",
+      holdExpiresAt: NOW,
+    });
+
+    const result = await hold(at("09:00"));
+
+    assert.equal(result.status, "held");
+    assert.equal((await counts()).bookings, 2);
+
+    const [swept] = await db
+      .select()
+      .from(schema.bookings)
+      .where(eq(schema.bookings.id, lapsed.id));
+
+    assert.equal(swept.status, "expired");
+    assert.equal(swept.holdExpiresAt, null);
+  });
+
+  it("leaves a hold that has not lapsed alone, and refuses the slot it holds", async () => {
+    await resetDay();
+
+    const live = await addBooking({
+      serviceId: observed.hour.id,
+      startsAt: at("09:00"),
+      endsAt: at("10:00"),
+      status: "pending",
+      holdExpiresAt: new Date(NOW.getTime() + 1),
+    });
+
+    const result = await hold(at("09:00"));
+
+    assert.equal(result.reason, "slot_not_offered");
+
+    const [still] = await db
+      .select()
+      .from(schema.bookings)
+      .where(eq(schema.bookings.id, live.id));
+
+    assert.equal(still.status, "pending");
+    assert.deepEqual(still.holdExpiresAt, new Date(NOW.getTime() + 1));
+    assert.equal((await counts()).bookings, 1);
+  });
+
+  it("refuses a window too wide to lock, which is the one refusal that writes no row by design", async () => {
+    await resetDay();
+
+    // A catalogue whose widest buffer is a year: eight dates is the cap and this window is 731 of
+    // them. Refusing is sound because a refused hold writes nothing; locking less would not be.
+    const absurd = await addService({
+      name: "Overnight",
+      durationMinutes: 60,
+      bufferMinutes: 525600,
+    });
+
+    const result = await hold(at("09:00"));
+
+    assert.equal(result.status, "refused");
+    assert.equal(result.reason, "lock_window_too_wide");
+    assert.equal((await counts()).bookings, 0);
+
+    await db.delete(schema.services).where(eq(schema.services.id, absurd.id));
+
+    // And with it gone, the same request is held: the refusal was about the catalogue, not the slot.
+    assert.equal((await hold(at("09:00"))).status, "held");
+  });
+});
