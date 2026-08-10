@@ -221,3 +221,67 @@ describe("the cap on how many dates one hold may lock", () => {
   });
 });
 
+describe("two holds that contend", () => {
+  // An existing row A: 22:00 to 23:00 on the fourteenth, its own service's buffer two hours.
+  const A_START = instantIn(NEW_YORK, "2027-06-14", "22:00");
+  const A_END = instantIn(NEW_YORK, "2027-06-14", "23:00");
+  const A_BUFFER = 120;
+
+  // A candidate B starting on the next local date, so the pair is exactly the one a service-plus-date
+  // key would have let through.
+  const B_START = instantIn(NEW_YORK, "2027-06-15", "00:30");
+  const B_END = instantIn(NEW_YORK, "2027-06-15", "01:30");
+
+  const keysFor = (startsAt, endsAt, widestBufferMinutes) =>
+    datesOf(
+      holdLockKeys({
+        timezone: NEW_YORK,
+        startsAt,
+        endsAt,
+        widestBufferMinutes,
+      }),
+    );
+
+  it("is refused by the rule the grid ships, on the two inequalities", () => {
+    // B.start < A.end + a and A.start - a < B.end, with a the buffer of A's own service. This is the
+    // refusal the lock exists to serialise; the case asserts it before asserting anything about keys,
+    // because a pair that does not contend needs no shared key.
+    const shifted = (instant, minutes) =>
+      new Date(instant.getTime() + minutes * 60_000);
+
+    assert.ok(
+      B_START < shifted(A_END, A_BUFFER),
+      "B starts inside A's cleanup gap",
+    );
+    assert.ok(shifted(A_START, -A_BUFFER) < B_END, "and A reaches into B");
+    // The two rows start on different local dates, which is exactly why a service-plus-date key
+    // would have let this pair through: it would have handed them different keys and neither would
+    // have waited for the other.
+    assert.notEqual(
+      time.utcToLocal(NEW_YORK, A_START).date,
+      time.utcToLocal(NEW_YORK, B_START).date,
+    );
+  });
+
+  it("shares a key, so the pair is serialised", () => {
+    const a = new Set(keysFor(A_START, A_END, A_BUFFER));
+    const b = keysFor(B_START, B_END, A_BUFFER);
+
+    assert.ok(
+      b.some((date) => a.has(date)),
+      `${[...a].join(", ")} and ${b.join(", ")} do not intersect`,
+    );
+  });
+
+  it("still shares one when the two read different widest buffers", () => {
+    // The argument does not need the transactions to agree on M, so an owner editing a buffer
+    // mid-flight opens no hole: A keyed itself when the catalogue's widest buffer was two hours, B
+    // keys itself after every other buffer was cut to thirty minutes.
+    const a = new Set(keysFor(A_START, A_END, 120));
+    const b = keysFor(B_START, B_END, 30);
+
+    assert.deepEqual([...a], ["2027-06-14", "2027-06-15"]);
+    assert.deepEqual(b, ["2027-06-15"]);
+    assert.ok(b.some((date) => a.has(date)));
+  });
+
