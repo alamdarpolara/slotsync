@@ -2,5 +2,6 @@
 export * from "./availability";
 export * from "./bookings";
 export * from "./helpers";
+export * from "./relations";
 export * from "./services";
 export * from "./settings";
