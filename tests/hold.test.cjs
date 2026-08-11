@@ -1050,3 +1050,75 @@ describe("eight holds for one time, issued together", () => {
       `peak in flight: ${raced.peakInFlight} of ${RACERS} | longest wait on the lock: ${Math.max(...raced.waits.map((wait) => wait.ms)).toFixed(2)}ms`,
     );
 
+    // The claim this case exists for: they were in the database together, so what follows is an answer
+    // to a race and not to eight turns.
+    assert.ok(
+      raced.peakInFlight >= 2,
+      `only ${raced.peakInFlight} were in flight, so nothing raced`,
+    );
+
+    const { held, refused, other } = summarise(raced.results);
+
+    assert.deepEqual(
+      other,
+      [],
+      "a hold answered with something that is not a hold or a refusal",
+    );
+    assert.equal(
+      held.length,
+      1,
+      `${held.length} of ${RACERS} were told the time was theirs`,
+    );
+    assert.equal(refused.length, RACERS - 1);
+    assert.equal((await counts()).bookings, 1);
+
+    // Not just_taken, and the reason is the lock: each of the seven waits for the winner to commit,
+    // then reads a grid that no longer offers 10:00, so it is refused by the read rather than by the
+    // constraint. just_taken is what a writer that skips the lock gets, which is the case below and
+    // the one after it.
+    assert.deepEqual(
+      reasonsOf(refused),
+      Array.from({ length: RACERS - 1 }, () => "slot_not_offered"),
+    );
+
+    const [row] = await db.select().from(schema.bookings);
+
+    assert.equal(row.status, "pending");
+    assert.deepEqual(row.startsAt, at("10:00"));
+    assert.deepEqual(row.endsAt, at("11:00"));
+    // The hold one of them was told about is the row that was written, and not a third thing.
+    assert.equal(held[0].hold.id, row.id);
+  });
+
+  // The same race on a day with one time left, where the seven are told the day filled up rather than
+  // that the time was never offered: the grid answers fully_booked, and just_taken is the reason that
+  // means it. Both races write one row; the difference is only what a loser is told, and it follows
+  // from the day rather than from the timing.
+  it("tells the other seven the day filled up, when the time was the last of it", async (t) => {
+    await resetDay();
+
+    for (let hour = 9; hour <= 17; hour += 1) {
+      if (hour === 14) continue;
+
+      await addBooking({
+        serviceId: observed.hour.id,
+        startsAt: at(`${String(hour).padStart(2, "0")}:00`),
+        endsAt: at(`${String(hour + 1).padStart(2, "0")}:00`),
+        status: "confirmed",
+      });
+    }
+
+    const raced = await inFlight(
+      Array.from({ length: RACERS }, () => () => hold(at("14:00"))),
+      { matching: LOCK_STATEMENT },
+    );
+
+    t.diagnostic(`peak in flight: ${raced.peakInFlight} of ${RACERS}`);
+
+    assert.ok(
+      raced.peakInFlight >= 2,
+      `only ${raced.peakInFlight} were in flight`,
+    );
+
+    const { held, refused, other } = summarise(raced.results);
+
