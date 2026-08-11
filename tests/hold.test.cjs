@@ -773,3 +773,78 @@ describe("a token that has already been used", () => {
   });
 });
 
+describe("how the write path runs", () => {
+  it("does everything in one transaction, swept and locked before it is decided", async () => {
+    await resetDay();
+
+    const { result, statements } = await countedStatements(() =>
+      hold(at("09:00")),
+    );
+
+    assert.equal(result.status, "held");
+
+    // One connection for all of it, which is the only way to tell a transaction from the same
+    // statements run on the pool beside it.
+    assert.equal(new Set(statements.map((s) => s.client)).size, 1);
+
+    const texts = textsOf(statements);
+    const positionOf = (pattern) =>
+      texts.findIndex((text) => pattern.test(text));
+    const found = {
+      begin: positionOf(/^begin/i),
+      sweep: positionOf(/^update "bookings"/i),
+      tokenRead: positionOf(/^select .* from "bookings"/i),
+      settings: positionOf(/from "business_settings"/),
+      service: positionOf(/from "services"/),
+      widest: positionOf(/max\("buffer_minutes"\)/),
+      firstLock: positionOf(/pg_advisory_xact_lock/),
+      savepoint: positionOf(/^savepoint/i),
+      insert: positionOf(/^insert into "bookings"/i),
+      commit: positionOf(/^commit/i),
+    };
+
+    for (const [name, index] of Object.entries(found)) {
+      assert.ok(index >= 0, `${name} never ran: ${texts.join(" | ")}`);
+    }
+
+    // The order the soundness rests on. The sweep is first so a lapsed hold is already expired when
+    // its token is looked up; the token is read next so a customer's own hold never blocks them; the
+    // locks are taken before the grid is read, so nothing can move between the read that justifies the
+    // hold and the insert that makes it; and the savepoint wraps only the insert, so a refusal leaves
+    // the transaction alive enough to read the row that won.
+    assert.ok(
+      found.begin < found.sweep &&
+        found.sweep < found.tokenRead &&
+        found.tokenRead < found.settings &&
+        found.settings < found.service &&
+        found.service < found.widest &&
+        found.widest < found.firstLock &&
+        found.firstLock < found.savepoint &&
+        found.savepoint < found.insert &&
+        found.insert < found.commit,
+      `out of order: ${JSON.stringify(found)}`,
+    );
+
+    // Nothing writes before the locks are held, the sweep aside.
+    const writesBeforeTheLocks = texts
+      .slice(0, found.firstLock)
+      .filter((text) => /^(insert|update|delete|savepoint)/i.test(text));
+
+    assert.equal(writesBeforeTheLocks.length, 1);
+    assert.match(writesBeforeTheLocks[0], /^update "bookings" set "status"/);
+
+    // The cost, recorded rather than described: fourteen round trips for one hold. Four of them are
+    // the grid's own reads, whose order belongs to src/services/slots.ts; their position after the
+    // locks is this function's claim, and it is what the assertions above hold it to.
+    assert.equal(texts.length, 14, `statements: ${texts.join(" | ")}`);
+
+    // The service row is read twice, and the duplicate is a known cost: readSlots has no way to be
+    // handed one, and widening its options to accept a row would be a larger change to a shipped
+    // module than the one statement it saves. The third select from services is the widest buffer, so
+    // the aggregate is what this pattern excludes.
+    assert.equal(
+      matching(statements, /^select (?!coalesce).*from "services"/),
+      2,
+    );
+  });
+
