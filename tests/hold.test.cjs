@@ -984,3 +984,69 @@ describe("the measurement the races are held to", () => {
     assert.equal(apart.peakInFlight, 1);
   });
 
+  // The driver hook is global and eight transactions interleave their statements, so the tagging that
+  // says which task issued which statement is the thing the whole measurement rests on.
+  it("credits every statement to the task that issued it", async () => {
+    const raced = await inFlight([ask("first"), ask("second")]);
+
+    const textsFor = (index) =>
+      raced.statements
+        .filter((statement) => statement.index === index)
+        .map((statement) => statement.text);
+
+    assert.equal(
+      raced.unattributed,
+      0,
+      "a statement no task was credited with",
+    );
+    assert.ok(
+      textsFor(0).some((text) => text.includes("first")),
+      textsFor(0).join(" | "),
+    );
+    assert.ok(
+      textsFor(0).every((text) => !text.includes("second")),
+      textsFor(0).join(" | "),
+    );
+    assert.ok(
+      textsFor(1).some((text) => text.includes("second")),
+      textsFor(1).join(" | "),
+    );
+    assert.ok(
+      textsFor(1).every((text) => !text.includes("first")),
+      textsFor(1).join(" | "),
+    );
+  });
+
+  it("reports how long the statements it was asked about ran for", async () => {
+    const raced = await inFlight(
+      [
+        () =>
+          db.transaction((tx) =>
+            tx.execute(sql`select ${sql.raw("pg_sleep(0.02)")} as slow`),
+          ),
+        ask("fast"),
+      ],
+      { matching: /pg_sleep/ },
+    );
+
+    assert.equal(raced.waits.length, 1, JSON.stringify(raced.waits));
+    assert.ok(
+      raced.waits[0].ms >= 15,
+      `${raced.waits[0].ms}ms is not a twenty millisecond statement`,
+    );
+  });
+});
+
+describe("eight holds for one time, issued together", () => {
+  it("records one row, and tells the other seven the time is not on offer", async (t) => {
+    await resetDay();
+
+    const raced = await inFlight(
+      Array.from({ length: RACERS }, () => () => hold(at("10:00"))),
+      { matching: LOCK_STATEMENT },
+    );
+
+    t.diagnostic(
+      `peak in flight: ${raced.peakInFlight} of ${RACERS} | longest wait on the lock: ${Math.max(...raced.waits.map((wait) => wait.ms)).toFixed(2)}ms`,
+    );
+
