@@ -848,3 +848,65 @@ describe("how the write path runs", () => {
     );
   });
 
+  it("takes one lock per date the widened window touches, and reads the widest buffer as a number", async () => {
+    await resetDay();
+
+    assert.equal(typeof (await readWidestBufferMinutes(db)), "number");
+    assert.equal(await readWidestBufferMinutes(db), 120);
+
+    const { statements } = await countedStatements(() => hold(at("09:00")));
+    const one = matching(statements, /pg_advisory_xact_lock/);
+
+    // 09:00 to 10:00, widened by 120 on both ends, is one local date.
+    assert.equal(one, 1);
+
+    // A buffer of a day on either side reaches three, which is holdLockKeys on the real path rather
+    // than a description of it.
+    const wide = await addService({
+      name: "Overnight",
+      durationMinutes: 60,
+      bufferMinutes: 1440,
+    });
+
+    const widened = await countedStatements(() => hold(at("14:00")));
+
+    assert.equal(widened.result.status, "held");
+    assert.equal(matching(widened.statements, /pg_advisory_xact_lock/), 3);
+
+    await db.delete(schema.services).where(eq(schema.services.id, wide.id));
+  });
+
+  it("takes the keys in the order given, which is what stops two multi-date holds deadlocking", async () => {
+    // A recording executor rather than a database: the claim is about order and count, and the SQL is
+    // asserted on the real path by the case above. Each statement is rendered through the driver's own
+    // dialect, which is also what shows the key travelling as a bound parameter and not as text.
+    const sent = [];
+    const executor = {
+      execute: async (query) => {
+        sent.push(db.dialect.sqlToQuery(query));
+
+        return { rows: [] };
+      },
+    };
+
+    const keys = [
+      holdLockKey(NEW_YORK, "2027-06-16"),
+      holdLockKey(NEW_YORK, "2027-06-14"),
+      holdLockKey(NEW_YORK, "2027-06-15"),
+    ].sort();
+
+    await takeHoldLocks(keys, executor);
+
+    assert.deepEqual(
+      sent.map((statement) => statement.params),
+      keys.map((key) => [key]),
+    );
+
+    for (const statement of sent) {
+      assert.equal(
+        statement.sql,
+        "select pg_advisory_xact_lock(hashtextextended($1, 0))",
+      );
+    }
+  });
+});
