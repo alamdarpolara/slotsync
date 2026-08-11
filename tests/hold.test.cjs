@@ -910,3 +910,77 @@ describe("how the write path runs", () => {
     }
   });
 });
+
+// -----------------------------------------------------------------------------------------------
+// Eight at once.
+//
+// The lock, the sweep and the grid read are all defended above by cases that run one call at a time,
+// which is the only way to assert what a single hold does. What none of them can say is what happens
+// when eight arrive together, and that is the case the design exists for: one row, everybody else
+// answered with a reason rather than an error. Each case below measures how many of its calls were
+// really in flight, because a race that was not a race would pass every assertion in it.
+// -----------------------------------------------------------------------------------------------
+
+const RACERS = 8;
+const LOCK_STATEMENT = /pg_advisory_xact_lock/;
+
+// What the eight came to. A hold is either held or refused with a reason, so anything else in the list
+// is a failure of the case rather than an outcome to summarise — and a thrown error never arrives here
+// at all, because Promise.all rejects and the runner reports the throw.
+function summarise(results) {
+  const held = results.filter((result) => result.status === "held");
+  const refused = results.filter((result) => result.status === "refused");
+  const other = results.filter(
+    (result) => result.status !== "held" && result.status !== "refused",
+  );
+
+  return { held, refused, other };
+}
+
+const reasonsOf = (refused) => refused.map((result) => result.reason).sort();
+
+// Widened by a buffer on both sides, which is how the grid decides what a booking blocks: two windows
+// overlap when each starts before the other ends.
+const overlaps = (startA, endA, startB, endB) => startA < endB && startB < endA;
+
+const minutes = (count) => count * 60_000;
+
+describe("the measurement the races are held to", () => {
+  // A transaction, because that is what the helper can attribute a statement to: see in-flight.cjs for
+  // why a query sent straight to the pool arrives out of the caller's async context. A hold is always a
+  // transaction, so measuring these is measuring the thing the races drive.
+  const ask = (marker) => () =>
+    db.transaction((tx) => tx.execute(sql`select 1 as ${sql.raw(marker)}`));
+
+  // An instrument that reads the same number whatever it is pointed at is worse than no instrument, so
+  // here it is pointed at two transactions that meet and two that do not.
+  it("counts two that overlap, and one that waits for the other", async () => {
+    const together = await inFlight([ask("first"), ask("second")]);
+
+    assert.equal(together.peakInFlight, 2);
+
+    // The second task cannot reach the database until the first has left it, so the two spans are
+    // disjoint and the peak has to fall to one.
+    let open;
+    const gate = new Promise((resolve) => {
+      open = resolve;
+    });
+
+    const apart = await inFlight([
+      async () => {
+        const result = await ask("first")();
+
+        open();
+
+        return result;
+      },
+      async () => {
+        await gate;
+
+        return ask("second")();
+      },
+    ]);
+
+    assert.equal(apart.peakInFlight, 1);
+  });
+
