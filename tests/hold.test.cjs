@@ -1330,3 +1330,54 @@ describe("one submit posted twice at the same instant", () => {
 
     const token = newToken();
 
+    const raced = await inFlight(
+      Array.from(
+        { length: 2 },
+        () => () => hold(at("09:00"), { holdToken: token }),
+      ),
+      { matching: LOCK_STATEMENT },
+    );
+
+    t.diagnostic(
+      `peak in flight: ${raced.peakInFlight} of 2 | the two answers: ${raced.results
+        .map((result) =>
+          result.status === "held"
+            ? `held ${result.hold.id}`
+            : `${result.status} ${result.reason ?? ""}`.trim(),
+        )
+        .join(" | ")}`,
+    );
+
+    assert.ok(
+      raced.peakInFlight >= 2,
+      `only ${raced.peakInFlight} were in flight`,
+    );
+
+    const { held, other } = summarise(raced.results);
+
+    assert.equal(
+      held.length >= 1,
+      true,
+      "neither post was told it held the time",
+    );
+    assert.equal(
+      new Set(held.map((result) => result.hold.id)).size,
+      1,
+      "one submit was answered with two different holds",
+    );
+    assert.deepEqual(
+      other,
+      [],
+      "a double submit was answered with something that is not a hold or a refusal",
+    );
+    assert.equal((await counts()).bookings, 1);
+
+    // The token still does its job afterwards, and deterministically: a third post arrives after the
+    // row has committed, so it is answered with the same hold rather than with a refusal.
+    const replay = await hold(at("09:00"), { holdToken: token });
+
+    assert.equal(replay.status, "held");
+    assert.equal(replay.hold.id, held[0].hold.id);
+    assert.equal((await counts()).bookings, 1);
+  });
+});
