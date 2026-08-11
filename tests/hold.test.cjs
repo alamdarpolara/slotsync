@@ -1256,3 +1256,77 @@ describe("eight holds that all violate one another's buffer", () => {
         { matching: LOCK_STATEMENT },
       );
 
+      t.diagnostic(
+        `peak in flight: ${raced.peakInFlight} of ${RACERS} | longest wait on the lock: ${Math.max(...raced.waits.map((wait) => wait.ms)).toFixed(2)}ms`,
+      );
+
+      assert.ok(
+        raced.peakInFlight >= 2,
+        `only ${raced.peakInFlight} were in flight, so nothing raced`,
+      );
+
+      const { held, refused, other } = summarise(raced.results);
+
+      assert.deepEqual(other, []);
+      assert.equal(
+        held.length,
+        1,
+        `${held.length} rows would have been written`,
+      );
+      assert.equal(refused.length, RACERS - 1);
+      assert.deepEqual(
+        reasonsOf(refused),
+        Array.from({ length: RACERS - 1 }, () => "slot_not_offered"),
+      );
+      assert.equal((await counts()).bookings, 1);
+
+      // And the buffer is intact between the row that was written and every start that was refused,
+      // which is the point of the race: not that seven were turned away, but that each of the seven
+      // would have been a booking this business could not have honoured back to back.
+      const [row] = await db.select().from(schema.bookings);
+
+      assert.equal(row.serviceId, observed.buffered.id);
+      assert.ok(
+        starts.some(
+          (startsAt) => startsAt.getTime() === row.startsAt.getTime(),
+        ),
+        `${row.startsAt.toISOString()} is not one of the eight`,
+      );
+
+      for (const startsAt of starts) {
+        if (startsAt.getTime() === row.startsAt.getTime()) continue;
+
+        assert.ok(
+          overlaps(
+            row.startsAt.getTime() - minutes(BUFFER),
+            row.endsAt.getTime() + minutes(BUFFER),
+            startsAt.getTime(),
+            startsAt.getTime() + minutes(DURATION),
+          ),
+          `${startsAt.toISOString()} was refused but does not breach the row's buffer`,
+        );
+      }
+    } finally {
+      await db
+        .update(schema.businessSettings)
+        .set({ slotIntervalMinutes: INTERVAL })
+        .where(sql`true`);
+    }
+  });
+});
+
+describe("one submit posted twice at the same instant", () => {
+  // A double click with JavaScript off is two posts, and they do not arrive in turn. What has to hold is
+  // that one submit makes one hold: one row, and one identifier whichever way the two are answered.
+  //
+  // Which way they are answered is not guaranteed, and the reason is in the write path: the token is
+  // read before the lock is taken, so that a double click is not told the time it is already holding
+  // has gone. Two posts that arrive together can therefore both read no row for the token — the second
+  // then waits for the first, reads a grid that no longer offers the time, and is refused — or the
+  // second can read the first's row and answer with the same hold. Both are one hold, and the case
+  // asserts that rather than pretending one of them always happens.
+  it("makes one hold, and never two", async (t) => {
+    await resetDay();
+
+    const token = newToken();
+
