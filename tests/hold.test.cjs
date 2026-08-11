@@ -1184,3 +1184,75 @@ describe("eight holds that all violate one another's buffer", () => {
   it("records one row, and every refusal is a start the winner's buffer rules out", async (t) => {
     await resetDay();
 
+    const DURATION = 60;
+    const BUFFER = 120;
+    // Eight starts a quarter of an hour apart, which is a span of one and three quarter hours: inside
+    // the three hours either side of any one of them that the winner's buffer and duration reach, so
+    // whichever wins, the other seven are refusals. The catalogue's interval is thirty minutes, so it
+    // is set to fifteen for this case and put back afterwards — the same way the case above this one
+    // borrows a hold duration.
+    const starts = [
+      "09:00",
+      "09:15",
+      "09:30",
+      "09:45",
+      "10:00",
+      "10:15",
+      "10:30",
+      "10:45",
+    ].map((wallClock) => at(wallClock));
+
+    await db
+      .update(schema.businessSettings)
+      .set({ slotIntervalMinutes: 15 })
+      .where(sql`true`);
+
+    try {
+      // All eight on offer before anybody holds one, and every pair of them in breach of the buffer:
+      // the fixture is the race the case claims to drive, rather than eight starts of which seven were
+      // never available to begin with.
+      const offered = await readSlots(
+        { serviceId: observed.buffered.id, date: DATE },
+        { now: NOW, onInconsistency: () => {} },
+      );
+
+      assert.equal(offered.ok, true);
+
+      for (const startsAt of starts) {
+        assert.ok(
+          offered.data.slots.some(
+            (slot) => slot.startsAt.getTime() === startsAt.getTime(),
+          ),
+          `${startsAt.toISOString()} was never on offer`,
+        );
+      }
+
+      for (const [index, one] of starts.entries()) {
+        for (const other of starts.slice(index + 1)) {
+          assert.ok(
+            overlaps(
+              one.getTime() - minutes(BUFFER),
+              one.getTime() + minutes(DURATION + BUFFER),
+              other.getTime() - minutes(BUFFER),
+              other.getTime() + minutes(DURATION + BUFFER),
+            ),
+            `${one.toISOString()} and ${other.toISOString()} do not breach the buffer`,
+          );
+        }
+      }
+
+      const raced = await inFlight(
+        starts.map(
+          (startsAt) => () =>
+            holdSlot(
+              {
+                serviceId: observed.buffered.id,
+                startsAt,
+                holdToken: newToken(),
+              },
+              { now: NOW, onInconsistency: () => {} },
+            ),
+        ),
+        { matching: LOCK_STATEMENT },
+      );
+
