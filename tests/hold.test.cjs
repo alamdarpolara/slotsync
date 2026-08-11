@@ -1122,3 +1122,65 @@ describe("eight holds for one time, issued together", () => {
 
     const { held, refused, other } = summarise(raced.results);
 
+    assert.deepEqual(other, []);
+    assert.equal(held.length, 1);
+    assert.deepEqual(
+      reasonsOf(refused),
+      Array.from({ length: RACERS - 1 }, () => "just_taken"),
+    );
+    assert.equal((await counts()).bookings, 9, "eight confirmed and one hold");
+  });
+
+  // The constraint, asked directly and with nothing above the database involved: no service, no lock, no
+  // grid and no savepoint, just two inserts that overlap. This is the proof that the line the write path
+  // defends is not one the write path invented, and that a future path which forgets the lock still
+  // cannot record two holds for one time.
+  it("refuses an overlapping row at the database, whichever layer tried to write it", async (t) => {
+    await resetDay();
+
+    const insert = (startsAt, endsAt) =>
+      db.execute(sql`
+        insert into ${schema.bookings}
+          (service_id, starts_at, ends_at, status, hold_expires_at, hold_token)
+        values
+          (${observed.hour.id}, ${startsAt}, ${endsAt}, 'pending',
+           ${shiftByMinutes(NOW, HOLD_MINUTES)}, ${newToken()})
+      `);
+
+    await insert(at("10:00"), at("11:00"));
+
+    const error = await insert(at("10:30"), at("11:30")).then(
+      () => null,
+      (thrown) => thrown,
+    );
+
+    assert.ok(
+      error !== null,
+      "the database accepted two overlapping holds, so nothing below the application is holding the line",
+    );
+
+    // Drizzle wraps what the driver threw, and the wrapper is not what PostgreSQL said.
+    const cause = error.cause ?? error;
+
+    t.diagnostic(
+      `sqlstate ${cause.code} from ${cause.constraint}: ${cause.message}`,
+    );
+
+    assert.equal(cause.code, "23P01", cause.message);
+    assert.equal(cause.constraint, "bookings_no_overlap");
+    assert.equal(
+      (await counts()).bookings,
+      1,
+      "the refused insert wrote nothing",
+    );
+  });
+});
+
+describe("eight holds that all violate one another's buffer", () => {
+  // The exclusion constraint knows nothing about buffers, so this is the race the lock is really for:
+  // eight starts the constraint would happily accept, because none of them overlaps another, and which
+  // the grid refuses because each one sits inside another's cleanup gap. Without the lock several of
+  // them would be recorded, and every one of those rows would be a booking the business cannot honour.
+  it("records one row, and every refusal is a start the winner's buffer rules out", async (t) => {
+    await resetDay();
+
