@@ -90,3 +90,78 @@ export const payments = pgTable(
     // Set once by `sweepStuckCreatedPayments` when a `created` row's hold has ended and its 30-minute
     // checkout window has elapsed without payment, so subsequent sweeps do not re-flag or re-log it.
     attentionFlaggedAt: timestamp("attention_flagged_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+    attentionReason: text("attention_reason"),
+    ...timestamps(),
+  },
+  (table) => [
+    check("payments_amount_positive", sql`${table.amount} > 0`),
+    check(
+      "payments_attention_invariant",
+      sql`((${table.attentionFlaggedAt} IS NULL) = (${table.attentionReason} IS NULL)) AND (${table.attentionFlaggedAt} IS NULL OR ${table.status} = 'created')`,
+    ),
+    // The flag is only honest on a row that actually took money. Without this, a `created` row could
+    // be marked as owing a refund that was never collected, and a sweep written against the flag
+    // later would try to give back nothing.
+    check(
+      "payments_refund_only_when_captured",
+      sql`${table.refundRequired} = false OR ${table.status} = 'captured'`,
+    ),
+    check("payments_refund_attempt_positive", sql`${table.refundAttempt} >= 1`),
+    // Keeps `status = 'refunded'`, `provider_refund_id`, and `refund_claimed_at` mutually honest:
+    //   1. a row cannot claim `refunded` without both the payment reference and the refund reference;
+    //   2. `provider_refund_id` exists only on a pending refund (`captured` + `refund_required =
+    //      true`) or a settled one (`refunded`), and always alongside `provider_payment_id`;
+    //   3. `refund_claimed_at` exists only while an un-submitted refund (`provider_refund_id IS NULL`)
+    //      on a `captured` row with `provider_payment_id` is actively in flight.
+    check(
+      "payments_refund_reference_invariant",
+      sql`(${table.status} <> 'refunded' OR (${table.providerPaymentId} IS NOT NULL AND ${table.providerRefundId} IS NOT NULL)) AND (${table.providerRefundId} IS NULL OR (${table.providerPaymentId} IS NOT NULL AND ((${table.status} = 'captured' AND ${table.refundRequired} = true) OR ${table.status} = 'refunded'))) AND (${table.refundClaimedAt} IS NULL OR (${table.status} = 'captured' AND ${table.refundRequired} = true AND ${table.providerPaymentId} IS NOT NULL AND ${table.providerRefundId} IS NULL))`,
+    ),
+    // One order reference per provider. Replaces the unique constraint that used to sit on
+    // (provider, provider_payment_id), which could not be satisfied by a row written before payment.
+    unique("payments_provider_order_unique").on(
+      table.provider,
+      table.providerOrderId,
+    ),
+    // Still one row per provider payment reference, now partial so the unpaid rows it does not
+    // govern are excluded by name rather than by a null-handling rule a reader has to recall.
+    uniqueIndex("payments_provider_reference_unique")
+      .on(table.provider, table.providerPaymentId)
+      .where(sql`${table.providerPaymentId} IS NOT NULL`),
+    // Same partial uniqueness for the provider's refund reference: one refund settles at most one
+    // payment row, and rows without a refund yet do not participate. Deliberately left out of
+    // `ConflictConstraint` in `src/db/errors.ts` for the same reason as `payments_provider_reference_unique`.
+    uniqueIndex("payments_provider_refund_unique")
+      .on(table.provider, table.providerRefundId)
+      .where(sql`${table.providerRefundId} IS NOT NULL`),
+    index("payments_booking_id_idx").on(table.bookingId),
+    // Partial index for `sweepRequiredRefunds`, mirroring `bookings_hold_sweep_idx`: only captured
+    // rows that still owe a refund are indexed, ordered oldest-first by `updated_at`.
+    index("payments_refund_sweep_idx")
+      .on(table.updatedAt)
+      .where(
+        sql`${table.status} = 'captured' AND ${table.refundRequired} = true`,
+      ),
+    index("payments_stuck_created_sweep_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.status} = 'created' AND ${table.attentionFlaggedAt} IS NULL`,
+      ),
+    // One live payment row per booking, which is the idempotency claim the order path makes: two
+    // clicks, two requests in flight, one order. The loser collides here and is answered with the
+    // order the winner made, the same recovery `bookings_hold_token_live_unique` already provides for
+    // a hold. `failed` rows are excluded so a refused attempt does not block the retry that follows
+    // it — a customer whose card was declined has to be able to try again on the same booking.
+    //
+    // It is also what makes Razorpay's `receipt` safe. That field is capped at 40 characters and must
+    // be unique per merchant, and the booking id this feature sends as it is 36; a second order for
+    // one booking would be refused by Razorpay for a reason that reads like a validation bug rather
+    // than like a double click, so the refusal is better taken here where the cause is known.
+    uniqueIndex("payments_booking_live_unique")
+      .on(table.bookingId)
+      .where(sql`${table.status} <> 'failed'`),
+  ],
+);
