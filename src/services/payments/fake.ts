@@ -289,3 +289,67 @@ export function createFakeProvider(options: FakeProviderOptions): FakeProvider {
     // exercised, because the two real providers differ about which one exists.
     const providerEventId = delivery.eventIdHeader ?? readString(parsed.id);
 
+    if (providerEventId === undefined) {
+      return { ok: false, reason: "malformed" };
+    }
+
+    const eventType = readString(parsed.event_type) ?? "";
+    const currency = readString(parsed.currency);
+    const providerRefundId = readString(parsed.refund_id);
+    const event: ProviderEvent = {
+      providerEventId,
+      eventType,
+      kind: KIND_FOR_FAKE_EVENT_TYPE[eventType] ?? "unrecognised",
+      providerOrderId: readString(parsed.order_id),
+      providerPaymentId: readString(parsed.payment_id),
+      ...(providerRefundId === undefined ? {} : { providerRefundId }),
+      amount: readAmount(parsed.amount),
+      // Folded to the stored case, so a comparison with payments.currency is between two shapes that
+      // are both uppercase.
+      currency: currency === undefined ? undefined : currency.toUpperCase(),
+    };
+
+    verified.push(event);
+
+    return { ok: true, event };
+  }
+
+  async function createOrder(request: OrderRequest): Promise<OrderResult> {
+    // Recorded whether or not it succeeded, because the call was made either way and a proof about how
+    // many times a provider was asked is a proof about the requests, not the answers.
+    orders.push(request);
+
+    const failure = scripted.shift();
+
+    if (failure !== undefined) {
+      return { ok: false, failure };
+    }
+
+    if (!Number.isInteger(request.amount) || request.amount <= 0) {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message: "The amount must be a positive integer count of minor units",
+        },
+      };
+    }
+
+    if (!supportsCurrency(request.currency)) {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message: "This provider cannot charge that currency",
+        },
+      };
+    }
+
+    sequence += 1;
+
+    // Deterministic rather than random, so a failure names the order it was about instead of a uuid
+    // nobody can reproduce. The two prefixes are the two shapes the real providers use, and the shape
+    // is the only thing borrowed: nothing parses it.
+    const providerOrderId =
+      name === "stripe" ? `cs_test_fake_${sequence}` : `order_fake_${sequence}`;
+
