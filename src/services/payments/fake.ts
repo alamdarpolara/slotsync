@@ -421,3 +421,65 @@ export function createFakeProvider(options: FakeProviderOptions): FakeProvider {
       };
     }
 
+    if (!Number.isInteger(request.amount) || request.amount <= 0) {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message: "The amount must be a positive integer count of minor units",
+        },
+      };
+    }
+
+    if (!supportsCurrency(request.currency)) {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message: "This provider cannot refund that currency",
+        },
+      };
+    }
+
+    refundSequence += 1;
+
+    const providerRefundId =
+      name === "stripe"
+        ? `re_fake_${refundSequence}`
+        : `rfnd_fake_${refundSequence}`;
+    const status = scriptedRefundStatuses.shift() ?? "settled";
+
+    return {
+      ok: true,
+      refund: {
+        providerRefundId,
+        status,
+        amount: request.amount,
+        currency: request.currency.trim().toUpperCase(),
+      },
+    };
+  }
+
+  return {
+    name,
+    orders,
+    refunds,
+    verified,
+    verifyDelivery,
+    createOrder,
+    retrieveOrderRedirectUrl,
+    createRefund,
+    supportsCurrency,
+    sign,
+    deliveryFor,
+    failWith(failure: OrderFailure) {
+      scripted.push(failure);
+    },
+    failRefundWith(failure: RefundFailure) {
+      scriptedRefundFailures.push(failure);
+    },
+    refundWithStatus(status: RefundStatus) {
+      scriptedRefundStatuses.push(status);
+    },
+  };
+}
