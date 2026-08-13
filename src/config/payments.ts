@@ -79,3 +79,42 @@ export const STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300;
 // nothing else is touched. Reading this window as though it were Stripe's is the mistake the two
 // distinct names exist to prevent.
 export const RAZORPAY_EVENT_MAX_AGE_SECONDS = 86_400;
+
+// How long an order call may take before it is answered as a timeout rather than left waiting. Ten
+// seconds, and not configurable: the visitor is looking at a spinner on a page whose hold is still
+// alive for another several minutes, so the recovery is one click and a longer wait buys nothing but
+// the chance to lose the slot anyway. A knob nobody turns is a knob that hides an outage, and the
+// sentence a timeout produces is the same at every value.
+export const PROVIDER_REQUEST_TIMEOUT_MS = 10_000;
+
+// The API version every Stripe request is pinned to, read from Stripe's versioning page on 2026-11-23,
+// which named 2026-11-18.endive as current. Pinned rather than left to the account default for the
+// reason Stripe's own documentation gives: a request that sends no `Stripe-Version` runs on whatever
+// the account was created with, so the rules a charge is judged by become a dashboard setting nobody
+// version-controls. Since the 2024-09-30 release Stripe cuts a version monthly with no breaking
+// changes and a major one twice a year, so this pin ages safely and moving it is a decision rather
+// than a surprise. Moving it is also a one-line change here and nowhere else, which is the point of
+// naming it once.
+export const STRIPE_API_VERSION = "2026-11-18.endive";
+
+// How long a Stripe Checkout Session stays payable: eighteen hundred seconds, which is the shortest
+// window Stripe accepts. The default of twenty-four hours would leave an abandoned session open for a
+// whole day. The consequence is recorded in PLAN.md rather than hidden here — the hold is ten minutes
+// and this floor is thirty, so a session **outlives the hold it was created for by twenty minutes**,
+// and a customer who spends more than ten minutes on a page that is still open and still payable is on
+// the late-payment path by default rather than by exception. Confirmation therefore has to handle a
+// captured payment against a hold that has already been swept, and owes a refund.
+export const STRIPE_SESSION_EXPIRY_SECONDS = 1_800;
+
+// How long a refund worker's claim on `payments.refund_claimed_at` holds a row before a sweep treats
+// the worker as dead and takes the row back: sixty seconds, six times `PROVIDER_REQUEST_TIMEOUT_MS`.
+// A live worker always answers and clears its claim well inside that window, because no row lock is
+// held across the provider call and `callProvider` aborts at ten seconds; if the process dies between
+// the claim transaction and the write-back, the row becomes claimable again after a minute and the
+// retry carries the same `${paymentId}:${refundAttempt}` idempotency key so neither provider can
+// double-refund.
+export const REFUND_CLAIM_LEASE_SECONDS = 60;
+
+// The maximum number of rows `sweepRequiredRefunds` attempts in one pass. Bounded so a sweep is a
+// predictable unit of sequential work rather than an unbounded loop over the ledger.
+export const REFUND_SWEEP_BATCH_LIMIT = 25;
