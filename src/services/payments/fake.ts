@@ -236,3 +236,56 @@ export function createFakeProvider(options: FakeProviderOptions): FakeProvider {
 
     const signed = sign(signedBody, delivery.secret);
 
+    return {
+      rawBody,
+      signature: delivery.omitSignature === true ? undefined : signed,
+      // The identifier goes in a header as well as in the body, because one real provider puts it only
+      // in a header and a consumer that read only the body would never deduplicate its deliveries.
+      eventIdHeader:
+        delivery.omitEventIdHeader === true ? undefined : event.providerEventId,
+      receivedAt: delivery.receivedAt ?? new Date(createdAt.getTime() + 1000),
+    };
+  }
+
+  function verifyDelivery(delivery: WebhookDelivery): VerificationResult {
+    if (delivery.signature === undefined) {
+      return { ok: false, reason: "unsigned" };
+    }
+
+    if (!sameSignature(sign(delivery.rawBody), delivery.signature)) {
+      return { ok: false, reason: "signature" };
+    }
+
+    // Parsed only after the signature is checked, so a body that is not JSON costs nothing and an
+    // unsigned one is never parsed at all.
+    let parsed: unknown;
+
+    try {
+      parsed = JSON.parse(delivery.rawBody);
+    } catch {
+      return { ok: false, reason: "malformed" };
+    }
+
+    if (!isRecord(parsed)) {
+      return { ok: false, reason: "malformed" };
+    }
+
+    const createdAtSeconds = parsed.created_at;
+
+    if (typeof createdAtSeconds !== "number") {
+      return { ok: false, reason: "malformed" };
+    }
+
+    // The scheme signs no timestamp, so the only age available is the event's own, inside a body whose
+    // signature has just been checked. Legitimate only for that reason: reading a timestamp out of an
+    // unverified body would be trusting the thing being verified.
+    const ageSeconds = delivery.receivedAt.getTime() / 1000 - createdAtSeconds;
+
+    if (ageSeconds > maxAgeSeconds || ageSeconds < -maxAgeSeconds) {
+      return { ok: false, reason: "stale" };
+    }
+
+    // The header wins when there is one, and the body's own identifier is the fallback. Both are
+    // exercised, because the two real providers differ about which one exists.
+    const providerEventId = delivery.eventIdHeader ?? readString(parsed.id);
+
