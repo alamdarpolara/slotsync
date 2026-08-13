@@ -161,3 +161,78 @@ function readAmount(value: unknown): number | undefined {
     : undefined;
 }
 
+export function createFakeProvider(options: FakeProviderOptions): FakeProvider {
+  const { name } = options;
+  const secret = options.webhookSecret ?? FAKE_WEBHOOK_SECRET;
+  const maxAgeSeconds = options.maxAgeSeconds ?? DEFAULT_MAX_AGE_SECONDS;
+  const currencies =
+    options.currencies ?? (name === "razorpay" ? ["INR"] : undefined);
+
+  const orders: OrderRequest[] = [];
+  const refunds: RefundRequest[] = [];
+  const verified: ProviderEvent[] = [];
+  const scripted: OrderFailure[] = [];
+  const scriptedRefundFailures: RefundFailure[] = [];
+  const scriptedRefundStatuses: RefundStatus[] = [];
+  let sequence = 0;
+  let refundSequence = 0;
+
+  function supportsCurrency(currency: string): boolean {
+    if (currencies !== undefined) {
+      return currencies.includes(currency.trim().toUpperCase());
+    }
+
+    return isKnownCurrency(currency.trim().toUpperCase());
+  }
+
+  function sign(rawBody: string, withSecret = secret): string {
+    return hmacHex(withSecret, rawBody);
+  }
+
+  function deliveryFor(
+    event: Partial<ProviderEvent> & { providerEventId: string },
+    delivery: FakeDeliveryOptions = {},
+  ): WebhookDelivery {
+    const createdAt = delivery.createdAt ?? new Date();
+    const body: FakeBody = {
+      id: event.providerEventId,
+      event_type: event.eventType ?? FAKE_EVENT_TYPES.captured,
+      created_at: Math.floor(createdAt.getTime() / 1000),
+    };
+
+    if (event.providerOrderId !== undefined) {
+      body.order_id = event.providerOrderId;
+    }
+
+    if (event.providerPaymentId !== undefined) {
+      body.payment_id = event.providerPaymentId;
+    }
+
+    if (event.providerRefundId !== undefined) {
+      body.refund_id = event.providerRefundId;
+    }
+
+    if (event.amount !== undefined) {
+      body.amount = event.amount;
+    }
+
+    if (event.currency !== undefined) {
+      body.currency = event.currency;
+    }
+
+    const signedBody = JSON.stringify(body);
+
+    // The signature is computed over the body that was SENT, and then the body that ARRIVES is changed.
+    // The other order round is not a tampered delivery at all — it is a correctly signed one — and a
+    // fixture that built it that way would make the case that matters pass for the wrong reason. The
+    // JSON is left well-formed on purpose, because a tampered body and a malformed one are different
+    // refusals and only this one proves the signature is checked against the bytes rather than against
+    // whatever a parse happened to make of them. It is also what a proxy that re-serialises JSON does by
+    // accident, which is why both real providers are told to hash the body exactly as it arrived.
+    const rawBody =
+      delivery.tamper === true
+        ? JSON.stringify({ ...body, created_at: body.created_at + 1 })
+        : signedBody;
+
+    const signed = sign(signedBody, delivery.secret);
+
