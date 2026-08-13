@@ -84,3 +84,66 @@ export async function storeCustomerDetails(
     })
     .where(eq(bookings.id, bookingId));
 }
+
+export type NewPaymentClaim = {
+  bookingId: string;
+  // The column's own type rather than `ProviderName` from the provider interface: `src/db` sits below
+  // `src/services` and may not import from it, and the enum in `src/db/schema/payments.ts` is the
+  // authoritative spelling of the two names anyway. That the interface's union and this enum agree is
+  // asserted by a case rather than left to two files happening to match.
+  provider: PaymentRow["provider"];
+  amount: number;
+  currency: string;
+};
+
+// The claim: one `created` row, with no order reference in it yet.
+//
+// This is the row that makes "two clicks, two requests in flight, one order" a fact the database holds.
+// It is committed *before* the provider is asked, so the second of two concurrent requests collides with
+// `payments_booking_live_unique` and is answered with the winner's row instead of making a second order
+// at a provider that would happily create one. `provider_order_id` is null because nothing exists to put
+// in it — the provider has not been called yet, and a value it never issued would be a lie in a money
+// table that a crash between the claim and the answer would leave there permanently.
+export async function insertPaymentClaim(
+  claim: NewPaymentClaim,
+  executor: DbExecutor = getDb(),
+): Promise<PaymentRow> {
+  try {
+    const rows = await executor
+      .insert(payments)
+      .values({
+        bookingId: claim.bookingId,
+        provider: claim.provider,
+        providerOrderId: null,
+        amount: claim.amount,
+        currency: claim.currency,
+        status: "created",
+      })
+      .returning();
+
+    return insertedRow(rows, "payment claim insert");
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
+
+// The live row a booking already has, which is what the loser of a race is answered with. At most one,
+// because the partial unique index that just refused the insert is the same one this reads through.
+export async function findLivePaymentByBooking(
+  bookingId: string,
+  executor: DbExecutor = getDb(),
+): Promise<PaymentRow | undefined> {
+  const [row] = await executor
+    .select()
+    .from(payments)
+    .where(
+      and(
+        eq(payments.bookingId, bookingId),
+        // The same predicate the index carries, spelled out rather than left to the reader to recall:
+        // a `failed` attempt is a record and not a claim, so it does not block the retry that follows.
+        sql`${payments.status} <> 'failed'`,
+      ),
+    );
+
+  return row;
+}
