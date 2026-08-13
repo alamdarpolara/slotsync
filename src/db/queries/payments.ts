@@ -147,3 +147,64 @@ export async function findLivePaymentByBooking(
 
   return row;
 }
+
+// A refused insert aborts the transaction that ran it, and the loser has to read the row that won after
+// the one that lost — so the claim runs inside a savepoint, exactly as the hold insert does. Two
+// functions rather than an interpolated name, because a savepoint name cannot be a bind parameter and
+// nothing here should ever concatenate one.
+export async function beginPaymentInsert(
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor.execute(sql`savepoint payment_claim`);
+}
+
+export async function undoPaymentInsert(
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor.execute(sql`rollback to savepoint payment_claim`);
+}
+
+// The claim, marked `failed`, because the provider would not make an order for it.
+// This is what frees the retry. `payments_booking_live_unique` excludes `failed` rows by name,
+// so a customer whose attempt never reached a payable order can try again on the same booking
+// without anything having to delete a record of the first one — and the record is worth keeping,
+// because an attempt that a provider refused is the thing an owner asks about later. The row
+// keeps the amount and currency it was claimed with, so the attempt says what was asked for even
+// though nothing was made. Guarded on the reference still being null: a row that has an order at
+// the provider is not one this application may mark failed, because the money-side truth would
+// then be contradicted by the ledger rather than recorded by it.
+export async function failPaymentClaim(
+  paymentId: string,
+  executor: DbExecutor = getDb(),
+): Promise<PaymentRow | undefined> {
+  const [row] = await executor
+    .update(payments)
+    .set({
+      status: "failed",
+      attentionFlaggedAt: null,
+      attentionReason: null,
+    })
+    .where(and(eq(payments.id, paymentId), isNull(payments.providerOrderId)))
+    .returning();
+
+  return row;
+}
+
+// The order reference, written back once the provider has answered, in the second short transaction.
+//
+// Guarded on the reference still being null so a late answer from a provider that was called twice
+// cannot overwrite the one already recorded, and so the statement that writes it is also the statement
+// that proves it was the first to.
+export async function recordProviderOrder(
+  paymentId: string,
+  providerOrderId: string,
+  executor: DbExecutor = getDb(),
+): Promise<PaymentRow | undefined> {
+  const [row] = await executor
+    .update(payments)
+    .set({ providerOrderId })
+    .where(and(eq(payments.id, paymentId), isNull(payments.providerOrderId)))
+    .returning();
+
+  return row;
+}
