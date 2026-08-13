@@ -353,3 +353,71 @@ export function createFakeProvider(options: FakeProviderOptions): FakeProvider {
     const providerOrderId =
       name === "stripe" ? `cs_test_fake_${sequence}` : `order_fake_${sequence}`;
 
+    return {
+      ok: true,
+      order: {
+        providerOrderId,
+        amount: request.amount,
+        currency: request.currency.trim().toUpperCase(),
+        // Stripe serves the page and returns its address; Razorpay's own script opens the checkout in
+        // place, so there is nothing to redirect to. A fake that answered the same for both would let a
+        // consumer believe the field is always there.
+        redirectUrl:
+          name === "stripe"
+            ? `https://checkout.fake.stripe.example/pay/${providerOrderId}`
+            : null,
+      },
+    };
+  }
+
+  async function retrieveOrderRedirectUrl(
+    providerOrderId: string,
+  ): Promise<OrderRedirectResult> {
+    const failure = scripted.shift();
+
+    if (failure !== undefined) {
+      return { ok: false, failure };
+    }
+
+    if (providerOrderId.trim().length === 0) {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message: "An order identifier is required to look up a session",
+        },
+      };
+    }
+
+    return {
+      ok: true,
+      redirectUrl:
+        name === "stripe"
+          ? `https://checkout.fake.stripe.example/pay/${providerOrderId}`
+          : null,
+    };
+  }
+
+  async function createRefund(request: RefundRequest): Promise<RefundResult> {
+    refunds.push(request);
+
+    const failure = scriptedRefundFailures.shift();
+
+    if (failure !== undefined) {
+      return { ok: false, failure };
+    }
+
+    if (
+      request.providerPaymentId.trim().length === 0 ||
+      request.idempotencyKey.trim().length === 0
+    ) {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message:
+            "A refund requires a non-empty payment reference and idempotency key",
+        },
+      };
+    }
+
