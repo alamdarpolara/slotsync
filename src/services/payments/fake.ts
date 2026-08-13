@@ -94,3 +94,70 @@ export type FakeDeliveryOptions = {
   receivedAt?: Date;
 };
 
+export type FakeProvider = PaymentProvider & {
+  createRefund(request: RefundRequest): Promise<RefundResult>;
+  // Every order request this provider was handed, in order, including the ones it refused. The point of
+  // keeping them is that a proof can assert what was asked for — one call, these four fields, and no
+  // customer detail among them — rather than only what came back.
+  readonly orders: readonly OrderRequest[];
+  // Every refund request this provider was handed, in order, including the ones it refused.
+  readonly refunds: readonly RefundRequest[];
+  // Every delivery this provider verified, so a proof can assert that a refused one was refused before
+  // anything was read out of it.
+  readonly verified: readonly ProviderEvent[];
+  // Script the next `createOrder` to fail, consumed in the order scripted.
+  failWith(failure: OrderFailure): void;
+  // Script the next `createRefund` to fail or to answer with a specific status (`pending` vs `settled`).
+  failRefundWith(failure: RefundFailure): void;
+  refundWithStatus(status: RefundStatus): void;
+  // A delivery this provider's own `verifyDelivery` accepts, and the four options that make it one it
+  // refuses. Without this a test cannot produce a valid signature for the scheme under test.
+  deliveryFor(
+    event: Partial<ProviderEvent> & { providerEventId: string },
+    options?: FakeDeliveryOptions,
+  ): WebhookDelivery;
+  // The signature this provider expects over a body, so a test can tamper with one deliberately.
+  sign(rawBody: string, secret?: string): string;
+};
+
+export type FakeProviderOptions = {
+  name: ProviderName;
+  // Which currencies this fake will charge. Razorpay defaults to INR alone, which is the routing rule's
+  // own answer; Stripe defaults to every code Intl knows, because a fake that refused a well-formed
+  // currency would be guessing at a catalogue nobody maintains.
+  currencies?: readonly string[];
+  webhookSecret?: string;
+  maxAgeSeconds?: number;
+};
+
+// Hex, over the raw body, keyed with the webhook secret — the shape Razorpay's scheme has. Length
+// guard first, because timingSafeEqual throws on unequal lengths and a thrown error here would be a
+// fault where the interface promises an answer.
+function hmacHex(secret: string, body: string): string {
+  return createHmac("sha256", secret).update(body, "utf8").digest("hex");
+}
+
+function sameSignature(expected: string, actual: string): boolean {
+  if (expected.length !== actual.length) {
+    return false;
+  }
+
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function readString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+// Undefined rather than zero for an event that carries no amount: a missing amount and an amount of
+// nothing are different facts, and only one of them can be compared with a stored row.
+function readAmount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value)
+    ? value
+    : undefined;
+}
+
