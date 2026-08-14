@@ -73,3 +73,69 @@ export type OrderFailureReason =
   // A credential this provider needs is not in the environment. Reached at construction, not at call
   // time, and the sentence names the variable and never its value.
   | "not_configured";
+
+export type OrderFailure = {
+  reason: OrderFailureReason;
+  message?: string;
+};
+
+export type OrderResult =
+  { ok: true; order: ProviderOrder } | { ok: false; failure: OrderFailure };
+
+export type OrderRedirectResult =
+  | { ok: true; redirectUrl: string | null }
+  | { ok: false; failure: OrderFailure };
+
+// What a refund is created from. Five fields and no customer detail: the booking identifier for the
+// provider's metadata/notes, the captured payment reference (`pay_…` on Razorpay, `pi_…` on Stripe),
+// the stored integer amount and currency to verify against the provider's answer, and the attempt-scoped
+// idempotency key (`${payment.id}:${refundAttempt}`, 38–39 chars, inside Razorpay's 40-char `receipt`
+// cap and Stripe's `Idempotency-Key` header cap).
+export type RefundRequest = {
+  bookingId: string;
+  providerPaymentId: string;
+  amount: number;
+  currency: string;
+  idempotencyKey: string;
+};
+
+// `settled` means the provider reports the refund as complete (`processed` on Razorpay, `succeeded` on
+// Stripe). `pending` means the provider accepted the refund and will settle or fail it later over a
+// webhook (`pending` on Razorpay, `pending` or `requires_action` on Stripe). A provider answer whose
+// status is `failed` or `canceled` is mapped to `{ ok: false, failure: { reason: "refused", ... } }`
+// rather than carried here as a success.
+export type RefundStatus = "settled" | "pending";
+
+export type ProviderRefund = {
+  providerRefundId: string;
+  status: RefundStatus;
+  amount: number;
+  currency: string;
+};
+
+export type RefundFailureReason = OrderFailureReason;
+
+export type RefundFailure = {
+  reason: RefundFailureReason;
+  message?: string;
+};
+
+export type RefundResult =
+  { ok: true; refund: ProviderRefund } | { ok: false; failure: RefundFailure };
+
+// What a webhook route hands to a provider: the bytes exactly as they arrived, and the two headers the
+// schemes differ about. Nothing here is parsed first, because both providers sign the RAW body and a
+// body that has been parsed and re-serialised never reproduces the bytes that were signed.
+export type WebhookDelivery = {
+  rawBody: string;
+  // The signature header, or undefined when the delivery arrived without one.
+  signature: string | undefined;
+  // Razorpay puts the event identifier in a header and not in the body, so the body alone cannot
+  // deduplicate a delivery. Stripe puts it in the body and sends no such header. One field, read from
+  // a header by one provider and ignored by the other, is cheaper than two shapes.
+  eventIdHeader: string | undefined;
+  // When this delivery arrived. Stripe signs its own timestamp, so its staleness check is against the
+  // signed `t`; Razorpay signs no timestamp at all, so the only age available is the event's own
+  // `created_at` inside the verified body, measured against this.
+  receivedAt: Date;
+};
