@@ -262,3 +262,38 @@ export async function callProvider<T>(
       : { ok: true, value };
   }
 
+  if (status >= 400 && status < 500) {
+    let duplicate = false;
+
+    try {
+      duplicate = options.isDuplicate?.(status, body) === true;
+    } catch {
+      duplicate = false;
+    }
+
+    if (duplicate) {
+      return {
+        ok: false,
+        failure: { reason: "duplicate", message: DUPLICATE_MESSAGE },
+      };
+    }
+
+    return {
+      ok: false,
+      failure: {
+        reason: "refused",
+        message:
+          options.refusalMessage?.(status, body) ??
+          `The provider refused the request (${status})`,
+      },
+    };
+  }
+
+  // A 5xx, and also anything outside every band: a 1xx is an answer that has not arrived yet and a 3xx
+  // is one this transport refuses to follow. Neither is something a caller can act on, and the recovery
+  // for both is the same as for a provider that is broken right now, so both are answered as that.
+  return {
+    ok: false,
+    failure: { reason: "unavailable", message: UNAVAILABLE_MESSAGE },
+  };
+}
