@@ -92,3 +92,26 @@ export function providerForCurrency(
   const name: ProviderName = folded === RUPEE ? "razorpay" : "stripe";
   const selection = providerForName(name, transport);
 
+  if (!selection.ok) {
+    return selection;
+  }
+
+  const { provider } = selection;
+
+  // Asked of the provider, and asked before any order exists: a provider that cannot charge this
+  // currency must not be left holding an order for a charge that could never have been made.
+  if (!provider.supportsCurrency(folded)) {
+    return {
+      ok: false,
+      failure: {
+        reason: "refused",
+        // Routing's own sentence, because there is no provider response to quote — nothing was sent. It
+        // names the code and the provider, both of which describe the request rather than the customer,
+        // so it is as safe to show as the provider's own refusals are.
+        message: `${name === "razorpay" ? "Razorpay" : "Stripe"} cannot charge ${folded}.`,
+      },
+    };
+  }
+
+  return selection;
+}
