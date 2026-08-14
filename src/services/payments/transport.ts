@@ -72,3 +72,63 @@ const MALFORMED_MESSAGE =
   "The provider answered with something this application cannot read";
 const DUPLICATE_MESSAGE = "The provider has already been asked for this order";
 
+// A timeout is recognised by what the platform throws rather than by a timer this module owns, and that
+// is deliberate: a caller-side race would give up waiting while the request stayed in flight, and a
+// request that lands after everybody stopped watching is an order nobody knows exists. `AbortSignal`
+// cancels the call, so the timeout and the cancellation are the same event.
+export function isTimeoutError(error: unknown): boolean {
+  // Not `instanceof Error`: an injected transport can reject with anything, and a rejection this module
+  // failed to recognise would arrive at a caller as a throw it was promised would not happen.
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const { name, code } = error as { name?: unknown; code?: unknown };
+
+  return (
+    name === "TimeoutError" ||
+    name === "AbortError" ||
+    code === "ABORT_ERR" ||
+    code === "ETIMEDOUT" ||
+    code === "UND_ERR_HEADERS_TIMEOUT" ||
+    code === "UND_ERR_BODY_TIMEOUT" ||
+    code === "UND_ERR_CONNECT_TIMEOUT"
+  );
+}
+
+// The production transport, and the only `fetch` in `src/`. A case asserts that, so a provider module
+// that grew its own would fail the suite rather than the architecture review.
+export const fetchTransport: Transport = async (request) => {
+  const response = await fetch(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: request.body,
+    signal: AbortSignal.timeout(
+      request.timeoutMs ?? PROVIDER_REQUEST_TIMEOUT_MS,
+    ),
+    // Never follow a redirect. A provider API that answers 3xx is answering something we did not ask
+    // for, and the default would quietly hand back the body of a page this module cannot read — and
+    // would resend a POST as a GET on the way there, which is how an order request becomes a lookup.
+    redirect: "error",
+  });
+
+  // Read as text whatever the status, because a refusal body is what a provider's own sentence comes
+  // from and a 5xx body is sometimes the only evidence of what went wrong.
+  return { status: response.status, body: await response.text() };
+};
+
+// Header names lowercased, because the builders add `content-type` and `accept` themselves and a
+// caller handing over `Content-Type` would otherwise send two of them — and which one a provider reads
+// is not a thing this application should leave to chance.
+function withClaimedHeaders(
+  headers: Readonly<Record<string, string>> | undefined,
+  claimed: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  const lowered: Record<string, string> = {};
+
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    lowered[name.toLowerCase()] = value;
+  }
+
+  return { ...lowered, ...claimed };
+}
