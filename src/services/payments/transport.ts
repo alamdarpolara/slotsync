@@ -202,3 +202,63 @@ export function readJson(body: string): Record<string, unknown> | undefined {
     return undefined;
   }
 }
+
+// A form body as fields, or undefined. `URLSearchParams` accepts almost anything — it reads `hello` as
+// a field named `hello` with no value — so the check is that every segment carries an `=`, which is what
+// distinguishes a form from a JSON body that arrived where a form was claimed. Percent-decoding is left
+// to `URLSearchParams`, which is the one part of this that is not worth reimplementing.
+export function readForm(body: string): Record<string, string> | undefined {
+  const segments = body.split("&").filter((segment) => segment.length > 0);
+
+  if (segments.length === 0 || segments.some((s) => !s.includes("="))) {
+    return undefined;
+  }
+
+  return Object.fromEntries(new URLSearchParams(body));
+}
+
+// Make one provider call and answer it. This is the whole of the five mappings, and the guarantee it
+// exists to give is that nothing a provider does — not answering, answering late, answering 500,
+// answering garbage, answering "you already asked" — reaches a caller as a throw.
+export async function callProvider<T>(
+  transport: Transport,
+  request: TransportRequest,
+  options: CallOptions<T>,
+): Promise<ProviderCall<T>> {
+  let response: TransportResponse;
+
+  try {
+    response = await transport(request);
+  } catch (error) {
+    // Two shapes, and both are answered. A provider that cannot be reached at all is told apart from
+    // one that gave up being waited for, because the second is the one worth retrying immediately and
+    // the first is the one worth waiting a moment for.
+    return {
+      ok: false,
+      failure: isTimeoutError(error)
+        ? { reason: "timeout", message: TIMEOUT_MESSAGE }
+        : { reason: "unavailable", message: UNREACHABLE_MESSAGE },
+    };
+  }
+
+  const { status, body } = response;
+
+  if (status >= 200 && status < 300) {
+    let value: T | undefined;
+
+    // Guarded, because a reader is provider-module code parsing somebody else's bytes and a throw from
+    // it would be the one way this function could break its own promise.
+    try {
+      value = options.read(body);
+    } catch {
+      value = undefined;
+    }
+
+    return value === undefined
+      ? {
+          ok: false,
+          failure: { reason: "malformed", message: MALFORMED_MESSAGE },
+        }
+      : { ok: true, value };
+  }
+
