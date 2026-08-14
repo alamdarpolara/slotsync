@@ -139,3 +139,75 @@ export type WebhookDelivery = {
   // `created_at` inside the verified body, measured against this.
   receivedAt: Date;
 };
+
+// Why a delivery was not verified. All four are answered rather than thrown, and all four are a 4xx
+// with nothing written: an unverified delivery is not evidence of anything.
+export type VerificationFailure =
+  // No signature header at all.
+  | "unsigned"
+  // A signature that does not match the bytes, the secret, or the scheme.
+  | "signature"
+  // Older than the window this provider's scheme allows.
+  | "stale"
+  // Verified, and then not the shape it claimed to be.
+  | "malformed";
+
+export type VerificationResult =
+  | { ok: true; event: ProviderEvent }
+  | { ok: false; reason: VerificationFailure };
+
+// What a delivery means, in the four facts confirmation needs and one neutral word for the rest.
+export type ProviderEvent = {
+  // The provider's own event identifier, which is the idempotency key `webhook_events` is unique on.
+  providerEventId: string;
+  // The provider's own event name — `payment.captured`, `checkout.session.completed` — recorded in
+  // `webhook_events.event_type` because that column exists and because a name nobody translates is
+  // still the name worth keeping.
+  eventType: string;
+  // What the event means, so that confirmation never has to know a provider's vocabulary. This is the
+  // half of the translation that keeps "nothing outside a provider module knows a wire format" true on
+  // the webhook side as well as the order side.
+  kind: ProviderEventKind;
+  // The provider's payment reference when the event represents a captured payment or a refund against
+  // one. Razorpay puts it in `payload.payment.entity.id` (or `payload.refund.entity.payment_id`);
+  // Stripe puts it in the Checkout Session's `payment_intent` (or the Refund's `payment_intent`).
+  providerPaymentId: string | undefined;
+  // The provider's refund reference (`rfnd_…` on Razorpay, `re_…` on Stripe) when the event is about a
+  // refund (`refunded` or `refund_failed`); undefined on non-refund events.
+  providerRefundId?: string | undefined;
+  // The order this event is about, or undefined when it is about an order this application never made
+  // — which is acknowledged and dropped, and writes no row in any table but the one that records the
+  // delivery.
+  providerOrderId: string | undefined;
+  // Integer minor units, and undefined rather than zero for an event that carries no amount.
+  amount: number | undefined;
+  // Uppercase, folded back from whatever case the provider used, so a comparison against
+  // `payments.currency` is a comparison between two stored shapes.
+  currency: string | undefined;
+};
+
+// Captured is the only one that confirms a booking. Expired is how Stripe says a Checkout session
+// lapsed, which is a sweep rather than a refusal; failed is a declined payment, which leaves the hold
+// alone; refunded settles a pending or dashboard-initiated full refund; refund_failed reconciles an
+// asynchronous refund bounce back to `refund_required = true`; and unrecognised is an event this
+// application has no rule for, which is acknowledged and recorded and acted on by nothing.
+export type ProviderEventKind =
+  | "captured"
+  | "expired"
+  | "failed"
+  | "refunded"
+  | "refund_failed"
+  | "unrecognised";
+
+// Thrown by a provider's constructor, and only there, when a credential it needs is absent.
+//
+// Construction throwing looks like a contradiction of "nothing here throws", and it is not: a missing
+// credential is a deployment fault rather than a condition a customer caused, so it is loud at the
+// moment the provider is built rather than silent until somebody pays. It is also the only way the
+// laziness rule can be enforced — importing a provider module reads nothing, so there is no earlier
+// moment to fail at. `routing.ts` is the one place that constructs, and it catches this and answers it
+// as the typed `not_configured` refusal, so nothing downstream ever sees it and no customer does either.
+// The sentence names the variable and never its value.
+export class ProviderConfigurationError extends Error {
+  override readonly name = "ProviderConfigurationError";
+}
