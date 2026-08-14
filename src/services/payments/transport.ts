@@ -18,3 +18,57 @@ import type { OrderFailure } from "./provider";
 // becomes a 500, because every one of them is an expected condition a customer has to be able to
 // recover from — the hold is still alive, and a second click is a second attempt.
 
+export type TransportRequest = {
+  method: "GET" | "POST";
+  url: string;
+  // Lowercase names, because a header lookup that depended on the case somebody typed it in is a lookup
+  // that fails against the other provider.
+  headers: Readonly<Record<string, string>>;
+  // Already serialised. A transport that was handed an object would have to know whether to send JSON
+  // or a form, which is the wire format it is here to be ignorant of.
+  body: string | undefined;
+  // How long to wait before giving up. Defaults to `PROVIDER_REQUEST_TIMEOUT_MS`.
+  timeoutMs?: number;
+};
+
+export type TransportResponse = {
+  status: number;
+  // The body as text, exactly as it arrived. Nothing here parses it, because whether it is JSON or a
+  // form is the provider module's claim to make and its shape to recognise.
+  body: string;
+};
+
+export type Transport = (
+  request: TransportRequest,
+) => Promise<TransportResponse>;
+
+// What a provider call came back as. The failure vocabulary is `OrderFailure`'s, which is the six
+// reasons `provider.ts` already names: this module produces five of them, and the sixth —
+// `not_configured` — happens before any call is made and is answered by the provider's constructor.
+export type ProviderCall<T> =
+  { ok: true; value: T } | { ok: false; failure: OrderFailure };
+
+export type CallOptions<T> = {
+  // Read a 2xx body into the facts this call needs, or undefined when it is not the answer that was
+  // asked for. Undefined is the malformed shape, and it is the reader's judgement rather than this
+  // module's: only a provider module knows what its own answer looks like.
+  read: (body: string) => T | undefined;
+  // Which refusals mean "you already asked for this" rather than "this request was wrong". That is a
+  // provider's own vocabulary, so it is handed in; the mapping to a typed reason happens here, which is
+  // what keeps the five shapes in one place.
+  isDuplicate?: (status: number, body: string) => boolean;
+  // The sentence for a refusal. Optional, and answering undefined leaves the default in place, which
+  // names only the status: this module never interpolates a response body into a message, because a
+  // provider's error body can carry a customer's email address or card details and a message is
+  // something that gets logged. A provider with no sentence of its own for a refusal does not have to
+  // invent one.
+  refusalMessage?: (status: number, body: string) => string | undefined;
+};
+
+const TIMEOUT_MESSAGE = "The provider did not answer in time";
+const UNREACHABLE_MESSAGE = "The provider could not be reached";
+const UNAVAILABLE_MESSAGE = "The provider is not answering correctly";
+const MALFORMED_MESSAGE =
+  "The provider answered with something this application cannot read";
+const DUPLICATE_MESSAGE = "The provider has already been asked for this order";
+
