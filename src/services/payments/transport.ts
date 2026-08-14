@@ -132,3 +132,73 @@ function withClaimedHeaders(
 
   return { ...lowered, ...claimed };
 }
+
+// Build a request whose body is JSON, with the content type set here and not by the caller.
+export function jsonRequest(options: {
+  url: string;
+  method?: TransportRequest["method"];
+  headers?: Readonly<Record<string, string>>;
+  value: unknown;
+  timeoutMs?: number;
+}): TransportRequest {
+  return {
+    method: options.method ?? "POST",
+    url: options.url,
+    // The caller's headers first and the claimed shape last, so a provider module cannot send a body it
+    // serialised one way and described another. That disagreement is exactly the malformed shape, and
+    // building both halves in one place is what makes it unreachable by accident.
+    headers: withClaimedHeaders(options.headers, {
+      "content-type": "application/json",
+      accept: "application/json",
+    }),
+    body: JSON.stringify(options.value),
+    timeoutMs: options.timeoutMs,
+  };
+}
+
+// Build a request whose body is a form. An absent field is dropped rather than sent empty, because to a
+// provider an empty string is a value and a missing one is not — and a session created with an empty
+// `customer_email` is a session that cannot send its receipt.
+export function formRequest(options: {
+  url: string;
+  method?: TransportRequest["method"];
+  headers?: Readonly<Record<string, string>>;
+  fields: Readonly<Record<string, string | number | boolean | undefined>>;
+  timeoutMs?: number;
+}): TransportRequest {
+  const encoded = new URLSearchParams();
+
+  for (const [name, value] of Object.entries(options.fields)) {
+    if (value !== undefined) {
+      encoded.set(name, String(value));
+    }
+  }
+
+  return {
+    method: options.method ?? "POST",
+    url: options.url,
+    headers: withClaimedHeaders(options.headers, {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "application/json",
+    }),
+    body: encoded.toString(),
+    timeoutMs: options.timeoutMs,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// A JSON body as fields, or undefined. An array is undefined rather than an empty record, because a
+// list is not the object an order answer is and reading one as such would report a missing field where
+// the real fact is a different shape entirely.
+export function readJson(body: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(body);
+
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
