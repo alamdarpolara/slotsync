@@ -211,3 +211,21 @@ export type ProviderEventKind =
 export class ProviderConfigurationError extends Error {
   override readonly name = "ProviderConfigurationError";
 }
+
+// The one interface. Four questions: can you charge this, make me an order, refund this captured
+// payment, and is this delivery real.
+export type PaymentProvider = {
+  readonly name: ProviderName;
+  // Synchronous, because verifying a signature is arithmetic over bytes already in hand and has
+  // nothing to wait for.
+  verifyDelivery(delivery: WebhookDelivery): VerificationResult;
+  createOrder(request: OrderRequest): Promise<OrderResult>;
+  retrieveOrderRedirectUrl?(
+    providerOrderId: string,
+  ): Promise<OrderRedirectResult>;
+  createRefund(request: RefundRequest): Promise<RefundResult>;
+  // Asked of the provider rather than answered from a catalogue kept beside it, because
+  // `payments.currency` has only ever had a shape check and the provider's word is the final one. A
+  // provider that refuses a currency at order time is mapped to the same typed refusal.
+  supportsCurrency(currency: string): boolean;
+};
