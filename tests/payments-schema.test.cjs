@@ -169,3 +169,75 @@ describe("the migration itself", () => {
     const files = readdirSync(join(ROOT, "drizzle"))
       .filter((name) => name.endsWith(".sql"))
       .sort();
+
+    assert.ok(
+      files.length >= 15,
+      "at least fifteen migrations, with 0014 preserved at index 14",
+    );
+    assert.equal(files[12], "0012_silly_omega_sentinel.sql");
+    assert.equal(files[13], "0013_good_shockwave.sql");
+    assert.equal(files[14], "0014_awesome_surge.sql");
+
+    // 0006 still creates the column as it was originally created. A regenerated history would have
+    // "fixed" it here, and a migration that has already been applied somewhere cannot be edited.
+    const six = read("drizzle/0006_faithful_jackal.sql");
+
+    assert.match(six, /"provider_payment_id" text NOT NULL,/);
+    assert.match(
+      six,
+      /CONSTRAINT "payments_provider_reference_unique" UNIQUE\("provider","provider_payment_id"\)/,
+    );
+    assert.ok(!six.includes("provider_order_id"));
+    assert.ok(!six.includes("refund_required"));
+    assert.ok(!six.includes("provider_refund_id"));
+
+    const seven = read("drizzle/0007_omniscient_rhodey.sql");
+
+    assert.ok(!seven.includes("outcome"));
+    assert.ok(!seven.includes("booking_id"));
+
+    // Only 0012 introduces refund_required and 0014 indexes/constrains it; the three refund ledger
+    // columns belong exclusively to 0014.
+    assert.deepEqual(
+      files.filter((name) =>
+        read(join("drizzle", name)).includes("refund_required"),
+      ),
+      ["0012_silly_omega_sentinel.sql", "0014_awesome_surge.sql"],
+    );
+    for (const refundColumn of [
+      "provider_refund_id",
+      "refund_claimed_at",
+      "refund_attempt",
+    ]) {
+      assert.deepEqual(
+        files.filter((name) =>
+          read(join("drizzle", name)).includes(refundColumn),
+        ),
+        ["0014_awesome_surge.sql"],
+        refundColumn,
+      );
+    }
+  });
+
+  it("adds the refund ledger columns, indexes and invariants in 0014 alone", () => {
+    const migration = read(REFUND_MIGRATION);
+    const statements = migration
+      .split("--> statement-breakpoint")
+      .map((statement) => statement.trim())
+      .filter((statement) => statement.length > 0);
+
+    assert.equal(statements.length, 7);
+
+    for (const expected of [
+      'ALTER TABLE "payments" ADD COLUMN "provider_refund_id" text;',
+      'ALTER TABLE "payments" ADD COLUMN "refund_claimed_at" timestamp with time zone;',
+      'ALTER TABLE "payments" ADD COLUMN "refund_attempt" integer DEFAULT 1 NOT NULL;',
+      'CREATE UNIQUE INDEX "payments_provider_refund_unique"',
+      'CREATE INDEX "payments_refund_sweep_idx"',
+      'ADD CONSTRAINT "payments_refund_attempt_positive"',
+      'ADD CONSTRAINT "payments_refund_reference_invariant"',
+    ]) {
+      assert.ok(migration.includes(expected), `missing: ${expected}`);
+    }
+  });
+
