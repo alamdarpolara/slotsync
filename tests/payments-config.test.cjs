@@ -82,3 +82,68 @@ try {
   process.exitCode = 1;
 }
 `;
+
+// The suite's own environment minus the seven, plus whatever a case supplies. NODE_OPTIONS goes too,
+// so nothing injected from outside can hand the child a variable this file is claiming is absent.
+function resolveIn(mutations) {
+  const childEnv = { ...process.env };
+
+  for (const name of NAMES) {
+    delete childEnv[name];
+  }
+
+  delete childEnv.NODE_OPTIONS;
+  Object.assign(childEnv, mutations);
+
+  const run = spawnSync(
+    process.execPath,
+    [`--env-file=${EMPTY_ENV}`, "-e", PROBE],
+    { cwd: ROOT, env: childEnv, encoding: "utf8" },
+  );
+
+  return {
+    status: run.status,
+    stdout: run.stdout ?? "",
+    stderr: run.stderr ?? "",
+    answer: () => JSON.parse(run.stdout ?? "{}"),
+  };
+}
+
+// Well-shaped and obviously fake, so a case can prove the seven are read without this file holding
+// anything worth stealing. Each one satisfies the pattern src/config/env.ts enforces.
+const WELL_SHAPED = {
+  STRIPE_PUBLISHABLE_KEY: "pk_test_ProbePublishableKey",
+  STRIPE_SECRET_KEY: "sk_test_ProbeSecretKey",
+  STRIPE_WEBHOOK_SECRET: "whsec_ProbeSigningSecret",
+  RAZORPAY_KEY_ID: "rzp_test_ProbeKeyId",
+  RAZORPAY_KEY_SECRET: "probe_razorpay_key_secret",
+  RAZORPAY_WEBHOOK_SECRET: "probe_razorpay_webhook_secret",
+  APP_URL: "https://probe.example.com",
+};
+
+// The two assignments every prefix-shaped placeholder in .env.example is allowed to be, so the
+// no-real-key case below is scoped rather than merely quiet: these six are named, and a seventh
+// prefixed value cannot join them unnoticed.
+const PREFIXED_PLACEHOLDERS = [
+  "CLERK_SECRET_KEY",
+  "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+  "RAZORPAY_KEY_ID",
+  "STRIPE_PUBLISHABLE_KEY",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_WEBHOOK_SECRET",
+];
+
+// Eight or more alphanumerics straight after a prefix is a real key. Every placeholder in this
+// repository puts YOUR_ or a word there instead, which breaks the run at four characters.
+const LOOKS_LIKE_A_KEY =
+  /(?:pk|sk|rzp)_(?:test|live)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}/;
+
+// Every NAME=value assignment in .env.example, as pairs, in file order.
+function exampleAssignments() {
+  return read(".env.example")
+    .split("\n")
+    .map((line) => /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line))
+    .filter(Boolean)
+    .map((match) => ({ name: match[1], value: match[2] }));
+}
+
