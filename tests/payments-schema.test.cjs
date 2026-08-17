@@ -22,3 +22,79 @@
 // Every refusal is read off the driver error's cause, because that is where PostgreSQL puts the
 // SQLSTATE and the constraint name, and the constraint name is what src/db/errors.ts classifies on.
 
+const assert = require("node:assert/strict");
+const { readFileSync, readdirSync } = require("node:fs");
+const { join } = require("node:path");
+const { before, describe, it } = require("node:test");
+
+const { and, eq, isNull, sql } = require("drizzle-orm");
+
+const {
+  addBooking,
+  addService,
+  db,
+  emptyEveryTable,
+  schema,
+  seedBusiness,
+} = require("./support/harness.cjs");
+
+const { DbConflictError, classifyWriteError } = require("@/db/errors");
+
+const ROOT = join(__dirname, "..");
+const MIGRATION = "drizzle/0012_silly_omega_sentinel.sql";
+// The one statement Prompt 29 needed: the row that claims a booking is committed before the
+// provider is called, so at that moment there is no order reference to put in the column.
+const ORDER_ID_MIGRATION = "drizzle/0013_good_shockwave.sql";
+const REFUND_MIGRATION = "drizzle/0014_awesome_surge.sql";
+const read = (path) => readFileSync(join(ROOT, path), "utf8");
+
+const TIMEZONE = "Asia/Kolkata";
+
+// Two bookings that cannot overlap, so bookings_no_overlap is never what a case is actually meeting.
+const SLOT_ONE = {
+  startsAt: "2027-06-15T05:00:00.000Z",
+  endsAt: "2027-06-15T06:00:00.000Z",
+};
+const SLOT_TWO = {
+  startsAt: "2027-06-15T07:00:00.000Z",
+  endsAt: "2027-06-15T08:00:00.000Z",
+};
+
+const observed = {};
+
+// The driver error PostgreSQL produced, which Drizzle wraps and leaves on `cause`.
+function driverOf(error) {
+  const cause = error?.cause ?? error;
+
+  return { code: cause?.code, constraint: cause?.constraint };
+}
+
+// A direct insert into either ledger table, answering with the row or with the refusal, so a case can
+// SQLSTATE and the constraint name instead of wrapping every write in its own try block.
+async function insertRow(table, values) {
+  try {
+    const [row] = await db.insert(table).values(values).returning();
+
+    return { row };
+  } catch (error) {
+    return { error, ...driverOf(error) };
+  }
+}
+
+const paymentFor = (bookingId, overrides = {}) => ({
+  bookingId,
+  provider: "razorpay",
+  providerOrderId: "order_probe_one",
+  amount: 120000,
+  currency: "INR",
+  status: "created",
+  ...overrides,
+});
+
+const webhookFor = (overrides = {}) => ({
+  provider: "razorpay",
+  providerEventId: "event_probe_one",
+  eventType: "payment.captured",
+  outcome: "confirmed",
+  ...overrides,
+});
