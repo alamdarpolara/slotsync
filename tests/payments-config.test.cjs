@@ -493,3 +493,69 @@ describe(".env.example", () => {
     for (const name of NAMES) {
       const matches = assignments.filter((entry) => entry.name === name);
 
+      assert.equal(matches.length, 1, `${name} is documented exactly once`);
+      assert.ok(
+        matches[0].value.length > 0,
+        `${name} has a placeholder rather than an empty value`,
+      );
+    }
+
+    // .env.example is a template to fill in and not a file that boots: its own header has said "fill
+    // in every value" since Feature 1, and the Clerk placeholders above these have never passed their
+    // own patterns either. What the six credentials do carry is YOUR_, so a value nobody replaced is
+    // recognisable in the file and refused by name at start-up.
+    for (const name of NAMES.filter((candidate) => candidate !== "APP_URL")) {
+      assert.ok(
+        valueOf(name).includes("YOUR_"),
+        `${name} is visibly a placeholder rather than something that could be mistaken for a key`,
+      );
+    }
+
+    // APP_URL is the one that is not a secret, so its local value works as written and a developer
+    // who wants the booking surface and nothing else has nothing to look up.
+    assert.equal(valueOf("APP_URL"), "http://localhost:3000");
+    assert.equal(resolveIn({ APP_URL: valueOf("APP_URL") }).status, 0);
+  });
+
+  it("refuse a verbatim copy by name, including the two secrets with no published shape", () => {
+    const run = resolveIn(providerValues());
+
+    assert.equal(
+      run.status,
+      1,
+      `a verbatim copy of .env.example is refused rather than accepted: ${run.stdout}`,
+    );
+
+    for (const name of [
+      "STRIPE_PUBLISHABLE_KEY",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_WEBHOOK_SECRET",
+      "RAZORPAY_KEY_ID",
+      // The two a prefix cannot catch, which is what the placeholder check exists for. Without it
+      // these two would be accepted and would fail at the provider as an opaque 401.
+      "RAZORPAY_KEY_SECRET",
+      "RAZORPAY_WEBHOOK_SECRET",
+    ]) {
+      assert.match(run.stderr, new RegExp(name), `${name} is named`);
+    }
+
+    assert.match(run.stderr, /still the placeholder from \.env\.example/);
+    assert.ok(
+      !run.stderr.includes(valueOf("RAZORPAY_KEY_SECRET")),
+      "the sentence names the variable and does not quote the file back",
+    );
+  });
+
+  it("commits no value that looks like a real key", () => {
+    const offending = assignments.filter((entry) =>
+      LOOKS_LIKE_A_KEY.test(entry.value),
+    );
+
+    // Named by variable and never by value: if this ever fires, the thing in the file is a secret and
+    // printing it into test output would move it somewhere worse.
+    assert.deepEqual(
+      offending.map((entry) => entry.name),
+      [],
+      "a committed value has eight or more alphanumerics straight after a key prefix",
+    );
+
