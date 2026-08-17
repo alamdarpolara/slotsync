@@ -215,3 +215,76 @@ describe("the seven provider variables", () => {
       RAZORPAY_KEY_ID: transposedRazorpay,
     });
 
+    assert.equal(
+      run.status,
+      1,
+      "a malformed provider variable is refused, not ignored",
+    );
+    assert.match(run.stderr, /STRIPE_SECRET_KEY/);
+    assert.match(run.stderr, /RAZORPAY_KEY_ID/);
+    assert.match(run.stderr, /Stripe secret key/);
+    assert.match(run.stderr, /Razorpay key id/);
+
+    // The reason this holds is that all seven carry their own error message: zod's prettified output
+    // prints the message and the path, and prints a received value only for a default message. A
+    // provider variable added later without one would leak its value into a log through this error.
+    assert.ok(
+      !run.stderr.includes(transposedStripe),
+      "the sentence named the variable and not its value",
+    );
+    assert.ok(!run.stderr.includes(transposedRazorpay));
+    assert.ok(!run.stderr.includes("Transposed"));
+  });
+
+  it("refuse an APP_URL that is not an absolute origin", () => {
+    for (const bad of [
+      "localhost:3000",
+      "booking.example.com",
+      "ftp://booking.example.com",
+      "https://booking.example.com/",
+      "",
+    ]) {
+      const run = resolveIn({ ...WELL_SHAPED, APP_URL: bad });
+
+      assert.equal(run.status, 1, `refused: ${JSON.stringify(bad)}`);
+      assert.match(run.stderr, /APP_URL/);
+      assert.match(run.stderr, /absolute http/);
+    }
+
+    // A path is what both providers reject, and a trailing slash is what makes every URL built from
+    // it carry a doubled one. Neither is a guess about a deployment: a sub-path origin is allowed.
+    const subPath = resolveIn({
+      ...WELL_SHAPED,
+      APP_URL: "https://booking.example.com/slotsync",
+    });
+
+    assert.equal(subPath.status, 0, subPath.stderr);
+    assert.ok(subPath.answer().present.includes("APP_URL"));
+  });
+
+  it("keep the Razorpay key id out of the client bundle", () => {
+    // Public, and the browser does need it — but the pay step is server-rendered and hands it over as
+    // a prop. A NEXT_PUBLIC_ variable is copied into the client build whether or not anything reads
+    // it, so prefixing this one would put a credential in a bundle for no benefit.
+    assert.deepEqual(
+      NAMES.filter((name) => name.startsWith("NEXT_PUBLIC_")),
+      [],
+      "no provider variable is inlined into the client bundle",
+    );
+
+    assert.deepEqual(
+      read(".env.example")
+        .split("\n")
+        .filter((line) => line.startsWith("NEXT_PUBLIC_RAZORPAY")),
+      [],
+    );
+
+    assert.deepEqual(
+      sourcesInSrc()
+        .filter((file) => readSource(file).includes("NEXT_PUBLIC_RAZORPAY"))
+        .map(repoRelative),
+      [],
+      "nothing under src/ asks for a client-inlined Razorpay key",
+    );
+  });
+});
