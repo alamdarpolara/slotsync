@@ -241,3 +241,74 @@ describe("the migration itself", () => {
     }
   });
 
+  it("relaxes one column in a file of its own, and rewrites no history to do it", () => {
+    const migration = read(ORDER_ID_MIGRATION);
+    const statements = migration
+      .split("--> statement-breakpoint")
+      .map((statement) => statement.trim())
+      .filter((statement) => statement.length > 0);
+
+    // One statement, and the one that was approved: drop the NOT NULL. Nothing beside it — no index
+    // rebuilt, no constraint renamed, no seventh change riding along with a sixth.
+    assert.deepEqual(statements, [
+      'ALTER TABLE "payments" ALTER COLUMN "provider_order_id" DROP NOT NULL;',
+    ]);
+
+    // 0012 still adds the column as NOT NULL, because a migration that has already been applied
+    // somewhere cannot be edited: the relaxation is a new statement in a new file, and a database
+    // replaying all fourteen arrives at the same shape as one that was migrated step by step.
+    assert.match(
+      read(MIGRATION),
+      /ALTER TABLE "payments" ADD COLUMN "provider_order_id" text NOT NULL;/,
+    );
+
+    // And the unique constraint on the column is untouched, because it never needed touching: nulls
+    // do not conflict in a PostgreSQL unique index, so every reference that exists is still unique
+    // per provider and the rows that have none yet are simply outside what it governs.
+    assert.ok(!migration.includes("payments_provider_order_unique"));
+    assert.match(
+      read(MIGRATION),
+      /ADD CONSTRAINT "payments_provider_order_unique" UNIQUE\("provider","provider_order_id"\);/,
+    );
+  });
+
+  it("is what the live database actually has", async () => {
+    const indexes = await db.execute(
+      sql`SELECT indexname, indexdef FROM pg_indexes
+          WHERE tablename IN ('payments', 'webhook_events')
+          ORDER BY indexname`,
+    );
+    const byName = Object.fromEntries(
+      indexes.rows.map((row) => [row.indexname, row.indexdef]),
+    );
+
+    // The payments indexes across 0012 and 0014, with the predicate each one carries. A unique
+    // constraint shows up here too, which is how the pair below is checked as a pair.
+    assert.match(
+      byName.payments_booking_live_unique,
+      /^CREATE UNIQUE INDEX payments_booking_live_unique ON .* USING btree \(booking_id\) WHERE \(status <> 'failed'::payment_status\)$/,
+      byName.payments_booking_live_unique,
+    );
+    assert.match(
+      byName.payments_provider_reference_unique,
+      /UNIQUE INDEX .* \(provider, provider_payment_id\) WHERE \(provider_payment_id IS NOT NULL\)$/,
+      byName.payments_provider_reference_unique,
+    );
+    assert.match(
+      byName.payments_provider_refund_unique,
+      /UNIQUE INDEX .* \(provider, provider_refund_id\) WHERE \(provider_refund_id IS NOT NULL\)$/,
+      byName.payments_provider_refund_unique,
+    );
+    assert.match(
+      byName.payments_refund_sweep_idx,
+      /^CREATE INDEX payments_refund_sweep_idx ON .* USING btree \(updated_at\) WHERE \(\(status = 'captured'::payment_status\) AND \(refund_required = true\)\)$/,
+      byName.payments_refund_sweep_idx,
+    );
+    assert.match(
+      byName.payments_stuck_created_sweep_idx,
+      /^CREATE INDEX payments_stuck_created_sweep_idx ON .* USING btree \(created_at\) WHERE \(\(status = 'created'::payment_status\) AND \(attention_flagged_at IS NULL\)\)$/,
+      byName.payments_stuck_created_sweep_idx,
+    );
+    assert.match(
+      byName.payments_provider_order_unique,
+      /^CREATE UNIQUE INDEX payments_provider_order_unique ON public\.payments USING btree \(provider, provider_order_id\)$/,
