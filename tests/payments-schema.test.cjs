@@ -312,3 +312,51 @@ describe("the migration itself", () => {
     assert.match(
       byName.payments_provider_order_unique,
       /^CREATE UNIQUE INDEX payments_provider_order_unique ON public\.payments USING btree \(provider, provider_order_id\)$/,
+      byName.payments_provider_order_unique,
+    );
+
+    // The index deliberately NOT added: booking_id on webhook_events is a foreign key and nothing
+    // more, because no path reads that table by booking. Asserted so that adding it is a decision
+    // somebody takes rather than a thing that appears.
+    assert.equal(byName.webhook_events_booking_id_idx, undefined);
+
+    const columns = await db.execute(
+      sql`SELECT table_name, column_name, is_nullable, column_default
+          FROM information_schema.columns
+          WHERE (table_name = 'payments' AND column_name IN
+                   ('provider_order_id', 'provider_payment_id', 'provider_refund_id',
+                    'refund_required', 'refund_claimed_at', 'refund_attempt'))
+             OR (table_name = 'webhook_events' AND column_name IN
+                   ('outcome', 'refusal', 'booking_id'))
+          ORDER BY table_name, column_name`,
+    );
+    const shape = Object.fromEntries(
+      columns.rows.map((row) => [
+        `${row.table_name}.${row.column_name}`,
+        [row.is_nullable, row.column_default],
+      ]),
+    );
+
+    assert.deepEqual(shape, {
+      // Nullable since 0013: null says "claimed, no order made yet", which is the true state of a
+      // row committed before the provider was asked. A value no provider issued would say something
+      // false in a money table, and a crash between the claim and the answer would leave it there.
+      "payments.provider_order_id": ["YES", null],
+      "payments.provider_payment_id": ["YES", null],
+      "payments.provider_refund_id": ["YES", null],
+      "payments.refund_attempt": ["NO", "1"],
+      "payments.refund_claimed_at": ["YES", null],
+      "payments.refund_required": ["NO", "false"],
+      "webhook_events.booking_id": ["YES", null],
+      "webhook_events.outcome": ["NO", null],
+      "webhook_events.refusal": ["YES", null],
+    });
+
+    // The check constraints, read back from the database that enforces them.
+    const checks = await db.execute(
+      sql`SELECT conname, pg_get_constraintdef(oid) AS definition
+          FROM pg_constraint
+          WHERE conrelid = 'payments'::regclass AND contype = 'c'
+          ORDER BY conname`,
+    );
+
