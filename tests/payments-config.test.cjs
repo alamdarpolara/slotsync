@@ -419,3 +419,77 @@ describe("what the configuration names", () => {
       "below Stripe's floor is a refused session",
     );
 
+    // The consequence of that floor is the reason Prompt 34 exists, and it is asserted here against the real
+    // hold length rather than a remembered number: the session outlives the hold it was created for, so a
+    // customer who spends more than ten minutes on a page that is still open and still payable is on the
+    // late-payment path by default rather than by exception.
+    assert.ok(
+      STRIPE_SESSION_EXPIRY_SECONDS > HOLD_MINUTES * 60,
+      `the session window is ${STRIPE_SESSION_EXPIRY_SECONDS} seconds and the hold is ${HOLD_MINUTES} minutes`,
+    );
+    assert.equal(
+      STRIPE_SESSION_EXPIRY_SECONDS - HOLD_MINUTES * 60,
+      1_200,
+      "twenty minutes of a payable session after the hold it was created for has been swept",
+    );
+
+    const source = read("src/config/payments.ts");
+
+    // Spelled as the file writes it. A numeric separator means the source text is `1_800` while the value
+    // is 1800, so interpolating the value here would look for a literal that appears nowhere — the same
+    // reason the staleness case above spells `86_400` rather than 86400.
+    assert.ok(
+      /export const STRIPE_SESSION_EXPIRY_SECONDS = 1_800;/.test(source),
+      "thirty minutes, written as the number of seconds in one",
+    );
+    assert.notEqual(
+      source.indexOf("STRIPE_SESSION_EXPIRY_SECONDS"),
+      source.indexOf("STRIPE_SIGNATURE_TOLERANCE_SECONDS"),
+      "a session window and a signature tolerance are different numbers with different meanings, so one cannot be used where the other was meant",
+    );
+  });
+
+  it("bounds a refund claim lease well above the provider timeout, and caps a sweep pass", () => {
+    assert.equal(REFUND_CLAIM_LEASE_SECONDS, 60);
+    assert.equal(REFUND_SWEEP_BATCH_LIMIT, 25);
+
+    // A healthy refund call aborts at PROVIDER_REQUEST_TIMEOUT_MS, so the lease has to outlive that
+    // ceiling with clear margin or a second worker could claim a row whose first request has not even
+    // timed out yet.
+    assert.ok(
+      REFUND_CLAIM_LEASE_SECONDS * 1_000 >= PROVIDER_REQUEST_TIMEOUT_MS * 6,
+      `lease ${REFUND_CLAIM_LEASE_SECONDS}s vs timeout ${PROVIDER_REQUEST_TIMEOUT_MS}ms`,
+    );
+    assert.equal(Number.isInteger(REFUND_SWEEP_BATCH_LIMIT), true);
+    assert.ok(REFUND_SWEEP_BATCH_LIMIT > 0);
+
+    const source = read("src/config/payments.ts");
+
+    assert.ok(
+      source.includes(
+        `export const REFUND_CLAIM_LEASE_SECONDS = ${REFUND_CLAIM_LEASE_SECONDS};`,
+      ),
+    );
+    assert.ok(
+      source.includes(
+        `export const REFUND_SWEEP_BATCH_LIMIT = ${REFUND_SWEEP_BATCH_LIMIT};`,
+      ),
+    );
+  });
+});
+
+describe(".env.example", () => {
+  const assignments = exampleAssignments();
+  const valueOf = (name) =>
+    assignments.find((entry) => entry.name === name).value;
+  const providerValues = () =>
+    Object.fromEntries(
+      assignments
+        .filter((entry) => NAMES.includes(entry.name))
+        .map((entry) => [entry.name, entry.value]),
+    );
+
+  it("documents all seven, six as visibly placeholders and one as a working local value", () => {
+    for (const name of NAMES) {
+      const matches = assignments.filter((entry) => entry.name === name);
+
