@@ -288,3 +288,66 @@ describe("the seven provider variables", () => {
     );
   });
 });
+
+describe("what the configuration names", () => {
+  it("carries the two provider bases and the checkout script, each equal to its own literal", () => {
+    assert.equal(RAZORPAY_API_BASE_URL, "https://api.razorpay.com/v1");
+    assert.equal(STRIPE_API_BASE_URL, "https://api.stripe.com/v1");
+    assert.equal(
+      RAZORPAY_CHECKOUT_SCRIPT_URL,
+      "https://checkout.razorpay.com/v1/checkout.js",
+    );
+
+    const source = read("src/config/payments.ts");
+
+    for (const [name, value] of [
+      ["RAZORPAY_API_BASE_URL", RAZORPAY_API_BASE_URL],
+      ["STRIPE_API_BASE_URL", STRIPE_API_BASE_URL],
+      ["RAZORPAY_CHECKOUT_SCRIPT_URL", RAZORPAY_CHECKOUT_SCRIPT_URL],
+    ]) {
+      // The checkout URL is long enough that prettier breaks it across two lines, so the literal is
+      // searched for on its own rather than as part of one line of assignment.
+      assert.ok(
+        source.includes(`"${value}"`),
+        `${name} is the literal in its own file, not a value assembled at runtime`,
+      );
+      assert.ok(
+        new RegExp(`export const ${name} =`).test(source),
+        `${name} is exported from src/config/payments.ts`,
+      );
+    }
+
+    // All three are https, because a provider endpoint reached over http would send a key in the
+    // clear and a webhook would arrive unverifiable in practice.
+    for (const url of [
+      RAZORPAY_API_BASE_URL,
+      STRIPE_API_BASE_URL,
+      RAZORPAY_CHECKOUT_SCRIPT_URL,
+    ]) {
+      assert.ok(url.startsWith("https://"), url);
+    }
+  });
+
+  it("carries two staleness windows with two names, because the providers sign differently", () => {
+    assert.equal(STRIPE_SIGNATURE_TOLERANCE_SECONDS, 300);
+    assert.equal(RAZORPAY_EVENT_MAX_AGE_SECONDS, 86_400);
+
+    // Stripe stamps a fresh t on every attempt, so 300 seconds is the age of a delivery and is
+    // Stripe's own documented default. It is never 0: one second of clock skew would refuse every
+    // real delivery.
+    assert.ok(
+      STRIPE_SIGNATURE_TOLERANCE_SECONDS > 0,
+      "a zero tolerance would refuse every delivery on any clock skew",
+    );
+
+    // Razorpay signs no timestamp at all, so the only age available is created_at inside the verified
+    // body — the age of the event. Razorpay retries for hours, so this window has to be wide enough
+    // to accept a legitimate retry of a real payment, and it is not the replay defence: the unique
+    // constraint on (provider, provider_event_id) is.
+    assert.ok(
+      RAZORPAY_EVENT_MAX_AGE_SECONDS > STRIPE_SIGNATURE_TOLERANCE_SECONDS,
+      "an event age is measured over a wider window than a delivery age",
+    );
+
+    const source = read("src/config/payments.ts");
+
