@@ -147,3 +147,71 @@ function exampleAssignments() {
     .map((match) => ({ name: match[1], value: match[2] }));
 }
 
+describe("the seven provider variables", () => {
+  it("are named once, and env.ts declares exactly that set", () => {
+    assert.equal(NAMES.length, 7, "seven variables, no more and no fewer");
+    assert.equal(
+      new Set(NAMES).size,
+      NAMES.length,
+      "a name cannot appear in the list twice",
+    );
+    assert.deepEqual(
+      [...PROVIDER_ENV_KEYS].sort(),
+      [...NAMES].sort(),
+      "src/config/env.ts declares the set src/config/payments.ts names, in neither direction drifting",
+    );
+
+    // The literals in the declaring file, so the exported array cannot drift from the file that
+    // appears to define it — the same check tests/hold-duration.test.cjs makes for HOLD_MINUTES.
+    const declared = read("src/config/payments.ts")
+      .split("export const PROVIDER_ENVIRONMENT_VARIABLES = [")[1]
+      .split("] as const;")[0]
+      .split("\n")
+      .map((line) => /^\s*"([A-Z0-9_]+)",?$/.exec(line))
+      .filter(Boolean)
+      .map((match) => match[1]);
+
+    assert.deepEqual(declared, NAMES);
+
+    assert.deepEqual(
+      NAMES.filter((name) => read(".env.example").includes(`${name}=`)),
+      NAMES,
+      ".env.example documents all seven",
+    );
+  });
+
+  it("resolve to nothing, without throwing, when the environment has none of them", () => {
+    const run = resolveIn({});
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(
+      run.answer().resolved,
+      true,
+      "the rest of the environment still resolves with no provider variable present",
+    );
+    assert.deepEqual(run.answer().present, []);
+  });
+
+  it("are read when the environment has them", () => {
+    const run = resolveIn(WELL_SHAPED);
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(
+      [...run.answer().present].sort(),
+      [...NAMES].sort(),
+      "all seven come back through the same proxy that resolves every other variable",
+    );
+  });
+
+  it("refuse a transposed pair by name, and never echo the value", () => {
+    // The exact mistake the shapes exist to catch: a Razorpay key id pasted into the Stripe slot and
+    // a Stripe secret key pasted into the Razorpay one. Both are well-formed strings, so nothing but
+    // the prefix check notices.
+    const transposedStripe = "rzp_test_TransposedIntoTheStripeSlot";
+    const transposedRazorpay = "sk_test_TransposedIntoTheRazorpaySlot";
+    const run = resolveIn({
+      ...WELL_SHAPED,
+      STRIPE_SECRET_KEY: transposedStripe,
+      RAZORPAY_KEY_ID: transposedRazorpay,
+    });
+
