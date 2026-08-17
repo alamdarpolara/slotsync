@@ -351,3 +351,71 @@ describe("what the configuration names", () => {
 
     const source = read("src/config/payments.ts");
 
+    assert.ok(
+      source.includes(
+        `export const STRIPE_SIGNATURE_TOLERANCE_SECONDS = ${STRIPE_SIGNATURE_TOLERANCE_SECONDS};`,
+      ),
+    );
+    assert.ok(
+      /export const RAZORPAY_EVENT_MAX_AGE_SECONDS = 86_400;/.test(source),
+      "one day, written as the number of seconds in one",
+    );
+    assert.notEqual(
+      source.indexOf("STRIPE_SIGNATURE_TOLERANCE_SECONDS"),
+      source.indexOf("RAZORPAY_EVENT_MAX_AGE_SECONDS"),
+      "two distinct constants, so one cannot be used where the other was meant",
+    );
+  });
+
+  it("pins the Stripe API version to a literal read back out of its own file", () => {
+    assert.equal(STRIPE_API_VERSION, "2026-11-18.endive");
+
+    // A date and a release name: the shape every Stripe version has had since the 2024-09-30 change, when
+    // monthly releases with no breaking changes began arriving beside twice-yearly major ones. Asserting
+    // the shape means a placeholder, an empty string or a bare date cannot be committed in place of a
+    // version, and it is the shape that makes the pin checkable by eye in a diff.
+    assert.match(STRIPE_API_VERSION, /^\d{4}-\d{2}-\d{2}\.[a-z]+$/);
+
+    // The versions this pin must not silently be, each of which is a real Stripe version that was current
+    // at some point and appears in older documentation and in cached search results. The date above is the
+    // date the versioning page was read; the endive release is the one it named.
+    for (const stale of [
+      "2026-06-24.dahlia",
+      "2026-08-26.dahlia",
+      "2026-09-30.endive",
+      "2026-10-28.endive",
+    ]) {
+      assert.notEqual(
+        STRIPE_API_VERSION,
+        stale,
+        `${stale} is not the pinned version`,
+      );
+    }
+
+    const source = read("src/config/payments.ts");
+
+    assert.ok(
+      source.includes(
+        `export const STRIPE_API_VERSION = "${STRIPE_API_VERSION}";`,
+      ),
+      "the version is a literal in its own file, so moving it is a one-line change in one place",
+    );
+
+    // And the header that carries it is the same string, which is what makes the pin mean anything: a
+    // request that sends no `Stripe-Version` runs on whatever the Stripe account was created with, so the
+    // rules a charge is judged by become a dashboard setting nobody version-controls.
+    const stripeSource = read("src/services/payments/stripe.ts");
+
+    assert.ok(stripeSource.includes('"stripe-version": STRIPE_API_VERSION'));
+  });
+
+  it("holds the Checkout Session window at the thirty-minute floor Stripe accepts", () => {
+    assert.equal(STRIPE_SESSION_EXPIRY_SECONDS, 1_800);
+
+    // The floor, not a preference: Stripe refuses a session that expires sooner than thirty minutes after
+    // it is created. The default is twenty-four hours, which would leave an abandoned session open all day.
+    assert.ok(
+      STRIPE_SESSION_EXPIRY_SECONDS >= 1_800,
+      "below Stripe's floor is a refused session",
+    );
+
