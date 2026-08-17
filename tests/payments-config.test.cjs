@@ -14,3 +14,71 @@
 //      path, and prints a received value only when the message is the default one;
 //   4. the constants this feature will build requests from are the literals in their own file, so a
 //      URL or a tolerance cannot drift from the number the file says it is;
+//   5. .env.example documents all seven with placeholders that PASS validation, following the
+//      convention the Clerk entries already set, so copying the file verbatim still boots — and
+//      commits nothing that looks like a real key.
+//
+// The provider variables are resolved in child processes. `env` memoises on first read, so one
+// process cannot ask the question twice with two different environments, and the suite's own
+// environment carries whatever the developer's .env happens to hold.
+
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const { mkdtempSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { describe, it } = require("node:test");
+
+require("./support/load-typescript.cjs").install();
+
+const { HOLD_MINUTES } = require("@/config/booking");
+const { PROVIDER_ENV_KEYS, env } = require("@/config/env");
+const {
+  PROVIDER_ENVIRONMENT_VARIABLES,
+  PROVIDER_REQUEST_TIMEOUT_MS,
+  RAZORPAY_API_BASE_URL,
+  RAZORPAY_CHECKOUT_SCRIPT_URL,
+  RAZORPAY_EVENT_MAX_AGE_SECONDS,
+  REFUND_CLAIM_LEASE_SECONDS,
+  REFUND_SWEEP_BATCH_LIMIT,
+  STRIPE_API_BASE_URL,
+  STRIPE_API_VERSION,
+  STRIPE_SESSION_EXPIRY_SECONDS,
+  STRIPE_SIGNATURE_TOLERANCE_SECONDS,
+} = require("@/config/payments");
+
+const {
+  readSource,
+  repoRelative,
+  sourcesInSrc,
+} = require("./support/sources.cjs");
+
+const ROOT = join(__dirname, "..");
+const NAMES = [...PROVIDER_ENVIRONMENT_VARIABLES];
+const read = (path) => readSource(join(ROOT, path));
+
+// An env file that exists and is empty, so the child reads nothing from it and the environment this
+// file builds is the whole truth. A missing file would read nothing either, but node announces that
+// on stderr, and the malformed-value cases assert on stderr.
+const EMPTY_ENV = join(
+  mkdtempSync(join(tmpdir(), "payments-config-")),
+  "empty.env",
+);
+
+writeFileSync(EMPTY_ENV, "");
+
+// Reads the seven through the real proxy and reports which resolved, as JSON on stdout. A failure to
+// resolve at all is reported on stderr with the exit code set, exactly as readEnv() leaves it.
+const PROBE = `
+require("./tests/support/load-typescript.cjs").install();
+const { env } = require("@/config/env");
+const names = ${JSON.stringify(NAMES)};
+try {
+  const resolved = typeof env.DATABASE_URL === "string";
+  const present = names.filter((name) => env[name] !== undefined);
+  process.stdout.write(JSON.stringify({ resolved, present }));
+} catch (error) {
+  process.stderr.write(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+}
+`;
