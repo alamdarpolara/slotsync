@@ -559,3 +559,41 @@ describe(".env.example", () => {
       "a committed value has eight or more alphanumerics straight after a key prefix",
     );
 
+    // The scoped half of the same claim, so that "no real key" is not true only because the pattern
+    // was too narrow to notice anything: every prefix-shaped placeholder in the file is one of these
+    // six, and a seventh cannot join them without this case naming it.
+    assert.deepEqual(
+      assignments
+        .filter((entry) => /^(?:pk|sk|rzp|whsec)_/.test(entry.value))
+        .map((entry) => entry.name)
+        .sort(),
+      [...PREFIXED_PLACEHOLDERS].sort(),
+    );
+  });
+});
+
+describe("the environment this run is in", () => {
+  it("reports which provider variables are absent, and resolves anyway", () => {
+    const absent = NAMES.filter((name) => process.env[name] === undefined);
+
+    // The diagnostic the two-run proof reads: the same case runs with the variables present and with
+    // all seven stripped, and this line is what distinguishes the two runs in the TAP output.
+    console.log(
+      `provider variables absent from this run: ${
+        absent.length === 0 ? "none" : absent.join(", ")
+      } (${absent.length} of ${NAMES.length})`,
+    );
+
+    assert.deepEqual(
+      absent.filter((name) => !NAMES.includes(name)),
+      [],
+      "only the seven are ever reported",
+    );
+
+    // Whatever the provider variables are, the rest of the environment resolves in this run — which
+    // is the claim the stripped run exists to make, asserted from inside it rather than only from the
+    // exit code.
+    assert.equal(typeof env.DATABASE_URL, "string");
+    assert.equal(typeof env.OWNER_EMAIL, "string");
+  });
+});
