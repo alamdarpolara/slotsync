@@ -98,3 +98,74 @@ const webhookFor = (overrides = {}) => ({
   outcome: "confirmed",
   ...overrides,
 });
+
+async function clearLedger() {
+  await db.delete(schema.payments);
+  await db.delete(schema.webhookEvents);
+}
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(TIMEZONE, 30);
+  observed.service = await addService({
+    name: "Priced",
+    durationMinutes: 60,
+    price: 120000,
+    currency: "INR",
+  });
+  observed.one = await addBooking({
+    serviceId: observed.service.id,
+    status: "confirmed",
+    ...SLOT_ONE,
+  });
+  observed.two = await addBooking({
+    serviceId: observed.service.id,
+    status: "confirmed",
+    ...SLOT_TWO,
+  });
+});
+
+describe("the migration itself", () => {
+  it("is one new file carrying the twelve approved statements, and nothing else", () => {
+    const migration = read(MIGRATION);
+    const statements = migration
+      .split("--> statement-breakpoint")
+      .map((statement) => statement.trim())
+      .filter((statement) => statement.length > 0);
+
+    assert.equal(
+      statements.length,
+      12,
+      "twelve statements: the approved DDL and no seventh change beside it",
+    );
+
+    for (const expected of [
+      'ALTER TABLE "payments" DROP CONSTRAINT "payments_provider_reference_unique";',
+      'ALTER TABLE "payments" ALTER COLUMN "provider_payment_id" DROP NOT NULL;',
+      'ALTER TABLE "payments" ADD COLUMN "provider_order_id" text NOT NULL;',
+      'ALTER TABLE "payments" ADD COLUMN "refund_required" boolean DEFAULT false NOT NULL;',
+      'ALTER TABLE "webhook_events" ADD COLUMN "outcome" text NOT NULL;',
+      'ALTER TABLE "webhook_events" ADD COLUMN "refusal" text;',
+      'ALTER TABLE "webhook_events" ADD COLUMN "booking_id" uuid;',
+      'ADD CONSTRAINT "webhook_events_booking_id_bookings_id_fk" FOREIGN KEY ("booking_id")',
+      'CREATE UNIQUE INDEX "payments_provider_reference_unique"',
+      'CREATE UNIQUE INDEX "payments_booking_live_unique"',
+      'ADD CONSTRAINT "payments_provider_order_unique" UNIQUE("provider","provider_order_id");',
+      'ADD CONSTRAINT "payments_refund_only_when_captured"',
+    ]) {
+      assert.ok(migration.includes(expected), `missing: ${expected}`);
+    }
+
+    // Both partial predicates, exactly as approved: nulls excluded by name rather than left to a
+    // null-handling rule, and failed attempts excluded so a retry is possible.
+    assert.match(
+      migration,
+      /WHERE "payments"\."provider_payment_id" IS NOT NULL/,
+    );
+    assert.match(migration, /WHERE "payments"\."status" <> 'failed'/);
+  });
+
+  it("was added, not rewritten into the migrations that created the tables", () => {
+    const files = readdirSync(join(ROOT, "drizzle"))
+      .filter((name) => name.endsWith(".sql"))
+      .sort();
