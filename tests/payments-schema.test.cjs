@@ -421,3 +421,72 @@ describe("one live payment row per booking", () => {
 
     const rows = await db.select().from(schema.payments);
 
+    assert.equal(rows.length, 1, "the loser wrote nothing");
+  });
+
+  it("lets a failed attempt sit beside the retry that follows it", async () => {
+    await clearLedger();
+
+    const declined = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, {
+        providerOrderId: "order_probe_declined",
+        status: "failed",
+      }),
+    );
+
+    assert.ok(declined.row, "a failed attempt is recorded rather than dropped");
+
+    const retry = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, { providerOrderId: "order_probe_retry" }),
+    );
+
+    assert.ok(
+      retry.row,
+      "a customer whose card was declined can try again on the same booking",
+    );
+
+    // Two failures for one booking are both allowed too: the predicate excludes every failed row, so
+    // a second decline does not become a unique violation and read like a double click.
+    const secondDecline = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, {
+        providerOrderId: "order_probe_declined_again",
+        status: "failed",
+      }),
+    );
+
+    assert.ok(secondDecline.row);
+
+    const rows = await db.select().from(schema.payments);
+
+    assert.equal(rows.length, 3);
+  });
+
+  it("counts a captured row as live, so the whole lifecycle is covered", async () => {
+    await clearLedger();
+
+    const paid = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, {
+        providerOrderId: "order_probe_paid",
+        status: "captured",
+        providerPaymentId: "pay_probe_paid",
+      }),
+    );
+
+    assert.ok(paid.row);
+
+    // The same booking, a fresh order reference, still refused: what the index excludes is `failed`
+    // and only `failed`, not "anything that is no longer created".
+    const after = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, { providerOrderId: "order_probe_after" }),
+    );
+
+    assert.equal(after.code, "23505");
+    assert.equal(after.constraint, "payments_booking_live_unique");
+  });
+});
+
