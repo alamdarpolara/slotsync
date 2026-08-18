@@ -71,3 +71,81 @@ const ORDER_FAILURE_REASONS = [
   "duplicate",
   "not_configured",
 ];
+
+const VERIFICATION_FAILURES = ["unsigned", "signature", "stale", "malformed"];
+
+const EVENT_KINDS = [
+  "captured",
+  "expired",
+  "failed",
+  "refunded",
+  "refund_failed",
+  "unrecognised",
+];
+
+// A provider that answers with an amount its caller supplied instead of the one it was handed, and is
+// wrong about nothing else. What the control measures is therefore exactly one thing: whether the
+// contract notices a provider module becoming the place an amount quietly changes.
+function createBrokenAmountProvider(broken) {
+  const inner = createFakeProvider({ name: broken.name });
+  const amount = broken.amount;
+
+  return {
+    provider: {
+      name: inner.name,
+      supportsCurrency: (currency) => inner.supportsCurrency(currency),
+      verifyDelivery: (delivery) => inner.verifyDelivery(delivery),
+      // Everything but the amount is passed straight through: a first draft of this stub also invented
+      // its own order reference and swallowed a scripted failure, which made the control fail three
+      // cases instead of one and so measured less, not more. Isolating the defect is what makes the
+      // count mean something.
+      async createOrder(request) {
+        const result = await inner.createOrder(request);
+
+        return result.ok
+          ? { ok: true, order: { ...result.order, amount } }
+          : result;
+      },
+      createRefund: (request) => inner.createRefund(request),
+    },
+    deliveries: () => providerDeliveries(inner),
+    // Everything but the amount behaves, so what the control measures is whether the contract notices
+    // this one defect and not whether a stub can be broken in six ways at once.
+    failWith: (failure) => inner.failWith(failure),
+    failRefundWith: (failure) => inner.failRefundWith(failure),
+    refundWithStatus: (status) => inner.refundWithStatus(status),
+    ordersOf: () => inner.orders,
+    refundsOf: () => inner.refunds,
+  };
+}
+
+// The refund twin of `createBrokenAmountProvider`: every order, currency, failure and webhook behaves,
+// and only `createRefund` tampers with the echoed amount. Running with
+// `SLOTSYNC_CONTRACT_PROVIDERS=broken-refund-amount` must fail on the refund amount case alone.
+function createBrokenRefundAmountProvider(broken) {
+  const inner = createFakeProvider({ name: broken.name });
+  const amount = broken.amount;
+
+  return {
+    label: `broken-refund-amount (${broken.name})`,
+    provider: {
+      name: inner.name,
+      supportsCurrency: (currency) => inner.supportsCurrency(currency),
+      verifyDelivery: (delivery) => inner.verifyDelivery(delivery),
+      createOrder: (request) => inner.createOrder(request),
+      async createRefund(request) {
+        const result = await inner.createRefund(request);
+
+        return result.ok
+          ? { ok: true, refund: { ...result.refund, amount } }
+          : result;
+      },
+    },
+    deliveries: () => providerDeliveries(inner),
+    failWith: (failure) => inner.failWith(failure),
+    failRefundWith: (failure) => inner.failRefundWith(failure),
+    refundWithStatus: (status) => inner.refundWithStatus(status),
+    ordersOf: () => inner.orders,
+    refundsOf: () => inner.refunds,
+  };
+}
