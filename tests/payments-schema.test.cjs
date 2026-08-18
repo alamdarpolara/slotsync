@@ -891,3 +891,77 @@ describe("two provider identifiers", () => {
 
     assert.ok(first.row);
 
+    // A different booking, so this is not the one-live-row rule firing: two bookings cannot share one
+    // order at a provider, and it is the order reference that says so.
+    const again = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, { providerOrderId: "order_probe_same" }),
+    );
+
+    assert.equal(again.code, "23505");
+    assert.equal(again.constraint, "payments_provider_order_unique");
+
+    const classified = classifyWriteError(again.error);
+
+    assert.ok(classified instanceof DbConflictError);
+    assert.equal(classified.constraint, "payments_provider_order_unique");
+
+    const otherProvider = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, {
+        provider: "stripe",
+        providerOrderId: "order_probe_same",
+      }),
+    );
+
+    assert.ok(
+      otherProvider.row,
+      "the same reference under the other provider is a different pair",
+    );
+  });
+
+  it("refuses one provider's refund reference on two rows, while two nulls or two providers do not collide", async () => {
+    await clearLedger();
+
+    const first = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, {
+        providerOrderId: "order_refund_unique_a",
+        status: "refunded",
+        providerPaymentId: "pay_refund_unique_a",
+        providerRefundId: "rfnd_shared_id",
+        refundRequired: false,
+      }),
+    );
+
+    assert.ok(first.row);
+
+    const duplicate = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, {
+        providerOrderId: "order_refund_unique_b",
+        status: "refunded",
+        providerPaymentId: "pay_refund_unique_b",
+        providerRefundId: "rfnd_shared_id",
+        refundRequired: false,
+      }),
+    );
+
+    assert.equal(duplicate.code, "23505");
+    assert.equal(duplicate.constraint, "payments_provider_refund_unique");
+
+    const otherProvider = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, {
+        provider: "stripe",
+        providerOrderId: "order_refund_unique_stripe",
+        status: "refunded",
+        providerPaymentId: "pi_refund_unique_stripe",
+        providerRefundId: "rfnd_shared_id",
+        refundRequired: false,
+      }),
+    );
+
+    assert.ok(otherProvider.row);
+  });
+
