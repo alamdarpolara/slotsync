@@ -20,3 +20,54 @@
 // The control is registered here rather than kept in a scratch file, because a negative control that
 // cannot be re-run is a claim about a run nobody can repeat.
 
+const assert = require("node:assert/strict");
+const { existsSync } = require("node:fs");
+const { join } = require("node:path");
+const { describe, it } = require("node:test");
+
+require("./support/load-typescript.cjs").install();
+
+const { createFakeProvider } = require("@/services/payments/fake");
+
+const { providerDeliveries } = require("./support/provider-deliveries.cjs");
+const {
+  createRazorpayImplementation,
+} = require("./support/razorpay-provider.cjs");
+const { createScriptedProvider } = require("./support/scripted-provider.cjs");
+const { createStripeImplementation } = require("./support/stripe-provider.cjs");
+
+const ROOT = join(__dirname, "..");
+
+const BOOKING_ID = "3f2b8c1e-6d4a-4f5b-9c2e-8a1d0e7f6b5c";
+const OTHER_BOOKING_ID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+const PAYMENT_ID = "pay_contract_reference_one";
+const OTHER_PAYMENT_ID = "pay_contract_reference_two";
+const IDEMPOTENCY_KEY = "7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a:1";
+
+// One order request, used by every case that asks for an order. The amount and currency are the ones a
+// service row would carry: integer minor units, and uppercase because that is what char(3) stores.
+const orderRequest = (overrides = {}) => ({
+  bookingId: BOOKING_ID,
+  amount: 120000,
+  currency: "INR",
+  description: "Haircut",
+  ...overrides,
+});
+
+const refundRequest = (overrides = {}) => ({
+  bookingId: BOOKING_ID,
+  providerPaymentId: PAYMENT_ID,
+  amount: 120000,
+  currency: "INR",
+  idempotencyKey: IDEMPOTENCY_KEY,
+  ...overrides,
+});
+
+const ORDER_FAILURE_REASONS = [
+  "timeout",
+  "refused",
+  "unavailable",
+  "malformed",
+  "duplicate",
+  "not_configured",
+];
