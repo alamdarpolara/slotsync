@@ -618,3 +618,77 @@ describe("the refund flag", () => {
   it("enforces the refund reference, claim lease and attempt invariants across every state", async () => {
     await clearLedger();
 
+    // Attempt counter must be >= 1.
+    for (const badAttempt of [0, -1]) {
+      const bad = await insertRow(
+        schema.payments,
+        paymentFor(observed.one.id, {
+          providerOrderId: `order_bad_attempt_${badAttempt}`,
+          refundAttempt: badAttempt,
+        }),
+      );
+
+      assert.equal(bad.code, "23514");
+      assert.equal(bad.constraint, "payments_refund_attempt_positive");
+    }
+
+    // `provider_refund_id` is forbidden on created, failed, and confirmed-captured rows, and on a
+    // row that has no `provider_payment_id`.
+    for (const [label, fields] of [
+      [
+        "created with refund id",
+        { status: "created", providerRefundId: "rfnd_bad_created" },
+      ],
+      [
+        "failed with refund id",
+        { status: "failed", providerRefundId: "rfnd_bad_failed" },
+      ],
+      [
+        "captured without refund_required",
+        {
+          status: "captured",
+          providerPaymentId: "pay_ok",
+          refundRequired: false,
+          providerRefundId: "rfnd_bad_confirmed",
+        },
+      ],
+      [
+        "captured refund_required without payment id",
+        {
+          status: "captured",
+          providerPaymentId: null,
+          refundRequired: true,
+          providerRefundId: "rfnd_no_pay",
+        },
+      ],
+      [
+        "refunded without payment id",
+        {
+          status: "refunded",
+          providerPaymentId: null,
+          refundRequired: false,
+          providerRefundId: "rfnd_orphan",
+        },
+      ],
+      [
+        "claim lease on non-refundable row",
+        {
+          status: "captured",
+          providerPaymentId: "pay_ok",
+          refundRequired: false,
+          refundClaimedAt: new Date("2027-06-15T06:05:00.000Z"),
+        },
+      ],
+      [
+        "claim lease while refund id already recorded as pending",
+        {
+          status: "captured",
+          providerPaymentId: "pay_ok",
+          refundRequired: true,
+          providerRefundId: "rfnd_pending",
+          refundClaimedAt: new Date("2027-06-15T06:05:00.000Z"),
+        },
+      ],
+    ]) {
+      const rejected = await insertRow(
+        schema.payments,
