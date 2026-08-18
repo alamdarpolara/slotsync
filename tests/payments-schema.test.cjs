@@ -554,3 +554,67 @@ describe("the refund flag", () => {
     );
   });
 
+  it("means the refund that eventually happens has to clear the flag", async () => {
+    await clearLedger();
+
+    const late = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, {
+        providerOrderId: "order_probe_clearing",
+        status: "captured",
+        providerPaymentId: "pay_probe_clearing",
+        refundRequired: true,
+      }),
+    );
+
+    assert.ok(late.row);
+
+    // `refunded` is not `captured`, so the check forbids the flag surviving the refund. That is a
+    // consequence of approving the flag as a boolean beside the status rather than as a fifth status
+    // member, and it is a rule for whoever performs refunds: the same statement that moves the row to
+    // `refunded` has to clear `refund_required`, or the database refuses the write.
+    const keeping = await db
+      .update(schema.payments)
+      .set({ status: "refunded" })
+      .where(sql`${schema.payments.id} = ${late.row.id}`)
+      .catch((error) => driverOf(error));
+
+    assert.equal(
+      keeping.code,
+      "23514",
+      "the flag cannot survive into refunded",
+    );
+    assert.equal(keeping.constraint, "payments_refund_only_when_captured");
+
+    // Clearing the flag without recording the provider's refund reference is refused as well, so a
+    // row cannot claim `refunded` with no proof of which provider refund settled it.
+    const withoutRefundId = await db
+      .update(schema.payments)
+      .set({ status: "refunded", refundRequired: false })
+      .where(sql`${schema.payments.id} = ${late.row.id}`)
+      .catch((error) => driverOf(error));
+
+    assert.equal(withoutRefundId.code, "23514");
+    assert.equal(
+      withoutRefundId.constraint,
+      "payments_refund_reference_invariant",
+    );
+
+    const [cleared] = await db
+      .update(schema.payments)
+      .set({
+        status: "refunded",
+        refundRequired: false,
+        providerRefundId: "rfnd_probe_clearing",
+      })
+      .where(sql`${schema.payments.id} = ${late.row.id}`)
+      .returning();
+
+    assert.equal(cleared.status, "refunded");
+    assert.equal(cleared.refundRequired, false);
+    assert.equal(cleared.providerRefundId, "rfnd_probe_clearing");
+  });
+
+  it("enforces the refund reference, claim lease and attempt invariants across every state", async () => {
+    await clearLedger();
+
