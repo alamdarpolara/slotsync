@@ -1037,3 +1037,63 @@ describe("the webhook event row", () => {
     assert.ok(confirmed.row);
     assert.equal(confirmed.row.outcome, "confirmed");
 
+    // Without an outcome there is nothing to audit, which is the gap this column closes.
+    const missing = await insertRow(schema.webhookEvents, {
+      provider: "stripe",
+      providerEventId: "event_probe_no_outcome",
+      eventType: "checkout.session.completed",
+    });
+
+    assert.equal(missing.code, "23502", "outcome is NOT NULL");
+    assert.match(missing.constraint ?? "", /^$/);
+  });
+
+  it("refuses a booking that is not there, and a delivery it has already seen", async () => {
+    await clearLedger();
+
+    const orphan = await insertRow(
+      schema.webhookEvents,
+      webhookFor({
+        providerEventId: "event_probe_orphan",
+        bookingId: "00000000-0000-4000-8000-000000000000",
+      }),
+    );
+
+    assert.equal(
+      orphan.code,
+      "23503",
+      "the reference is a foreign key, not a copy",
+    );
+    assert.equal(orphan.constraint, "webhook_events_booking_id_bookings_id_fk");
+
+    const first = await insertRow(
+      schema.webhookEvents,
+      webhookFor({ providerEventId: "event_probe_replay" }),
+    );
+
+    assert.ok(first.row);
+
+    // The idempotency key that already existed, asserted here because everything this prompt adds
+    // leans on it: a replay collides before any comparison is made.
+    const replay = await insertRow(
+      schema.webhookEvents,
+      webhookFor({ providerEventId: "event_probe_replay" }),
+    );
+
+    assert.equal(replay.code, "23505");
+    assert.equal(replay.constraint, "webhook_events_provider_event_unique");
+
+    // The same event id under the other provider is a different pair, which is why the key is a pair
+    // at all: Razorpay and Stripe ids are not drawn from one namespace.
+    const otherProvider = await insertRow(
+      schema.webhookEvents,
+      webhookFor({ provider: "stripe", providerEventId: "event_probe_replay" }),
+    );
+
+    assert.ok(otherProvider.row);
+
+    const rows = await db.select().from(schema.webhookEvents);
+
+    assert.equal(rows.length, 2, "the replay wrote nothing");
+  });
+});
