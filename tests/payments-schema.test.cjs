@@ -360,3 +360,64 @@ describe("the migration itself", () => {
           ORDER BY conname`,
     );
 
+    assert.deepEqual(
+      checks.rows.map((row) => row.conname),
+      [
+        "payments_amount_positive",
+        "payments_attention_invariant",
+        "payments_refund_attempt_positive",
+        "payments_refund_only_when_captured",
+        "payments_refund_reference_invariant",
+      ],
+    );
+    assert.match(
+      checks.rows[1].definition,
+      /attention_flagged_at/,
+      checks.rows[1].definition,
+    );
+    assert.match(
+      checks.rows[2].definition,
+      /CHECK \(\(refund_attempt >= 1\)\)/,
+      checks.rows[2].definition,
+    );
+    assert.match(
+      checks.rows[3].definition,
+      /CHECK \(\(\(refund_required = false\) OR \(status = 'captured'::payment_status\)\)\)/,
+      checks.rows[3].definition,
+    );
+    assert.match(
+      checks.rows[4].definition,
+      /provider_refund_id/,
+      checks.rows[4].definition,
+    );
+  });
+});
+
+describe("one live payment row per booking", () => {
+  it("refuses a second one, and the refusal names the constraint", async () => {
+    await clearLedger();
+
+    const first = await insertRow(schema.payments, paymentFor(observed.one.id));
+
+    assert.ok(first.row, "the first order is written");
+    assert.equal(first.row.status, "created");
+
+    const second = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, { providerOrderId: "order_probe_two" }),
+    );
+
+    assert.equal(second.code, "23505", "a unique violation, not a check");
+    assert.equal(second.constraint, "payments_booking_live_unique");
+    assert.ok(second.error, "and it is an error, so the caller cannot miss it");
+
+    // The classifier is what turns that into something a service can answer with, and it matches on
+    // the name rather than the SQLSTATE because 23505 arrives for four other constraints here.
+    const classified = classifyWriteError(second.error);
+
+    assert.ok(classified instanceof DbConflictError);
+    assert.equal(classified.constraint, "payments_booking_live_unique");
+    assert.equal(classified.sqlState, "23505");
+
+    const rows = await db.select().from(schema.payments);
+
