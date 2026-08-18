@@ -692,3 +692,71 @@ describe("the refund flag", () => {
     ]) {
       const rejected = await insertRow(
         schema.payments,
+        paymentFor(observed.one.id, {
+          providerOrderId: "order_invariant_probe",
+          ...fields,
+        }),
+      );
+
+      assert.equal(rejected.code, "23514", label);
+      assert.equal(
+        rejected.constraint,
+        "payments_refund_reference_invariant",
+        label,
+      );
+    }
+
+    // Valid lifecycle: claimed -> pending at provider -> settled -> async bounce back to retryable.
+    const claimed = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, {
+        providerOrderId: "order_lifecycle",
+        status: "captured",
+        providerPaymentId: "pay_lifecycle",
+        refundRequired: true,
+        refundClaimedAt: new Date("2027-06-15T06:05:00.000Z"),
+      }),
+    );
+
+    assert.ok(claimed.row);
+    assert.equal(claimed.row.refundAttempt, 1);
+
+    const [pending] = await db
+      .update(schema.payments)
+      .set({ providerRefundId: "rfnd_lifecycle", refundClaimedAt: null })
+      .where(eq(schema.payments.id, claimed.row.id))
+      .returning();
+
+    assert.equal(pending.status, "captured");
+    assert.equal(pending.refundRequired, true);
+    assert.equal(pending.providerRefundId, "rfnd_lifecycle");
+
+    const [settled] = await db
+      .update(schema.payments)
+      .set({ status: "refunded", refundRequired: false })
+      .where(eq(schema.payments.id, claimed.row.id))
+      .returning();
+
+    assert.equal(settled.status, "refunded");
+    assert.equal(settled.refundRequired, false);
+
+    // Async bounce (e.g. Stripe ACH `refund.failed` days later): moves cleanly back to `captured` +
+    // `refund_required = true`, clears `provider_refund_id`, and increments `refund_attempt`.
+    const [bounced] = await db
+      .update(schema.payments)
+      .set({
+        status: "captured",
+        refundRequired: true,
+        providerRefundId: null,
+        refundAttempt: 2,
+      })
+      .where(eq(schema.payments.id, claimed.row.id))
+      .returning();
+
+    assert.equal(bounced.status, "captured");
+    assert.equal(bounced.refundRequired, true);
+    assert.equal(bounced.providerRefundId, null);
+    assert.equal(bounced.refundAttempt, 2);
+  });
+});
+
