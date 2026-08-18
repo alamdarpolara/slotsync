@@ -821,3 +821,73 @@ describe("two provider identifiers", () => {
     );
     assert.equal(again.constraint, "payments_booking_live_unique");
 
+    // And writing the reference back later is an ordinary update, which is what the second short
+    // transaction does once the provider has answered.
+    const [written] = await db
+      .update(schema.payments)
+      .set({ providerOrderId: "order_probe_written_back" })
+      .where(
+        and(
+          eq(schema.payments.id, one.row.id),
+          isNull(schema.payments.providerOrderId),
+        ),
+      )
+      .returning();
+
+    assert.equal(written.providerOrderId, "order_probe_written_back");
+  });
+
+  it("still refuses one provider's payment reference on two rows", async () => {
+    await clearLedger();
+
+    const first = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, {
+        providerOrderId: "order_probe_reference",
+        status: "captured",
+        providerPaymentId: "pay_probe_shared",
+      }),
+    );
+
+    assert.ok(first.row);
+
+    // The index is partial, and a partial index is easy to read as a weakened one: it excludes the
+    // nulls it does not govern and still governs everything else exactly as the constraint it
+    // replaced did.
+    const duplicate = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, {
+        providerOrderId: "order_probe_reference_other",
+        status: "captured",
+        providerPaymentId: "pay_probe_shared",
+      }),
+    );
+
+    assert.equal(duplicate.code, "23505");
+    assert.equal(duplicate.constraint, "payments_provider_reference_unique");
+
+    // The same reference under the other provider is a different pair, so it is accepted: the
+    // uniqueness is per provider, as it always was.
+    const otherProvider = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, {
+        providerOrderId: "order_probe_reference_stripe",
+        provider: "stripe",
+        status: "captured",
+        providerPaymentId: "pay_probe_shared",
+      }),
+    );
+
+    assert.ok(otherProvider.row);
+  });
+
+  it("refuses the same order reference twice for one provider", async () => {
+    await clearLedger();
+
+    const first = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, { providerOrderId: "order_probe_same" }),
+    );
+
+    assert.ok(first.row);
+
