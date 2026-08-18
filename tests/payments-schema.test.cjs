@@ -490,3 +490,67 @@ describe("one live payment row per booking", () => {
   });
 });
 
+describe("the refund flag", () => {
+  it("refuses a row that owes a refund it never collected", async () => {
+    await clearLedger();
+
+    for (const status of ["created", "failed", "refunded"]) {
+      const attempt = await insertRow(
+        schema.payments,
+        paymentFor(observed.one.id, {
+          providerOrderId: `order_probe_${status}`,
+          status,
+          refundRequired: true,
+        }),
+      );
+
+      assert.equal(
+        attempt.code,
+        "23514",
+        `${status}: a check violation, not a unique one`,
+      );
+      assert.equal(
+        attempt.constraint,
+        "payments_refund_only_when_captured",
+        status,
+      );
+    }
+
+    const rows = await db.select().from(schema.payments);
+
+    assert.equal(rows.length, 0, "none of the three was written");
+  });
+
+  it("accepts the flag on a captured row, and defaults it to false without one", async () => {
+    await clearLedger();
+
+    // The late-payment shape: money arrived after the hold had ended, so the row says both.
+    const late = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, {
+        providerOrderId: "order_probe_late",
+        status: "captured",
+        providerPaymentId: "pay_probe_late",
+        refundRequired: true,
+      }),
+    );
+
+    assert.ok(late.row);
+    assert.equal(late.row.refundRequired, true);
+
+    const ordinary = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, {
+        providerOrderId: "order_probe_ordinary",
+        status: "created",
+      }),
+    );
+
+    assert.ok(ordinary.row);
+    assert.equal(
+      ordinary.row.refundRequired,
+      false,
+      "a row written without the flag owes nothing, so no caller has to remember it",
+    );
+  });
+
