@@ -760,3 +760,64 @@ describe("the refund flag", () => {
   });
 });
 
+describe("two provider identifiers", () => {
+  it("holds an order that has no payment yet, and two nulls do not collide", async () => {
+    await clearLedger();
+
+    const one = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, { providerOrderId: "order_probe_null_a" }),
+    );
+    const two = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, { providerOrderId: "order_probe_null_b" }),
+    );
+
+    assert.ok(
+      one.row,
+      "an unpaid order is a row, which is the whole point of the split",
+    );
+    assert.ok(two.row);
+    assert.equal(one.row.providerPaymentId, null);
+    assert.equal(two.row.providerPaymentId, null);
+  });
+
+  it("holds a claim that has no order yet, and two nulls do not collide", async () => {
+    await clearLedger();
+
+    // This is the row Prompt 29's first transaction writes: the booking is claimed, the three customer
+    // details are stored, and the provider has not been asked yet because the call happens after the
+    // commit. Before 0013 there was nowhere to put that state.
+    const one = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, { providerOrderId: null }),
+    );
+    const two = await insertRow(
+      schema.payments,
+      paymentFor(observed.two.id, { providerOrderId: null }),
+    );
+
+    assert.ok(
+      one.row,
+      one.error?.message ?? "a claim with no order yet is a row",
+    );
+    assert.ok(
+      two.row,
+      two.error?.message ?? "and two of them, for two bookings, do not collide",
+    );
+    assert.equal(one.row.providerOrderId, null);
+    assert.equal(two.row.providerOrderId, null);
+
+    // Still one live row per booking, which is the claim's actual guarantee and does not depend on the
+    // order reference at all: a second row for the *same* booking is refused while both are null.
+    const again = await insertRow(
+      schema.payments,
+      paymentFor(observed.one.id, { providerOrderId: null }),
+    );
+
+    assert.ok(
+      again.error,
+      "the idempotency claim is the booking, not the order reference",
+    );
+    assert.equal(again.constraint, "payments_booking_live_unique");
+
