@@ -149,3 +149,65 @@ function createBrokenRefundAmountProvider(broken) {
     refundsOf: () => inner.refunds,
   };
 }
+
+function fakeImplementation(name) {
+  return () => {
+    const inner = createFakeProvider({ name });
+
+    return {
+      label: `FakeProvider as ${name}`,
+      provider: inner,
+      deliveries: () => providerDeliveries(inner),
+      failWith: (failure) => inner.failWith(failure),
+      failRefundWith: (failure) => inner.failRefundWith(failure),
+      refundWithStatus: (status) => inner.refundWithStatus(status),
+      ordersOf: () => inner.orders,
+      refundsOf: () => inner.refunds,
+    };
+  };
+}
+
+const IMPLEMENTATIONS = {
+  fake: fakeImplementation("razorpay"),
+  "fake-stripe": fakeImplementation("stripe"),
+  scripted: () => createScriptedProvider({ name: "razorpay" }),
+  "scripted-stripe": () =>
+    createScriptedProvider({ name: "stripe", redirectUrl: true }),
+  razorpay: () => createRazorpayImplementation(),
+  stripe: () => createStripeImplementation(),
+  "broken-amount": () =>
+    createBrokenAmountProvider({ name: "razorpay", amount: 999 }),
+  "broken-refund-amount": () =>
+    createBrokenRefundAmountProvider({ name: "razorpay", amount: 999 }),
+};
+
+const REQUESTED = (
+  process.env.SLOTSYNC_CONTRACT_PROVIDERS ??
+  "fake,fake-stripe,scripted,scripted-stripe,razorpay,stripe"
+)
+  .split(",")
+  .map((entry) => entry.trim())
+  .filter((entry) => entry.length > 0);
+
+const unknown = REQUESTED.filter((key) => IMPLEMENTATIONS[key] === undefined);
+
+if (unknown.length > 0) {
+  throw new Error(
+    `SLOTSYNC_CONTRACT_PROVIDERS names implementations this file does not register: ${unknown.join(
+      ", ",
+    )}. Registered: ${Object.keys(IMPLEMENTATIONS).join(", ")}.`,
+  );
+}
+
+// The contract itself. Everything below is asserted of every implementation handed over, and nothing
+// in it names a provider, a URL, a header or an event type — an implementation brings its own.
+function describeProviderContract({
+  key,
+  label,
+  provider,
+  deliveries,
+  ordersOf,
+  unscriptable,
+}) {
+  const fixture = deliveries(provider);
+
