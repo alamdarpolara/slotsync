@@ -965,3 +965,75 @@ describe("two provider identifiers", () => {
     assert.ok(otherProvider.row);
   });
 
+  it("leaves the payment and refund reference conflicts unclassified, so they stay loud", () => {
+    // Deliberately absent from ConflictConstraint: neither can fire unless a provider handed the
+    // same payment or refund reference to two different orders, which no customer can be told
+    // anything useful about and no caller should recover from.
+    for (const unclassified of [
+      "payments_provider_reference_unique",
+      "payments_provider_refund_unique",
+    ]) {
+      const error = { code: "23505", constraint: unclassified };
+
+      assert.equal(classifyWriteError(error), error, unclassified);
+      assert.ok(
+        !(classifyWriteError(error) instanceof DbConflictError),
+        unclassified,
+      );
+    }
+
+    for (const constraint of [
+      "payments_booking_live_unique",
+      "payments_provider_order_unique",
+    ]) {
+      const classified = classifyWriteError({ code: "23505", constraint });
+
+      assert.ok(classified instanceof DbConflictError, constraint);
+      assert.equal(classified.constraint, constraint);
+    }
+  });
+});
+
+describe("the webhook event row", () => {
+  it("requires an outcome, and can point at no booking at all", async () => {
+    await clearLedger();
+
+    // A verified delivery for an order this application never made: acknowledged, dropped, and it
+    // writes no row anywhere else. This is the row that says so.
+    const unknown = await insertRow(
+      schema.webhookEvents,
+      webhookFor({
+        providerEventId: "event_probe_unknown",
+        outcome: "ignored",
+      }),
+    );
+
+    assert.ok(unknown.row);
+    assert.equal(unknown.row.bookingId, null);
+    assert.equal(unknown.row.refusal, null);
+
+    // A mismatch on a known payment: recorded, refused, and the reason survives the request.
+    const refused = await insertRow(
+      schema.webhookEvents,
+      webhookFor({
+        providerEventId: "event_probe_refused",
+        outcome: "refused",
+        refusal: "the amount did not match the order",
+        bookingId: observed.one.id,
+      }),
+    );
+
+    assert.ok(refused.row);
+    assert.equal(refused.row.bookingId, observed.one.id);
+
+    const confirmed = await insertRow(
+      schema.webhookEvents,
+      webhookFor({
+        providerEventId: "event_probe_confirmed",
+        bookingId: observed.two.id,
+      }),
+    );
+
+    assert.ok(confirmed.row);
+    assert.equal(confirmed.row.outcome, "confirmed");
+
