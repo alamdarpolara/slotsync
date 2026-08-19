@@ -162,3 +162,68 @@ describe("the routing rule", () => {
       assert.equal(selection.provider, undefined, currency);
       assert.equal(selection.name, undefined, currency);
 
+      // The sentence describes the request — the code and the provider asked — and never the customer,
+      // which is what makes it as safe to show as a provider's own refusal is.
+      assert.ok(selection.failure.message.length > 0, currency);
+      assert.ok(
+        selection.failure.message.includes("Stripe"),
+        `${currency}: the sentence says which provider was asked: ${selection.failure.message}`,
+      );
+      for (const secret of Object.values(PROVIDER_VARIABLES)) {
+        assert.ok(
+          !selection.failure.message.includes(secret),
+          `${currency}: a credential in a refusal is a credential in a log and on a page`,
+        );
+      }
+    }
+  });
+
+  it("asks the provider rather than a catalogue kept beside the router", () => {
+    // The router's only currency literal is the routing key. What a provider will charge is the
+    // provider's own answer: Razorpay's supported list is one entry long and lives in its module, and
+    // Stripe's is whatever this runtime's `Intl` says. Neither is repeated here, so a code `Intl`
+    // learns later is chargeable the day it does with no edit to this file.
+    const source = readSource(join(ROOT, ROUTING_FILE));
+    const literals = [...source.matchAll(/"([A-Z]{3})"/g)].map((m) => m[1]);
+
+    assert.deepEqual(
+      [...new Set(literals)],
+      ["INR"],
+      "the only three-letter literal in the router is the routing key",
+    );
+    assert.ok(
+      source.includes("provider.supportsCurrency(folded)"),
+      "the question is put to the provider",
+    );
+  });
+
+  it("constructs the stored provider directly by name without consulting currency or touching a transport", () => {
+    for (const name of ["razorpay", "stripe"]) {
+      const spy = unusedTransport();
+      const selection = providerForName(name, spy.transport);
+
+      assert.equal(selection.ok, true, name);
+      assert.equal(selection.name, name);
+      assert.equal(selection.provider.name, name);
+      assert.deepEqual(spy.calls, []);
+    }
+
+    const unknownSpy = unusedTransport();
+    const refused = providerForName("paypal", unknownSpy.transport);
+
+    assert.equal(refused.ok, false);
+    assert.equal(refused.failure.reason, "refused");
+    assert.deepEqual(unknownSpy.calls, []);
+  });
+});
+
+describe("a provider that is not configured", () => {
+  const EMPTY_ENV = join(
+    mkdtempSync(join(tmpdir(), "routing-env-")),
+    "empty.env",
+  );
+
+  writeFileSync(EMPTY_ENV, "");
+
+  const NAMES = Object.keys(PROVIDER_VARIABLES);
+
