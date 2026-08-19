@@ -426,3 +426,22 @@ describe("what this module exports, and what only it may know", () => {
       ROUTING_FILE,
     ]);
 
+    // The four that declare the providers — the environment schema, the configuration, the ledger's enum
+    // and the interface — name no currency at all, because a file that declares *what exists* has no
+    // business deciding *what is chargeable*.
+    for (const relative of DECLARES_BOTH.filter(
+      (f) => f !== `${PROVIDER_DIRECTORY}fake.ts`,
+    )) {
+      assert.ok(
+        !stripComments(readSource(join(ROOT, relative))).includes('"INR"'),
+        `${relative} declares the providers and must not re-derive which one charges rupees`,
+      );
+    }
+
+    const routing = stripComments(readSource(join(ROOT, ROUTING_FILE)));
+
+    assert.ok(routing.includes('"INR"'));
+    assert.ok(routing.includes('"razorpay"'));
+    assert.ok(routing.includes('"stripe"'));
+  });
+});
