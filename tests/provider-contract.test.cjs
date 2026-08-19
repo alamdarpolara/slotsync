@@ -211,3 +211,73 @@ function describeProviderContract({
 }) {
   const fixture = deliveries(provider);
 
+  describe(`${label}: an order`, () => {
+    it("answers with the amount and the currency it was given", async () => {
+      const result = await provider.createOrder(orderRequest());
+
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(
+        result.order.amount,
+        120000,
+        "the amount that comes back is the amount that went in, so a provider module cannot be the place one quietly changes",
+      );
+      assert.equal(result.order.currency, "INR");
+
+      // The same claim from the other side: what the provider was handed is what it recorded, so a
+      // caller that supplied one amount and got another back is visible in the request too.
+      const [request] = ordersOf(provider);
+
+      assert.equal(request.amount, result.order.amount);
+      assert.equal(request.currency, result.order.currency);
+    });
+
+    it("folds the currency to the stored case and leaves the amount an integer", async () => {
+      // A provider that wants a lowercase code folds it on the way out and folds it back on the way in,
+      // and the difference never reaches the ledger. char(3) stores uppercase and pads, so the shape
+      // that comes back has to be the shape a comparison can be made in.
+      const result = await provider.createOrder(
+        orderRequest({ currency: " inr " }),
+      );
+
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(result.order.currency, "INR");
+      assert.equal(
+        Number.isInteger(result.order.amount),
+        true,
+        "minor units are an integer count and never a float",
+      );
+    });
+
+    it("answers with an order reference, and a second order gets a second one", async () => {
+      const first = await provider.createOrder(orderRequest());
+      const second = await provider.createOrder(
+        orderRequest({ bookingId: OTHER_BOOKING_ID }),
+      );
+
+      assert.equal(first.ok, true);
+      assert.equal(second.ok, true);
+      assert.equal(typeof first.order.providerOrderId, "string");
+      assert.ok(first.order.providerOrderId.length > 0);
+      assert.notEqual(
+        first.order.providerOrderId,
+        second.order.providerOrderId,
+        "two orders are two references, or the ledger cannot tell them apart",
+      );
+    });
+
+    it("says where the customer pays, or says there is nowhere to go", async () => {
+      const result = await provider.createOrder(orderRequest());
+
+      assert.equal(result.ok, true);
+
+      const { redirectUrl } = result.order;
+
+      if (redirectUrl !== null) {
+        // Absolute and https, because a provider page reached over http would carry a payment in the
+        // clear and a relative one could not be handed to a browser as the place to go.
+        const url = new URL(redirectUrl);
+
+        assert.equal(url.protocol, "https:", redirectUrl);
+        assert.ok(url.hostname.length > 0, redirectUrl);
+      }
+
