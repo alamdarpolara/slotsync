@@ -362,3 +362,67 @@ process.stdout.write(JSON.stringify(out));
     });
     const { byCurrency: second, byName: secondByName } = razorpayOnly.answer();
 
+    assert.equal(second[0].ok, true, JSON.stringify(second[0]));
+    assert.equal(
+      second[1].failure.reason,
+      "not_configured",
+      "dollars need Stripe's secret key",
+    );
+    assert.match(second[1].failure.message, /STRIPE_SECRET_KEY/);
+    assert.equal(secondByName[0].ok, true);
+    assert.equal(secondByName[1].failure.reason, "not_configured");
+  });
+});
+
+describe("what this module exports, and what only it may know", () => {
+  it("exports two functions and one type", () => {
+    assert.deepEqual(Object.keys(routingModule).sort(), [
+      "providerForCurrency",
+      "providerForName",
+    ]);
+    assert.equal(typeof providerForCurrency, "function");
+    assert.equal(typeof providerForName, "function");
+  });
+
+  it("is the only file that chooses between the two providers", () => {
+    const choosers = [];
+
+    for (const absolute of sourcesInSrc()) {
+      const relative = repoRelative(absolute);
+      // Comments stripped, because `razorpay.ts` and `stripe.ts` each name the other in prose — to say
+      // why their staleness windows differ, and why an event is deliberately unrecognised. Prose about
+      // the other provider is not a second copy of the rule, and counting it would make this case fail on
+      // the sentences that explain it.
+      const code = stripComments(readSource(absolute)).toLowerCase();
+
+      if (code.includes("razorpay") && code.includes("stripe")) {
+        choosers.push(relative);
+      }
+    }
+
+    assert.deepEqual(
+      choosers.sort(),
+      [...DECLARES_BOTH, ROUTING_FILE].sort(),
+      "the five that declare the two providers, and the one that chooses between them",
+    );
+
+    // The rule itself, so the list above is about a decision and not about two words appearing together.
+    // The rupee literal is in exactly three files under src/ and each has one job: this one chooses a
+    // provider by currency, `razorpay.ts` declares what Razorpay supports, and `fake.ts` gives the
+    // in-memory double the same capability so the default suite exercises both branches. A fourth place
+    // that names rupees is a fourth place the rule has been re-derived, and it fails here naming the file.
+    const namesRupees = [];
+
+    for (const absolute of sourcesInSrc()) {
+      if (stripComments(readSource(absolute)).includes('"INR"')) {
+        namesRupees.push(repoRelative(absolute));
+      }
+    }
+
+    assert.deepEqual(namesRupees.sort(), [
+      "src/config/booking.ts",
+      `${PROVIDER_DIRECTORY}fake.ts`,
+      `${PROVIDER_DIRECTORY}razorpay.ts`,
+      ROUTING_FILE,
+    ]);
+
