@@ -414,3 +414,74 @@ function describeProviderContract({
       // against the bytes before the bytes are parsed, and a refusal is not a partial read.
       const before = provider.verified?.length ?? 0;
 
+      for (const category of ["tampered", "unsigned", "wrongSecret", "stale"]) {
+        assert.equal(provider.verifyDelivery(fixture[category]()).ok, false);
+      }
+
+      assert.equal(
+        provider.verified?.length ?? before,
+        before,
+        "a refused delivery left nothing behind",
+      );
+    });
+
+    it("answers an event with no amount as no amount, and not as zero", () => {
+      const result = provider.verifyDelivery(fixture.noAmount());
+
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(
+        result.event.amount,
+        undefined,
+        "a missing amount and an amount of nothing are different facts, and only one can be compared with a stored row",
+      );
+      assert.ok(EVENT_KINDS.includes(result.event.kind));
+    });
+
+    it("answers an order it never issued, and an event it has no rule for", () => {
+      const unknownOrder = provider.verifyDelivery(fixture.unknownOrder());
+
+      assert.equal(unknownOrder.ok, true);
+      assert.equal(unknownOrder.event.providerOrderId, "order_never_made");
+
+      const unrecognised = provider.verifyDelivery(fixture.unrecognised());
+
+      assert.equal(unrecognised.ok, true, JSON.stringify(unrecognised));
+      assert.equal(
+        unrecognised.event.kind,
+        "unrecognised",
+        "an event with no rule is acknowledged and acted on by nothing, rather than guessed at",
+      );
+      assert.equal(unrecognised.event.eventType, fixture.unrelatedEventType);
+    });
+
+    it("answers the same facts for a replayed delivery", () => {
+      // Both deliveries verify, and both produce the same event identifier, which is what makes the
+      // unique constraint on (provider, provider_event_id) the thing that decides a replay rather than
+      // anything a provider module does.
+      const first = provider.verifyDelivery(fixture.valid());
+      const second = provider.verifyDelivery(fixture.replayOf());
+
+      assert.equal(first.ok, true);
+      assert.equal(second.ok, true);
+      assert.equal(first.event.providerEventId, second.event.providerEventId);
+      assert.deepEqual(first.event, second.event);
+    });
+
+    it("folds a currency to the stored case on the way in as well", () => {
+      const result = provider.verifyDelivery(fixture.valid());
+
+      assert.equal(result.ok, true);
+      assert.equal(
+        result.event.currency,
+        result.event.currency?.toUpperCase(),
+        "a comparison with payments.currency is between two uppercase shapes",
+      );
+      assert.equal(
+        result.event.amount === undefined ||
+          Number.isInteger(result.event.amount),
+        true,
+      );
+    });
+  });
+}
+
