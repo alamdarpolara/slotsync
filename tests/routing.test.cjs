@@ -227,3 +227,63 @@ describe("a provider that is not configured", () => {
 
   const NAMES = Object.keys(PROVIDER_VARIABLES);
 
+  const PROBE = `
+require("./tests/support/load-typescript.cjs").install();
+const { providerForCurrency, providerForName } = require("@/services/payments/routing");
+const out = { byCurrency: [], byName: [] };
+for (const currency of ${JSON.stringify(["INR", "USD"])}) {
+  try {
+    const selection = providerForCurrency(currency, async () => ({ status: 200, body: "{}" }));
+    out.byCurrency.push({ currency, ok: selection.ok, failure: selection.failure ?? null });
+  } catch (error) {
+    out.byCurrency.push({ currency, threw: error instanceof Error ? error.name : String(error), message: String(error && error.message) });
+  }
+}
+for (const name of ${JSON.stringify(["razorpay", "stripe"])}) {
+  try {
+    const selection = providerForName(name, async () => ({ status: 200, body: "{}" }));
+    out.byName.push({ name, ok: selection.ok, failure: selection.failure ?? null });
+  } catch (error) {
+    out.byName.push({ name, threw: error instanceof Error ? error.name : String(error), message: String(error && error.message) });
+  }
+}
+process.stdout.write(JSON.stringify(out));
+`;
+
+  // The suite's own environment minus the six, plus whatever a case supplies. NODE_OPTIONS goes too, so
+  // nothing injected from outside can hand the child a variable this file is claiming is absent — and the
+  // two real Stripe test keys in `.env` are deleted here rather than inherited.
+  function probeWith(present) {
+    const childEnv = { ...process.env };
+
+    for (const name of NAMES) {
+      delete childEnv[name];
+    }
+
+    delete childEnv.NODE_OPTIONS;
+    Object.assign(childEnv, present);
+
+    const run = spawnSync(
+      process.execPath,
+      [`--env-file=${EMPTY_ENV}`, "-e", PROBE],
+      {
+        cwd: ROOT,
+        env: childEnv,
+        encoding: "utf8",
+      },
+    );
+
+    return {
+      status: run.status,
+      stderr: run.stderr ?? "",
+      answer: () => JSON.parse(run.stdout || '{"byCurrency":[],"byName":[]}'),
+    };
+  }
+
+  it("answers not_configured instead of throwing, and names the variable", () => {
+    // Routing is the one place that constructs a provider, so it is the one place that catches the only
+    // throw in the provider layer. A missing credential is a deployment fault rather than something a
+    // customer caused, and nothing downstream ever sees the exception.
+    const none = probeWith({});
+    const { byCurrency, byName } = none.answer();
+
