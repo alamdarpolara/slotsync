@@ -347,3 +347,70 @@ function describeProviderContract({
     });
   });
 
+  describe(`${label}: which currencies it can charge`, () => {
+    it("answers a boolean, and answers the same one twice", () => {
+      for (const currency of ["INR", "USD", "ZZZ", "", "INRU", "inr"]) {
+        const first = provider.supportsCurrency(currency);
+        const second = provider.supportsCurrency(currency);
+
+        assert.equal(typeof first, "boolean", currency);
+        assert.equal(first, second, `${currency}: a stable answer`);
+      }
+    });
+
+    it("refuses something that is not a currency code", () => {
+      // Three letters is not the test either — Intl formats a well-formed code it has never heard of —
+      // but a code that is not three letters is not a currency, and a provider that said it could
+      // charge one would be answering a question nobody asked.
+      assert.equal(provider.supportsCurrency(""), false);
+      assert.equal(provider.supportsCurrency("IN"), false);
+      assert.equal(provider.supportsCurrency("INRU"), false);
+      assert.equal(provider.supportsCurrency("   "), false);
+    });
+  });
+
+  describe(`${label}: a webhook delivery`, () => {
+    it("verifies its own delivery and hands back the four facts", () => {
+      const result = provider.verifyDelivery(fixture.valid());
+
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(result.event.providerEventId, fixture.facts.providerEventId);
+      assert.equal(result.event.providerOrderId, fixture.facts.providerOrderId);
+      assert.equal(
+        result.event.providerPaymentId,
+        fixture.facts.providerPaymentId,
+      );
+      assert.equal(result.event.amount, fixture.facts.amount);
+      assert.equal(result.event.currency, fixture.facts.currency);
+      assert.ok(EVENT_KINDS.includes(result.event.kind));
+      assert.equal(typeof result.event.eventType, "string");
+      assert.ok(result.event.eventType.length > 0);
+    });
+
+    it("refuses all four ways a delivery can fail to verify, without throwing", () => {
+      const expected = {
+        tampered: "signature",
+        unsigned: "unsigned",
+        wrongSecret: "signature",
+        stale: "stale",
+        malformed: "malformed",
+      };
+
+      for (const [category, reason] of Object.entries(expected)) {
+        const result = provider.verifyDelivery(fixture[category]());
+
+        assert.equal(result.ok, false, `${category} must be refused`);
+        assert.equal(
+          result.reason,
+          reason,
+          `${category}: the refusal names what was wrong with it`,
+        );
+        assert.ok(VERIFICATION_FAILURES.includes(result.reason));
+      }
+    });
+
+    it("reads nothing out of a delivery it refused", () => {
+      // A tampered body may contain anything at all, so the order matters: the signature is checked
+      // against the bytes before the bytes are parsed, and a refusal is not a partial read.
+      const before = provider.verified?.length ?? 0;
+
