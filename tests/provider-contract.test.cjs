@@ -281,3 +281,69 @@ function describeProviderContract({
         assert.ok(url.hostname.length > 0, redirectUrl);
       }
 
+      // Whichever it is, it is the same answer every time for one provider: a consumer cannot be
+      // written to handle both a page and a script for the same implementation.
+      const again = await provider.createOrder(
+        orderRequest({ bookingId: OTHER_BOOKING_ID }),
+      );
+
+      assert.equal(again.ok, true);
+      assert.equal(again.order.redirectUrl === null, redirectUrl === null);
+    });
+
+    it("is asked for four things, and none of them is a customer detail", async () => {
+      await provider.createOrder(orderRequest());
+
+      const [request] = ordersOf(provider).slice(-1);
+
+      assert.deepEqual(Object.keys(request).sort(), [
+        "amount",
+        "bookingId",
+        "currency",
+        "description",
+      ]);
+
+      // The no-PII rule, enforced at the interface rather than remembered at the call site: there is no
+      // field to put an email, a phone number or a customer's name in, so nothing can send one.
+      const serialised = JSON.stringify(request);
+
+      assert.ok(!serialised.includes("@"), serialised);
+      assert.ok(!/[A-Za-z]{3}["']?\s*:\s*["']?\+?\d{7,}/.test(serialised));
+      assert.ok(!/customerName|customerEmail|customerPhone/i.test(serialised));
+    });
+
+    it("answers a failure rather than throwing one", async () => {
+      const declared = Object.entries(unscriptable ?? {});
+
+      for (const reason of ORDER_FAILURE_REASONS) {
+        const assertedIn = declared.find(([name]) => name === reason)?.[1];
+
+        // A reason an implementation cannot produce through a transport is skipped here only if it names
+        // the file that asserts it instead, and that file has to exist: a declaration pointing at nothing
+        // would be a silent hole in the contract, which is worse than no declaration at all.
+        if (assertedIn !== undefined) {
+          assert.ok(
+            existsSync(join(ROOT, assertedIn)),
+            `${reason}: declared as asserted in ${assertedIn}, which does not exist`,
+          );
+
+          continue;
+        }
+
+        // A fresh instance per reason, so the scripting does not leak into the cases that share one.
+        const instance = IMPLEMENTATIONS[key]();
+
+        instance.failWith({ reason, message: "the provider said no" });
+
+        const result = await instance.provider.createOrder(orderRequest());
+
+        assert.equal(result.ok, false, reason);
+        assert.equal(result.failure.reason, reason);
+        assert.ok(
+          ORDER_FAILURE_REASONS.includes(result.failure.reason),
+          "a reason this application has a sentence for",
+        );
+      }
+    });
+  });
+
