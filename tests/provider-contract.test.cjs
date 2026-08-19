@@ -633,3 +633,21 @@ function describeRefundContract({
       );
       assert.equal(
         failed.event.providerPaymentId,
+        fixture.refundFailedFacts.providerPaymentId,
+      );
+      assert.equal(
+        failed.event.providerRefundId,
+        fixture.refundFailedFacts.providerRefundId,
+      );
+      assert.equal(failed.event.amount, fixture.refundFailedFacts.amount);
+      assert.equal(failed.event.currency, fixture.refundFailedFacts.currency);
+    });
+  });
+}
+
+for (const key of REQUESTED) {
+  const implementation = IMPLEMENTATIONS[key]();
+
+  describeProviderContract({ key, ...implementation });
+  describeRefundContract({ key, ...implementation });
+}
