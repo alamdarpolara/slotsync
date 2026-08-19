@@ -287,3 +287,78 @@ process.stdout.write(JSON.stringify(out));
     const none = probeWith({});
     const { byCurrency, byName } = none.answer();
 
+    assert.equal(none.status, 0, none.stderr);
+    assert.equal(byCurrency.length, 2, none.stderr);
+    assert.equal(byName.length, 2, none.stderr);
+
+    for (const entry of byCurrency) {
+      assert.equal(
+        entry.threw,
+        undefined,
+        `nothing threw for ${entry.currency}: ${entry.message}`,
+      );
+      assert.equal(entry.ok, false, entry.currency);
+      assert.equal(entry.failure.reason, "not_configured", entry.currency);
+      assert.ok(entry.failure.message.length > 0, entry.currency);
+      // One clear sentence per missing variable, naming it and never a value.
+      assert.equal(
+        entry.failure.message.split("\n").length,
+        1,
+        entry.failure.message,
+      );
+      assert.match(
+        entry.failure.message,
+        entry.currency === "INR" ? /RAZORPAY_KEY_ID/ : /STRIPE_SECRET_KEY/,
+        entry.failure.message,
+      );
+    }
+
+    for (const entry of byName) {
+      assert.equal(
+        entry.threw,
+        undefined,
+        `nothing threw for ${entry.name}: ${entry.message}`,
+      );
+      assert.equal(entry.ok, false, entry.name);
+      assert.equal(entry.failure.reason, "not_configured", entry.name);
+      assert.equal(
+        entry.failure.message.split("\n").length,
+        1,
+        entry.failure.message,
+      );
+      assert.match(
+        entry.failure.message,
+        entry.name === "razorpay" ? /RAZORPAY_KEY_ID/ : /STRIPE_SECRET_KEY/,
+        entry.failure.message,
+      );
+    }
+  });
+
+  it("routes as soon as the credentials for the chosen provider are present", () => {
+    // Only Stripe's are set, so rupees are still refused while dollars are not: the refusal is about the
+    // provider that was chosen, not about the environment as a whole.
+    const stripeOnly = probeWith({
+      STRIPE_SECRET_KEY: PROVIDER_VARIABLES.STRIPE_SECRET_KEY,
+      STRIPE_WEBHOOK_SECRET: PROVIDER_VARIABLES.STRIPE_WEBHOOK_SECRET,
+      APP_URL: PROVIDER_VARIABLES.APP_URL,
+    });
+    const { byCurrency: answer, byName: answerByName } = stripeOnly.answer();
+
+    assert.equal(stripeOnly.status, 0, stripeOnly.stderr);
+    assert.equal(
+      answer[0].failure.reason,
+      "not_configured",
+      "rupees need Razorpay's key id",
+    );
+    assert.match(answer[0].failure.message, /RAZORPAY_KEY_ID/);
+    assert.equal(answer[1].ok, true, JSON.stringify(answer[1]));
+    assert.equal(answerByName[0].failure.reason, "not_configured");
+    assert.equal(answerByName[1].ok, true);
+
+    const razorpayOnly = probeWith({
+      RAZORPAY_KEY_ID: PROVIDER_VARIABLES.RAZORPAY_KEY_ID,
+      RAZORPAY_KEY_SECRET: PROVIDER_VARIABLES.RAZORPAY_KEY_SECRET,
+      RAZORPAY_WEBHOOK_SECRET: PROVIDER_VARIABLES.RAZORPAY_WEBHOOK_SECRET,
+    });
+    const { byCurrency: second, byName: secondByName } = razorpayOnly.answer();
+
