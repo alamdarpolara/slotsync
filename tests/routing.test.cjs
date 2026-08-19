@@ -88,3 +88,77 @@ describe("the routing rule", () => {
       "the name and the provider agree",
     );
 
+    for (const currency of ["USD", "EUR", "JPY", "GBP", "AED", "CHF"]) {
+      const selection = providerForCurrency(
+        currency,
+        unusedTransport().transport,
+      );
+
+      assert.equal(selection.ok, true, currency);
+      assert.equal(
+        selection.name,
+        "stripe",
+        `${currency} is not rupees, so it is Stripe's, and no third branch exists`,
+      );
+      assert.equal(selection.provider.name, "stripe", currency);
+    }
+  });
+
+  it("decides a lowercase or padded code the same as its trimmed form", () => {
+    // `services.currency` is char(3) and Postgres pads a shorter value, so a two-letter code arrives
+    // with a trailing space rather than arriving short; and the two providers disagree about case. The
+    // fold happens once, here, so neither provider has to defend against either.
+    for (const [variant, canonical] of [
+      ["inr", "INR"],
+      [" INR", "INR"],
+      ["INR ", "INR"],
+      ["Inr", "INR"],
+      ["usd", "USD"],
+      ["eur ", "EUR"],
+    ]) {
+      const folded = providerForCurrency(variant, unusedTransport().transport);
+      const plain = providerForCurrency(canonical, unusedTransport().transport);
+
+      assert.equal(folded.ok, plain.ok, `${variant} against ${canonical}`);
+      assert.equal(folded.name, plain.name, `${variant} against ${canonical}`);
+    }
+  });
+
+  it("does not guess a third letter for a two-letter code", () => {
+    // char(3) pads, so `"IN "` is what a two-letter rupee code looks like coming out of the database.
+    // Trimmed it is `"IN"`, and `"IN"` is not `"INR"`: the decision has to be the same as for any other
+    // code Stripe cannot charge, not a repair of what somebody probably meant.
+    const padded = providerForCurrency("IN ", unusedTransport().transport);
+    const trimmed = providerForCurrency("IN", unusedTransport().transport);
+    const rupees = providerForCurrency("INR", unusedTransport().transport);
+
+    assert.equal(padded.ok, false, JSON.stringify(padded));
+    assert.equal(padded.name, undefined);
+    assert.deepEqual(
+      padded,
+      trimmed,
+      "the padded form and its trimmed form are one decision",
+    );
+    assert.notEqual(rupees.ok, false, "and neither is INR");
+    assert.equal(rupees.name, "razorpay");
+  });
+
+  it("answers a currency nobody can charge with a typed refusal, and touches no transport", () => {
+    for (const currency of ["XYZ", "QQQ", "", "   ", "INRR", "DOLLARS"]) {
+      const spy = unusedTransport();
+      const selection = providerForCurrency(currency, spy.transport);
+
+      assert.equal(selection.ok, false, `${currency} should be refused`);
+      assert.equal(
+        selection.failure.reason,
+        "refused",
+        `${currency}: a refusal and not a throw, because every way a provider can say no is something a customer has to be able to recover from`,
+      );
+      assert.deepEqual(
+        spy.calls,
+        [],
+        `${currency}: nothing was sent, so no provider is left holding an order for a charge that could never have been made`,
+      );
+      assert.equal(selection.provider, undefined, currency);
+      assert.equal(selection.name, undefined, currency);
+
