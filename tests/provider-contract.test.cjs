@@ -559,3 +559,77 @@ function describeRefundContract({
 
       const [request] = refundsOf(provider).slice(-1);
 
+      assert.deepEqual(Object.keys(request).sort(), [
+        "amount",
+        "bookingId",
+        "currency",
+        "idempotencyKey",
+        "providerPaymentId",
+      ]);
+
+      const serialised = JSON.stringify(request);
+
+      assert.ok(!serialised.includes("@"), serialised);
+      assert.ok(!/customerName|customerEmail|customerPhone/i.test(serialised));
+    });
+
+    it("answers every refund failure as a typed result rather than throwing", async () => {
+      const declared = Object.entries(unscriptable ?? {});
+
+      for (const reason of ORDER_FAILURE_REASONS) {
+        const assertedIn = declared.find(([name]) => name === reason)?.[1];
+
+        if (assertedIn !== undefined) {
+          assert.ok(
+            existsSync(join(ROOT, assertedIn)),
+            `${reason}: declared as asserted in ${assertedIn}, which does not exist`,
+          );
+
+          continue;
+        }
+
+        const instance = IMPLEMENTATIONS[key]();
+
+        instance.failRefundWith({
+          reason,
+          message: "the provider refused the refund",
+        });
+
+        const result = await instance.provider.createRefund(refundRequest());
+
+        assert.equal(result.ok, false, reason);
+        assert.equal(result.failure.reason, reason);
+        assert.ok(ORDER_FAILURE_REASONS.includes(result.failure.reason));
+      }
+    });
+
+    it("verifies both settled and failed refund webhook deliveries", () => {
+      const settled = provider.verifyDelivery(fixture.refunded());
+
+      assert.equal(settled.ok, true, JSON.stringify(settled));
+      assert.equal(settled.event.kind, "refunded");
+      assert.equal(
+        settled.event.providerEventId,
+        fixture.refundFacts.providerEventId,
+      );
+      assert.equal(
+        settled.event.providerPaymentId,
+        fixture.refundFacts.providerPaymentId,
+      );
+      assert.equal(
+        settled.event.providerRefundId,
+        fixture.refundFacts.providerRefundId,
+      );
+      assert.equal(settled.event.amount, fixture.refundFacts.amount);
+      assert.equal(settled.event.currency, fixture.refundFacts.currency);
+
+      const failed = provider.verifyDelivery(fixture.refundFailed());
+
+      assert.equal(failed.ok, true, JSON.stringify(failed));
+      assert.equal(failed.event.kind, "refund_failed");
+      assert.equal(
+        failed.event.providerEventId,
+        fixture.refundFailedFacts.providerEventId,
+      );
+      assert.equal(
+        failed.event.providerPaymentId,
