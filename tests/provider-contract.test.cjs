@@ -485,3 +485,77 @@ function describeProviderContract({
   });
 }
 
+function describeRefundContract({
+  key,
+  label,
+  provider,
+  deliveries,
+  refundsOf,
+  unscriptable,
+}) {
+  const fixture = deliveries(provider);
+
+  describe(`${label}: a refund`, () => {
+    it("answers with the amount and folded currency it was given", async () => {
+      const result = await provider.createRefund(
+        refundRequest({ currency: " inr " }),
+      );
+
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(
+        result.refund.amount,
+        120000,
+        "a refund module cannot quietly change the amount it was asked to return",
+      );
+      assert.equal(result.refund.currency, "INR");
+      assert.equal(Number.isInteger(result.refund.amount), true);
+
+      const [recorded] = refundsOf(provider).slice(-1);
+
+      assert.equal(recorded.amount, result.refund.amount);
+      assert.equal(
+        recorded.currency.trim().toUpperCase(),
+        result.refund.currency,
+      );
+    });
+
+    it("distinguishes settled and pending refunds, and gives distinct refund references", async () => {
+      const settledInstance = IMPLEMENTATIONS[key]();
+      const first =
+        await settledInstance.provider.createRefund(refundRequest());
+      const second = await settledInstance.provider.createRefund(
+        refundRequest({
+          bookingId: OTHER_BOOKING_ID,
+          providerPaymentId: OTHER_PAYMENT_ID,
+          idempotencyKey: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d:1",
+        }),
+      );
+
+      assert.equal(first.ok, true, JSON.stringify(first));
+      assert.equal(second.ok, true, JSON.stringify(second));
+      assert.equal(first.refund.status, "settled");
+      assert.equal(typeof first.refund.providerRefundId, "string");
+      assert.ok(first.refund.providerRefundId.length > 0);
+      assert.notEqual(
+        first.refund.providerRefundId,
+        second.refund.providerRefundId,
+      );
+
+      const pendingInstance = IMPLEMENTATIONS[key]();
+
+      pendingInstance.refundWithStatus("pending");
+
+      const pending =
+        await pendingInstance.provider.createRefund(refundRequest());
+
+      assert.equal(pending.ok, true, JSON.stringify(pending));
+      assert.equal(pending.refund.status, "pending");
+      assert.equal(typeof pending.refund.providerRefundId, "string");
+      assert.ok(pending.refund.providerRefundId.length > 0);
+    });
+
+    it("is asked for five things, and none of them is a customer detail", async () => {
+      await provider.createRefund(refundRequest());
+
+      const [request] = refundsOf(provider).slice(-1);
+
