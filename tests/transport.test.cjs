@@ -427,3 +427,69 @@ describe("the production transport", () => {
   });
 });
 
+describe("the transport was the only seam", () => {
+  it("reached no network to produce any of these results", async () => {
+    // The sandbox does have egress, so this is a real assertion and not a formality: api.stripe.com
+    // answered 404 and api.razorpay.com answered 401 this session with no credentials sent.
+    const attempted = [];
+
+    globalThis.fetch = async (url) => {
+      attempted.push(String(url));
+
+      throw new Error("a test reached the network");
+    };
+
+    for (const shape of SHAPES) {
+      const scripted = createScriptedProvider();
+
+      scripted.script(shape);
+      await scripted.provider.createOrder(ORDER);
+    }
+
+    // And a success, which is the shape most likely to have been served from somewhere real.
+    const scripted = createScriptedProvider();
+
+    await scripted.provider.createOrder(ORDER);
+
+    assert.deepEqual(
+      attempted,
+      [],
+      "every result above came from a script, so the suite cannot fail on somebody else's outage",
+    );
+  });
+
+  it("is the only file in src/ that mentions a way out to a network", () => {
+    // The case that fails if a provider module grows its own fetch, which is the one way this
+    // architecture quietly stops being one.
+    // A bare word matches prose, and four files under src/ say "got" in a comment — so the patterns look
+    // for a call and for a module specifier, which is what a way out to a network actually is.
+    const WAYS_OUT = [
+      /\bfetch\s*\(/,
+      /XMLHttpRequest/,
+      /(?:from|require\()\s*["'](?:node:https?|undici|axios|got|node-fetch)["']/,
+    ];
+    const TRANSPORT = "src/services/payments/transport.ts";
+    const offenders = [];
+
+    for (const absolute of sourcesInSrc()) {
+      const relative = repoRelative(absolute);
+      const source = readSource(absolute);
+
+      for (const pattern of WAYS_OUT) {
+        if (pattern.test(source)) {
+          offenders.push(`${relative} (${pattern.source})`);
+        }
+      }
+    }
+
+    assert.deepEqual(
+      offenders.filter((entry) => !entry.startsWith(`${TRANSPORT} `)),
+      [],
+      "a network call outside the transport means a provider module owns its own wire format",
+    );
+    assert.ok(
+      offenders.some((entry) => entry.startsWith(`${TRANSPORT} `)),
+      "the transport itself does call fetch, or this scan is proving nothing",
+    );
+  });
+});
