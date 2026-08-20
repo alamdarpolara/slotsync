@@ -230,3 +230,71 @@ describe("the shapes that arrive over an injected transport", () => {
       { read: () => ({}) },
     );
 
+    assert.equal(call.ok, false);
+    assert.equal(call.failure.reason, "refused");
+    assert.equal(
+      call.failure.message,
+      "The provider refused the request (402)",
+      "the default names the status and not the body",
+    );
+    assert.ok(!call.failure.message.includes("@"));
+  });
+});
+
+describe("the request a provider builds", () => {
+  it("claims the shape it serialises, and cannot claim another", async () => {
+    const scripted = createScriptedProvider();
+
+    await scripted.provider.createOrder(ORDER);
+
+    const [request] = scripted.transportRequests();
+
+    assert.equal(request.method, "POST");
+    assert.equal(request.url, API_URL);
+    assert.equal(request.headers["content-type"], "application/json");
+    assert.deepEqual(Object.keys(readJson(request.body)).sort(), [
+      "__redirect",
+      "amount",
+      "currency",
+      "notes",
+      "receipt",
+    ]);
+    assert.equal(readJson(request.body).amount, ORDER.amount);
+    // The booking's own identifier is what travels as the provider's reference, which is what makes a
+    // delivery about it findable later.
+    assert.equal(readJson(request.body).receipt, ORDER.bookingId);
+  });
+
+  it("lowercases a header name a caller typed another way", () => {
+    const request = jsonRequest({
+      url: API_URL,
+      value: {},
+      headers: { "Content-Type": "text/plain", Authorization: "Basic x" },
+    });
+
+    // One content type, and the claimed one: a body serialised as JSON and described as text is the
+    // malformed shape arriving from our own side, which is the one thing a builder can prevent.
+    assert.deepEqual(Object.keys(request.headers).sort(), [
+      "accept",
+      "authorization",
+      "content-type",
+    ]);
+    assert.equal(request.headers["content-type"], "application/json");
+  });
+
+  it("drops an absent form field rather than sending it empty", () => {
+    const request = formRequest({
+      url: API_URL,
+      fields: {
+        amount: 120000,
+        currency: "inr",
+        "customer[email]": undefined,
+        success_url: "https://slotsync.example/returned",
+      },
+    });
+
+    assert.equal(
+      request.headers["content-type"],
+      "application/x-www-form-urlencoded",
+    );
+
