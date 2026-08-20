@@ -43,6 +43,13 @@
       "when": 1795461754487,
       "tag": "0005_bookings_no_overlap",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795462167967,
+      "tag": "0006_faithful_jackal",
+      "breakpoints": true
     }
   ]
 }
