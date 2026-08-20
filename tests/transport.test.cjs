@@ -359,3 +359,71 @@ describe("the two body readers", () => {
     assert.equal(isTimeoutError("timeout"), false);
   });
 
+  it("answers a reader that throws as malformed", async () => {
+    // A reader is provider-module code parsing somebody else's bytes, and a throw from it would be the
+    // one way callProvider could break its own promise.
+    const call = await callProvider(
+      async () => ({ status: 200, body: "{}" }),
+      jsonRequest({ url: API_URL, value: {} }),
+      {
+        read() {
+          throw new Error("the reader blew up");
+        },
+      },
+    );
+
+    assert.equal(call.ok, false);
+    assert.equal(call.failure.reason, "malformed");
+  });
+});
+
+describe("the production transport", () => {
+  it("hands fetch the request it was given and reads the answer back", async () => {
+    const seen = [];
+
+    globalThis.fetch = async (url, init) => {
+      seen.push({ url, init });
+
+      return { status: 201, text: async () => '{"id":"order_real_1"}' };
+    };
+
+    const response = await fetchTransport(
+      jsonRequest({ url: API_URL, value: { amount: 1 }, timeoutMs: 50 }),
+    );
+
+    assert.equal(response.status, 201);
+    assert.equal(response.body, '{"id":"order_real_1"}');
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, API_URL);
+    assert.equal(seen[0].init.method, "POST");
+    assert.equal(seen[0].init.headers["content-type"], "application/json");
+    assert.equal(seen[0].init.body, '{"amount":1}');
+    assert.ok(seen[0].init.signal instanceof AbortSignal);
+    // Never follow a redirect: a provider API answering 3xx is answering something nobody asked for, and
+    // the default would resend a POST as a GET on the way there — which is how an order request becomes a
+    // lookup of an order that was never created.
+    assert.equal(seen[0].init.redirect, "error");
+  });
+
+  it("asks the transport once, because a retry here would be a second order", async () => {
+    let calls = 0;
+    const call = await callProvider(
+      async () => {
+        calls += 1;
+
+        return { status: 503, body: "" };
+      },
+      jsonRequest({ url: API_URL, value: {} }),
+      { read: () => ({}) },
+    );
+
+    assert.equal(call.ok, false);
+    assert.equal(calls, 1);
+    assert.equal(
+      call.failure.reason,
+      "unavailable",
+      "retrying is the customer's click and the pay step's decision, not something a transport does quietly",
+    );
+  });
+});
+
