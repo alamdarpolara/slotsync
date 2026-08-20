@@ -298,3 +298,64 @@ describe("the request a provider builds", () => {
       "application/x-www-form-urlencoded",
     );
 
+    const sent = readForm(request.body);
+
+    assert.deepEqual(Object.keys(sent).sort(), [
+      "amount",
+      "currency",
+      "success_url",
+    ]);
+    assert.equal(sent.amount, "120000");
+    // To a provider an empty string is a value and a missing field is not, and a session created with an
+    // empty customer email is a session that cannot send its receipt.
+    assert.ok(!request.body.includes("customer"));
+  });
+});
+
+describe("the two body readers", () => {
+  it("reads JSON, and refuses what is not an object", () => {
+    assert.deepEqual(readJson('{"id":"order_1"}'), { id: "order_1" });
+    assert.equal(readJson("<html></html>"), undefined);
+    assert.equal(readJson(""), undefined);
+    // A list is not the object an order answer is, and reading one as an empty record would report a
+    // missing field where the real fact is a different shape entirely.
+    assert.equal(readJson("[1,2,3]"), undefined);
+    assert.equal(readJson("null"), undefined);
+    assert.equal(readJson('"order_1"'), undefined);
+  });
+
+  it("reads a form, and refuses what is not one", () => {
+    assert.deepEqual(readForm("a=1&b=two"), { a: "1", b: "two" });
+    assert.deepEqual(readForm("email=a%40b.example"), { email: "a@b.example" });
+    // URLSearchParams reads almost anything as a field, so the check is that every segment carries an
+    // `=` — which is what tells a form from a JSON body that arrived where a form was claimed.
+    assert.equal(readForm('{"a":1}'), undefined);
+    assert.equal(readForm("hello"), undefined);
+    assert.equal(readForm(""), undefined);
+  });
+
+  it("recognises a timeout by what the platform throws", () => {
+    const timeout = new Error("aborted");
+
+    timeout.name = "TimeoutError";
+
+    const abort = new Error("aborted");
+
+    abort.name = "AbortError";
+
+    const refused = new Error("fetch failed");
+
+    refused.cause = { code: "ECONNREFUSED" };
+
+    assert.equal(isTimeoutError(timeout), true);
+    assert.equal(isTimeoutError(abort), true);
+    assert.equal(isTimeoutError({ code: "ETIMEDOUT" }), true);
+    assert.equal(isTimeoutError(refused), false);
+    assert.equal(isTimeoutError(new Error("no")), false);
+    // Not `instanceof Error`, because an injected transport can reject with anything and a rejection this
+    // module failed to recognise would arrive at a caller as the throw it was promised would not happen.
+    assert.equal(isTimeoutError(undefined), false);
+    assert.equal(isTimeoutError(null), false);
+    assert.equal(isTimeoutError("timeout"), false);
+  });
+
