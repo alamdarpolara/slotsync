@@ -86,3 +86,77 @@ describe("the shapes that arrive over an injected transport", () => {
     assert.ok(result.failure.message.includes("did not answer in time"));
   });
 
+  it("answers a 4xx as a refusal, with the provider's own sentence", async () => {
+    const scripted = createScriptedProvider();
+
+    assert.equal(scripted.script("refused"), "refused");
+
+    const result = await scripted.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.failure.reason, "refused");
+    // The provider's description of what was wrong with the request, which is safe to show because it
+    // describes the request and never the customer.
+    assert.equal(result.failure.message, "The amount is below the minimum");
+  });
+
+  it("answers a 5xx as unavailable", async () => {
+    const scripted = createScriptedProvider();
+
+    assert.equal(scripted.script("unavailable"), "unavailable");
+
+    const result = await scripted.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.failure.reason, "unavailable");
+  });
+
+  it("answers a body that is not the JSON it claimed to be as malformed", async () => {
+    const scripted = createScriptedProvider();
+
+    assert.equal(scripted.script("malformed"), "malformed");
+
+    const result = await scripted.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.failure.reason, "malformed");
+    // The shape that matters most in practice: a 200 from a proxy with an HTML page in it. The status
+    // said success and the body said otherwise, and the body is the one that gets believed — or rather,
+    // neither is, and the answer is that this application cannot read it.
+    const [request] = scripted.transportRequests();
+
+    assert.equal(request.headers.accept, "application/json");
+  });
+
+  it("answers a duplicate the provider refuses as a duplicate", async () => {
+    const scripted = createScriptedProvider();
+
+    assert.equal(scripted.script("duplicate"), "duplicate");
+
+    const result = await scripted.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(
+      result.failure.reason,
+      "duplicate",
+      "a provider saying 'you already asked for this' is a different fact from 'this request was wrong', and the ledger treats them differently",
+    );
+  });
+
+  it("answers a provider that cannot be reached, and a status in no band", async () => {
+    for (const shape of ["unreachable", "redirect", "informational"]) {
+      const scripted = createScriptedProvider();
+
+      scripted.script(shape);
+
+      const result = await scripted.provider.createOrder(ORDER);
+
+      assert.equal(result.ok, false, shape);
+      assert.equal(
+        result.failure.reason,
+        REASON_FOR_SHAPE[shape],
+        `${shape}: still one of the reasons this application has a sentence for`,
+      );
+      assert.ok(FAILURE_REASONS.includes(result.failure.reason));
+    }
+
