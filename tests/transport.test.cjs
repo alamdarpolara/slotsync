@@ -160,3 +160,73 @@ describe("the shapes that arrive over an injected transport", () => {
       assert.ok(FAILURE_REASONS.includes(result.failure.reason));
     }
 
+    // Told apart from a timeout on purpose: a provider that gave up being waited for is worth retrying
+    // immediately, and one that refused the connection is worth waiting a moment for.
+    assert.equal(REASON_FOR_SHAPE.timeout, "timeout");
+    assert.equal(REASON_FOR_SHAPE.unreachable, "unavailable");
+    assert.notEqual(REASON_FOR_SHAPE.timeout, REASON_FOR_SHAPE.unreachable);
+  });
+
+  it("answers every shape rather than throwing any of them", async () => {
+    for (const shape of SHAPES) {
+      const scripted = createScriptedProvider();
+
+      scripted.script(shape);
+
+      // doesNotReject is the whole claim: an expected condition on the way to a payment is answered, so
+      // the server action has nothing unhandled to turn into a 500. It resolves to undefined rather than
+      // to the value, so the promise is awaited again for the assertions that follow.
+      const pending = scripted.provider.createOrder(ORDER);
+
+      await assert.doesNotReject(
+        () => pending,
+        `${shape} must be answered, not thrown`,
+      );
+
+      const result = await pending;
+
+      assert.equal(result.ok, false, shape);
+      assert.equal(typeof result.failure.reason, "string");
+      assert.ok(
+        FAILURE_REASONS.includes(result.failure.reason),
+        `${shape}: ${result.failure.reason} is not a reason this application knows`,
+      );
+      assert.equal(typeof result.failure.message, "string");
+      assert.ok(result.failure.message.length > 0, shape);
+    }
+  });
+
+  it("answers a missing credential without building a request at all", async () => {
+    const scripted = createScriptedProvider();
+
+    scripted.failWith({
+      reason: "not_configured",
+      message: "SCRIPTED_SECRET_KEY is not set",
+    });
+
+    const result = await scripted.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.failure.reason, "not_configured");
+    assert.equal(
+      scripted.transportRequests().length,
+      0,
+      "a provider with no credential never reaches a network, so the refusal names the variable and costs nothing",
+    );
+    // The sentence names the variable and never its value.
+    assert.ok(result.failure.message.includes("SCRIPTED_SECRET_KEY"));
+  });
+
+  it("never puts a response body into a message by itself", async () => {
+    // A provider's error body can carry a customer's email address or card details, and a message is
+    // something that gets logged. callProvider interpolates a status and nothing else; the sentence a
+    // provider chooses to show is that provider module's decision, made with its own vocabulary.
+    const body = JSON.stringify({
+      error: { description: "customer@example.com was declined" },
+    });
+    const call = await callProvider(
+      async () => ({ status: 402, body }),
+      jsonRequest({ url: API_URL, value: { amount: 1 } }),
+      { read: () => ({}) },
+    );
+
