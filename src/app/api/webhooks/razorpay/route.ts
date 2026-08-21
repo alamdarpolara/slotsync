@@ -20,3 +20,76 @@ export type WebhookRejection = {
   provider: "razorpay";
   reasonClass: "signature_failure" | "stale" | "malformed";
 };
+
+export function createWebhookHandler(
+  options: {
+    now?: () => Date;
+    observeRejection?: (entry: WebhookRejection) => void;
+    transport?: Transport;
+  } = {},
+) {
+  const now = options.now ?? (() => new Date());
+  const transport = options.transport ?? fetchTransport;
+  const observeRejection =
+    options.observeRejection ??
+    ((entry) =>
+      logger.warn("webhook.rejected", {
+        provider: entry.provider,
+        reasonClass: entry.reasonClass,
+      }));
+
+  return async function POST(request: Request): Promise<Response> {
+    const signature =
+      request.headers.get(RAZORPAY_SIGNATURE_HEADER) ?? undefined;
+    const eventIdHeader =
+      request.headers.get(RAZORPAY_EVENT_ID_HEADER) ?? undefined;
+
+    if (signature === undefined || eventIdHeader === undefined) {
+      observeRejection({
+        provider: "razorpay",
+        reasonClass: "signature_failure",
+      });
+      return Response.json({ error: "invalid_webhook" }, { status: 400 });
+    }
+
+    const rawBody = await request.text();
+    let provider;
+
+    try {
+      provider = createRazorpayProvider(transport);
+    } catch (error) {
+      if (error instanceof ProviderConfigurationError) {
+        return Response.json(
+          { error: "provider_not_configured" },
+          { status: 503 },
+        );
+      }
+      throw error;
+    }
+
+    const receivedAt = now();
+    const verified = provider.verifyDelivery({
+      rawBody,
+      signature,
+      eventIdHeader,
+      receivedAt,
+    });
+
+    if (!verified.ok) {
+      observeRejection({
+        provider: "razorpay",
+        reasonClass:
+          verified.reason === "stale" || verified.reason === "malformed"
+            ? verified.reason
+            : "signature_failure",
+      });
+      return Response.json({ error: "invalid_webhook" }, { status: 400 });
+    }
+
+    const event = verified.event;
+    const base = {
+      provider: "razorpay" as const,
+      eventId: event.providerEventId,
+      eventType: event.eventType,
+    };
+
