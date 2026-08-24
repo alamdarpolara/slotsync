@@ -89,3 +89,76 @@ export function createWebhookHandler(
       eventType: event.eventType,
     };
 
+    if (event.kind === "captured") {
+      if (
+        event.providerOrderId === undefined ||
+        event.providerPaymentId === undefined ||
+        event.amount === undefined ||
+        event.currency === undefined
+      ) {
+        return Response.json({ error: "invalid_webhook" }, { status: 400 });
+      }
+
+      const confirmation = await confirmPayment(
+        {
+          ...base,
+          orderId: event.providerOrderId,
+          paymentId: event.providerPaymentId,
+          amount: event.amount,
+          currency: event.currency,
+        },
+        { now: receivedAt },
+      );
+
+      if (confirmation.status === "refund_required") {
+        try {
+          await refundPaymentForOrder("stripe", event.providerOrderId, {
+            now: receivedAt,
+            transport,
+          });
+        } catch (error) {
+          logger.error("webhook.post_commit_refund_failed", {
+            provider: "stripe",
+            error,
+          });
+        }
+      }
+
+      return Response.json({ received: true });
+    }
+
+    if (event.kind === "refunded" || event.kind === "refund_failed") {
+      if (
+        event.providerPaymentId === undefined ||
+        event.providerRefundId === undefined ||
+        event.amount === undefined ||
+        event.currency === undefined
+      ) {
+        observeRejection({
+          provider: "stripe",
+          reasonClass: "malformed",
+        });
+        return Response.json({ error: "invalid_webhook" }, { status: 400 });
+      }
+
+      await reconcileRefundWebhook(
+        {
+          ...base,
+          kind: event.kind,
+          paymentId: event.providerPaymentId,
+          refundId: event.providerRefundId,
+          amount: event.amount,
+          currency: event.currency,
+        },
+        { now: receivedAt },
+      );
+
+      return Response.json({ received: true });
+    }
+
+    await recordIgnoredEvent(base, receivedAt);
+    return Response.json({ received: true });
+  };
+}
+
+export const POST = createWebhookHandler();
