@@ -233,3 +233,77 @@ for (const provider of ["razorpay", "stripe"]) {
         assert.deepEqual(
           body,
           expectedBody,
+          `${label} has the same response body`,
+        );
+        assert.deepEqual(
+          rejections.slice(beforeLogs),
+          [{ provider, reasonClass }],
+          `${label} logs only its fixed reason class`,
+        );
+        await noWebhookWrites();
+      }
+
+      const after = await db.select().from(schema.bookings);
+      assert.equal(after[0].id, booking.id);
+    });
+
+    it("refuses a missing signature header before writing", async () => {
+      const delivery = liveDelivery(provider);
+      await fixture(
+        provider,
+        provider === "razorpay"
+          ? razorpay.CAPTURED_FACTS.providerOrderId
+          : stripe.COMPLETED_FACTS.providerOrderId,
+        provider === "razorpay"
+          ? razorpay.CAPTURED_FACTS.providerPaymentId
+          : stripe.COMPLETED_FACTS.providerPaymentId,
+      );
+      const response = await send(
+        provider,
+        requestFor(delivery, provider, { signature: undefined }),
+      );
+
+      assert.equal(response.status, 400);
+      assert.deepEqual(rejections, [
+        { provider, reasonClass: "signature_failure" },
+      ]);
+      await noWebhookWrites();
+    });
+
+    it("records a verified non-capture as ignored without changing a booking", async () => {
+      const facts =
+        provider === "razorpay"
+          ? razorpay.CAPTURED_FACTS
+          : stripe.COMPLETED_FACTS;
+      await fixture(provider, facts.providerOrderId, facts.providerPaymentId);
+      const delivery = candidatesUnrecognised(provider);
+      const request = requestFor(delivery, provider, {
+        // Razorpay requires its documented event-id header; Stripe takes the id from the body.
+        eventIdHeader:
+          provider === "razorpay" ? "event_route_unrecognised" : undefined,
+      });
+      const response = await send(provider, request);
+
+      assert.equal(response.status, 200);
+      const [booking] = await db.select().from(schema.bookings);
+      const [payment] = await db.select().from(schema.payments);
+      const [event] = await db.select().from(schema.webhookEvents);
+      assert.equal(booking.status, "pending");
+      assert.equal(payment.status, "created");
+      assert.equal(event.outcome, "ignored");
+      assert.equal(event.bookingId, null);
+    });
+
+    it("auto-refunds a late capture on a cancelled hold post-commit and stays 200 even if the provider fails", async () => {
+      const facts =
+        provider === "razorpay"
+          ? razorpay.CAPTURED_FACTS
+          : stripe.COMPLETED_FACTS;
+      const script =
+        provider === "razorpay"
+          ? razorpay.createRazorpayScript()
+          : stripe.createStripeScript();
+      if (provider === "stripe") {
+        script.expectRefundCurrency("USD");
+      }
+
