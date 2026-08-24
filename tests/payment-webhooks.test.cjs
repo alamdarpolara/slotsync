@@ -368,3 +368,70 @@ for (const provider of ["razorpay", "stripe"]) {
               transport: failingScript.transport,
             });
 
+      const second = await fixture(
+        provider,
+        facts.providerOrderId,
+        facts.providerPaymentId,
+      );
+      await db
+        .update(schema.bookings)
+        .set({ status: "expired", holdExpiresAt: null })
+        .where(eq(schema.bookings.id, second.booking.id));
+
+      const secondResponse = await failingHandler(
+        requestFor(liveDelivery(provider), provider),
+      );
+
+      assert.equal(secondResponse.status, 200);
+      assert.deepEqual(await secondResponse.json(), { received: true });
+
+      const [queuedPayment] = await db.select().from(schema.payments);
+      assert.equal(queuedPayment.status, "captured");
+      assert.equal(queuedPayment.refundRequired, true);
+      assert.equal(queuedPayment.providerRefundId, null);
+    });
+
+    it("reconciles verified refunded and refund_failed webhook deliveries", async () => {
+      const facts =
+        provider === "razorpay"
+          ? razorpay.CAPTURED_FACTS
+          : stripe.COMPLETED_FACTS;
+      const refundFacts =
+        provider === "razorpay"
+          ? razorpay.REFUNDED_FACTS
+          : stripe.REFUNDED_FACTS;
+      const refundFailedFacts =
+        provider === "razorpay"
+          ? razorpay.REFUND_FAILED_FACTS
+          : stripe.REFUND_FAILED_FACTS;
+
+      const { booking, payment } = await fixture(
+        provider,
+        facts.providerOrderId,
+        facts.providerPaymentId,
+      );
+      await db
+        .update(schema.bookings)
+        .set({ status: "cancelled", holdExpiresAt: null })
+        .where(eq(schema.bookings.id, booking.id));
+      await db
+        .update(schema.payments)
+        .set({
+          status: "captured",
+          providerPaymentId: refundFacts.providerPaymentId,
+          providerRefundId: refundFacts.providerRefundId,
+          refundRequired: true,
+        })
+        .where(eq(schema.payments.id, payment.id));
+
+      const settledDelivery =
+        provider === "razorpay"
+          ? razorpay.razorpayDeliveries({ now: () => new Date(NOW) }).refunded()
+          : stripe.stripeDelivery({
+              created: NOW,
+              providerEventId: refundFacts.providerEventId,
+              eventType: refundFacts.eventType,
+              refundStatus: "succeeded",
+            });
+
+      const settledRes = await send(
