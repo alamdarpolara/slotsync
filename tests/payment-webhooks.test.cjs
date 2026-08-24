@@ -159,3 +159,77 @@ async function noWebhookWrites() {
   assert.equal(payment.status, "created");
 }
 
+for (const provider of ["razorpay", "stripe"]) {
+  describe(`${provider} webhook route`, () => {
+    it("accepts a signature over the exact raw bytes and confirms the matching payment", async () => {
+      const facts =
+        provider === "razorpay"
+          ? razorpay.CAPTURED_FACTS
+          : stripe.COMPLETED_FACTS;
+      const { booking, payment } = await fixture(
+        provider,
+        facts.providerOrderId,
+        facts.providerPaymentId,
+      );
+      const delivery = liveDelivery(provider);
+      const response = await send(
+        provider,
+        requestFor(delivery, provider, {
+          eventIdHeader:
+            provider === "razorpay" ? "event_only_from_header" : undefined,
+        }),
+      );
+
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { received: true });
+      const [savedBooking] = await db.select().from(schema.bookings);
+      const [savedPayment] = await db.select().from(schema.payments);
+      const [savedEvent] = await db.select().from(schema.webhookEvents);
+      assert.equal(savedBooking.id, booking.id);
+      assert.equal(savedBooking.status, "confirmed");
+      assert.equal(savedPayment.id, payment.id);
+      assert.equal(savedPayment.status, "captured");
+      assert.equal(savedPayment.providerPaymentId, facts.providerPaymentId);
+      assert.equal(savedEvent.provider, provider);
+      assert.equal(
+        savedEvent.providerEventId,
+        provider === "razorpay"
+          ? "event_only_from_header"
+          : facts.providerEventId,
+      );
+      assert.equal(savedEvent.outcome, "confirmed");
+      assert.equal("rawBody" in savedEvent, false);
+      assert.equal("payload" in savedEvent, false);
+      assert.equal(savedEvent.customerEmail, undefined);
+    });
+
+    it("refuses tampered, unsigned, wrong-secret, stale and signed-malformed deliveries without writes", async () => {
+      const candidates = deliveries(provider);
+      const { booking } = await fixture(
+        provider,
+        provider === "razorpay"
+          ? razorpay.CAPTURED_FACTS.providerOrderId
+          : stripe.COMPLETED_FACTS.providerOrderId,
+        provider === "razorpay"
+          ? razorpay.CAPTURED_FACTS.providerPaymentId
+          : stripe.COMPLETED_FACTS.providerPaymentId,
+      );
+      const cases = [
+        ["tampered", candidates.tampered(), "signature_failure"],
+        ["unsigned", candidates.unsigned(), "signature_failure"],
+        ["wrongSecret", candidates.wrongSecret(), "signature_failure"],
+        ["stale", candidates.stale(), "stale"],
+        ["malformed", candidates.malformed(), "malformed"],
+      ];
+
+      let expectedBody;
+      for (const [label, delivery, reasonClass] of cases) {
+        const beforeLogs = rejections.length;
+        const response = await send(provider, requestFor(delivery, provider));
+        const body = await response.json();
+        assert.equal(response.status, 400, label);
+        assert.deepEqual(body, { error: "invalid_webhook" }, label);
+        if (expectedBody === undefined) expectedBody = body;
+        assert.deepEqual(
+          body,
+          expectedBody,
