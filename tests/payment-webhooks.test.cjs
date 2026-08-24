@@ -307,3 +307,64 @@ for (const provider of ["razorpay", "stripe"]) {
         script.expectRefundCurrency("USD");
       }
 
+      const handler =
+        provider === "razorpay"
+          ? createRazorpayHandler({
+              now: () => new Date(NOW),
+              transport: script.transport,
+            })
+          : createStripeHandler({
+              now: () => new Date(NOW),
+              transport: script.transport,
+            });
+
+      const { booking } = await fixture(
+        provider,
+        facts.providerOrderId,
+        facts.providerPaymentId,
+      );
+      await db
+        .update(schema.bookings)
+        .set({ status: "cancelled", holdExpiresAt: null })
+        .where(eq(schema.bookings.id, booking.id));
+
+      const response = await handler(
+        requestFor(liveDelivery(provider), provider),
+      );
+
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { received: true });
+      assert.equal(script.requests.length, 1);
+
+      const [savedPayment] = await db.select().from(schema.payments);
+      assert.equal(savedPayment.status, "refunded");
+      assert.equal(savedPayment.refundRequired, false);
+      assert.ok(typeof savedPayment.providerRefundId === "string");
+
+      // And when the outbound refund call fails (503), the webhook still answers 200 and keeps refund_required = true.
+      await emptyEveryTable();
+      await seedBusiness("Asia/Kolkata");
+      service = await addService({
+        name: "Webhook fixture retry",
+        durationMinutes: 60,
+        price: 120000,
+        currency: "INR",
+      });
+
+      const failingScript =
+        provider === "razorpay"
+          ? razorpay.createRazorpayScript()
+          : stripe.createStripeScript();
+      failingScript.failWith({ reason: "unavailable", message: "503" });
+
+      const failingHandler =
+        provider === "razorpay"
+          ? createRazorpayHandler({
+              now: () => new Date(NOW),
+              transport: failingScript.transport,
+            })
+          : createStripeHandler({
+              now: () => new Date(NOW),
+              transport: failingScript.transport,
+            });
+
