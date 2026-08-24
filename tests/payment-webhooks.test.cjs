@@ -435,3 +435,73 @@ for (const provider of ["razorpay", "stripe"]) {
             });
 
       const settledRes = await send(
+        provider,
+        requestFor(settledDelivery, provider),
+      );
+      assert.equal(settledRes.status, 200);
+
+      const [afterSettled] = await db.select().from(schema.payments);
+      assert.equal(afterSettled.status, "refunded");
+      assert.equal(afterSettled.refundRequired, false);
+      assert.equal(afterSettled.providerRefundId, refundFacts.providerRefundId);
+
+      const failedDelivery =
+        provider === "razorpay"
+          ? razorpay
+              .razorpayDeliveries({ now: () => new Date(NOW) })
+              .refundFailed()
+          : stripe.stripeDelivery({
+              created: NOW,
+              providerEventId: refundFailedFacts.providerEventId,
+              eventType: refundFailedFacts.eventType,
+              refundStatus: "failed",
+            });
+
+      const failedRes = await send(
+        provider,
+        requestFor(failedDelivery, provider),
+      );
+      assert.equal(failedRes.status, 200);
+
+      const [afterFailed] = await db.select().from(schema.payments);
+      assert.equal(afterFailed.status, "captured");
+      assert.equal(afterFailed.refundRequired, true);
+      assert.equal(afterFailed.providerRefundId, null);
+      assert.equal(afterFailed.refundAttempt, 2);
+    });
+  });
+}
+
+function candidatesUnrecognised(provider) {
+  if (provider === "razorpay") {
+    const facts = razorpay.CAPTURED_FACTS;
+    const rawBody = JSON.stringify({
+      entity: "event",
+      event: razorpay.UNRELATED_EVENT_TYPE,
+      created_at: Math.floor(NOW.getTime() / 1000),
+      id: "event_body_unused",
+      payload: {
+        payment: {
+          entity: {
+            id: facts.providerPaymentId,
+            order_id: facts.providerOrderId,
+            amount: facts.amount,
+            currency: facts.currency,
+          },
+        },
+      },
+    });
+    return {
+      rawBody,
+      signature: razorpay.sign(rawBody),
+      eventIdHeader: "event_route_unrecognised",
+    };
+  }
+
+  return stripe.stripeDelivery({
+    created: NOW,
+    eventType: stripe.UNRELATED_EVENT_TYPE,
+    providerEventId: "evt_route_unrecognised",
+  });
+}
+
