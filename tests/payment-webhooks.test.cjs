@@ -89,3 +89,73 @@ async function fixture(provider, orderId, paymentId) {
 
   return { booking, payment, paymentId };
 }
+
+function requestFor(delivery, provider, overrides = {}) {
+  const headers = new Headers();
+  const signatureName =
+    provider === "razorpay"
+      ? RAZORPAY_SIGNATURE_HEADER
+      : STRIPE_SIGNATURE_HEADER;
+  const signature = Object.hasOwn(overrides, "signature")
+    ? overrides.signature
+    : delivery.signature;
+
+  if (signature !== undefined) headers.set(signatureName, signature);
+  if (provider === "razorpay") {
+    const eventId =
+      overrides.eventIdHeader === undefined
+        ? delivery.eventIdHeader
+        : overrides.eventIdHeader;
+    if (eventId !== undefined) headers.set(RAZORPAY_EVENT_ID_HEADER, eventId);
+  }
+
+  return new Request(`https://slot-sync.example/api/webhooks/${provider}`, {
+    method: "POST",
+    headers,
+    body:
+      overrides.rawBody === undefined ? delivery.rawBody : overrides.rawBody,
+  });
+}
+
+async function send(provider, request) {
+  return (provider === "razorpay" ? razorpayPost : stripePost)(request);
+}
+
+function deliveries(provider) {
+  if (provider === "razorpay")
+    return razorpay.razorpayDeliveries({ now: () => new Date(NOW) });
+  return {
+    tampered: () => stripe.stripeDelivery({ created: NOW, tamper: true }),
+    unsigned: () =>
+      stripe.stripeDelivery({ created: NOW, omitSignature: true }),
+    wrongSecret: () =>
+      stripe.stripeDelivery({
+        created: NOW,
+        secret: `${stripe.WEBHOOK_SECRET}wrong`,
+      }),
+    stale: () =>
+      stripe.stripeDelivery({
+        created: new Date(NOW.getTime() - 360_000),
+        receivedAt: NOW,
+      }),
+    malformed: () =>
+      stripe.stripeDelivery({
+        created: NOW,
+        rawBody: JSON.stringify({ not: "an event" }),
+      }),
+    valid: () => stripe.stripeDelivery({ created: NOW }),
+  };
+}
+
+function liveDelivery(provider) {
+  return deliveries(provider).valid();
+}
+
+async function noWebhookWrites() {
+  assert.equal((await db.select().from(schema.webhookEvents)).length, 0);
+  const [booking] = await db.select().from(schema.bookings);
+  const [payment] = await db.select().from(schema.payments);
+  assert.equal(booking.status, "pending");
+  assert.equal(payment.status, "created");
+}
+
