@@ -505,3 +505,23 @@ function candidatesUnrecognised(provider) {
   });
 }
 
+describe("webhook route boundary", () => {
+  it("exposes both handlers publicly and does not import or spend the limiter", () => {
+    for (const relative of [
+      "src/app/api/webhooks/razorpay/route.ts",
+      "src/app/api/webhooks/stripe/route.ts",
+    ]) {
+      const source = fs.readFileSync(
+        path.join(process.cwd(), relative),
+        "utf8",
+      );
+      assert.match(
+        source,
+        /export const POST = createWebhookHandler\(\)/,
+        relative,
+      );
+      assert.doesNotMatch(source, /requireOwner|auth\(|clerk/i, relative);
+      assert.doesNotMatch(source, /@\/proxy|takeRequest|rateLimit/i, relative);
+    }
+  });
+});
