@@ -6,3 +6,4 @@ export * from "./payments";
 export * from "./relations";
 export * from "./services";
 export * from "./settings";
+export * from "./webhooks";
