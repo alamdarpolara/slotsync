@@ -328,3 +328,40 @@ export async function markReminderPermanentlyFailed(
 ): Promise<ReminderRow | undefined> {
   const [row] = await executor
     .update(reminders)
+    .set({
+      failedAt: now,
+      failureCode,
+      claimedAt: null,
+      updatedAt: now,
+    })
+    .where(and(eq(reminders.id, reminderId), isNull(reminders.sentAt)))
+    .returning();
+
+  return row;
+}
+
+export async function releaseReminderClaim(
+  reminderId: string,
+  options: { revertAttempt?: boolean; now: Date },
+  executor: DbExecutor = getDb(),
+): Promise<ReminderRow | undefined> {
+  const [row] = await executor
+    .update(reminders)
+    .set({
+      claimedAt: null,
+      ...(options.revertAttempt
+        ? { attempts: sql`GREATEST(${reminders.attempts} - 1, 0)` }
+        : {}),
+      updatedAt: options.now,
+    })
+    .where(
+      and(
+        eq(reminders.id, reminderId),
+        isNull(reminders.sentAt),
+        isNull(reminders.failedAt),
+      ),
+    )
+    .returning();
+
+  return row;
+}
