@@ -136,3 +136,72 @@ export async function resetFailedReminderForRetry(
 
   return row;
 }
+
+function mapClaimedRow(raw: Record<string, unknown>): ReminderRow {
+  return {
+    id: String(raw.id),
+    bookingId: String(raw.booking_id),
+    type: raw.type as ReminderType,
+    scheduledAt: new Date(raw.scheduled_at as string | Date),
+    sentAt: raw.sent_at ? new Date(raw.sent_at as string | Date) : null,
+    claimedAt: raw.claimed_at
+      ? new Date(raw.claimed_at as string | Date)
+      : null,
+    attempts: Number(raw.attempts),
+    providerMessageId:
+      typeof raw.provider_message_id === "string"
+        ? raw.provider_message_id
+        : null,
+    failedAt: raw.failed_at ? new Date(raw.failed_at as string | Date) : null,
+    failureCode: typeof raw.failure_code === "string" ? raw.failure_code : null,
+    createdAt: new Date(raw.created_at as string | Date),
+    updatedAt: new Date(raw.updated_at as string | Date),
+  };
+}
+
+// Atomically lock and lease one due reminder row by id using FOR UPDATE SKIP LOCKED.
+export async function claimReminderById(
+  reminderId: string,
+  now: Date,
+  staleBefore: Date,
+  executor: DbExecutor = getDb(),
+): Promise<ReminderRow | undefined> {
+  const result = await executor.execute(sql`
+    WITH candidate AS (
+      SELECT ${reminders.id}
+      FROM ${reminders}
+      WHERE ${reminders.id} = ${reminderId}
+        AND ${reminders.scheduledAt} <= ${now}
+        AND ${reminders.sentAt} IS NULL
+        AND ${reminders.failedAt} IS NULL
+        AND (${reminders.claimedAt} IS NULL OR ${reminders.claimedAt} <= ${staleBefore})
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE ${reminders} AS r
+    SET claimed_at = ${now},
+        attempts = r.attempts + 1,
+        updated_at = ${now}
+    FROM candidate
+    WHERE r.id = candidate.id
+    RETURNING r.*
+  `);
+
+  const raw = result.rows[0] as Record<string, unknown> | undefined;
+  return raw ? mapClaimedRow(raw) : undefined;
+}
+
+// Atomically lock and lease the next due reminder row across configured channels using FOR UPDATE SKIP LOCKED.
+export async function claimNextDueReminder(
+  options: {
+    now: Date;
+    staleBefore: Date;
+    channels: readonly ReminderType[];
+    excludeIds: readonly string[];
+  },
+  executor: DbExecutor = getDb(),
+): Promise<ReminderRow | undefined> {
+  const { now, staleBefore, channels, excludeIds } = options;
+  if (channels.length === 0) {
+    return undefined;
+  }
+
