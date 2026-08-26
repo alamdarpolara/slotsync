@@ -205,3 +205,54 @@ export async function claimNextDueReminder(
     return undefined;
   }
 
+  const channelPredicate = inArray(reminders.type, [...channels]);
+  const excludePredicate =
+    excludeIds.length > 0
+      ? sql`AND ${reminders.id} NOT IN (${sql.join(
+          excludeIds.map((id) => sql`${id}`),
+          sql`, `,
+        )})`
+      : sql``;
+
+  const result = await executor.execute(sql`
+    WITH candidate AS (
+      SELECT ${reminders.id}
+      FROM ${reminders}
+      WHERE ${reminders.scheduledAt} <= ${now}
+        AND ${reminders.sentAt} IS NULL
+        AND ${reminders.failedAt} IS NULL
+        AND (${reminders.claimedAt} IS NULL OR ${reminders.claimedAt} <= ${staleBefore})
+        AND ${channelPredicate}
+        ${excludePredicate}
+      ORDER BY ${reminders.scheduledAt} ASC, ${reminders.id} ASC
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE ${reminders} AS r
+    SET claimed_at = ${now},
+        attempts = r.attempts + 1,
+        updated_at = ${now}
+    FROM candidate
+    WHERE r.id = candidate.id
+    RETURNING r.*
+  `);
+
+  const raw = result.rows[0] as Record<string, unknown> | undefined;
+  return raw ? mapClaimedRow(raw) : undefined;
+}
+
+export type ReminderDispatchBookingContext = {
+  bookingId: string;
+  bookingStatus: (typeof bookings.$inferSelect)["status"];
+  startsAt: Date;
+  endsAt: Date;
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  serviceName: string;
+  businessName: string | null;
+  businessTimezone: string | null;
+  emailRemindersEnabled: boolean;
+  whatsappRemindersEnabled: boolean;
+};
+
