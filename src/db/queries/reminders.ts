@@ -256,3 +256,75 @@ export type ReminderDispatchBookingContext = {
   whatsappRemindersEnabled: boolean;
 };
 
+export async function readReminderDispatchContext(
+  bookingId: string,
+  executor: DbExecutor = getDb(),
+): Promise<ReminderDispatchBookingContext | undefined> {
+  const [bookingRow] = await executor
+    .select({
+      bookingId: bookings.id,
+      bookingStatus: bookings.status,
+      startsAt: bookings.startsAt,
+      endsAt: bookings.endsAt,
+      customerName: bookings.customerName,
+      customerEmail: bookings.customerEmail,
+      customerPhone: bookings.customerPhone,
+      serviceName: services.name,
+    })
+    .from(bookings)
+    .innerJoin(services, eq(bookings.serviceId, services.id))
+    .where(eq(bookings.id, bookingId));
+
+  if (!bookingRow) {
+    return undefined;
+  }
+
+  const [settingsRow] = await executor
+    .select({
+      businessName: businessSettings.businessName,
+      businessTimezone: businessSettings.timezone,
+      emailRemindersEnabled: businessSettings.emailRemindersEnabled,
+      whatsappRemindersEnabled: businessSettings.whatsappRemindersEnabled,
+    })
+    .from(businessSettings)
+    .limit(1);
+
+  return {
+    ...bookingRow,
+    businessName: settingsRow?.businessName ?? null,
+    businessTimezone: settingsRow?.businessTimezone ?? null,
+    emailRemindersEnabled: settingsRow?.emailRemindersEnabled ?? true,
+    whatsappRemindersEnabled: settingsRow?.whatsappRemindersEnabled ?? true,
+  };
+}
+
+export async function markReminderSent(
+  reminderId: string,
+  providerMessageId: string,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<ReminderRow | undefined> {
+  const [row] = await executor
+    .update(reminders)
+    .set({
+      sentAt: now,
+      providerMessageId,
+      claimedAt: null,
+      failedAt: null,
+      failureCode: null,
+      updatedAt: now,
+    })
+    .where(and(eq(reminders.id, reminderId), isNull(reminders.sentAt)))
+    .returning();
+
+  return row;
+}
+
+export async function markReminderPermanentlyFailed(
+  reminderId: string,
+  failureCode: string,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<ReminderRow | undefined> {
+  const [row] = await executor
+    .update(reminders)
