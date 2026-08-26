@@ -14,3 +14,78 @@ export type RecordedReminderSend = ReminderSendRequest & {
 
 export type FakeReminderChannel<
   C extends ReminderChannelType = ReminderChannelType,
+> = ReminderChannel & {
+  readonly channel: C;
+  readonly sent: readonly RecordedReminderSend[];
+  readonly attempts: readonly ReminderSendRequest[];
+  failNextWith(failure: ReminderFailure): void;
+  failAlwaysWith(failure: ReminderFailure | null): void;
+  reset(): void;
+};
+
+function hasEmailRecipient(email: string): boolean {
+  const trimmed = email.trim();
+  const at = trimmed.indexOf("@");
+
+  return at > 0 && at < trimmed.length - 1 && !/\s/.test(trimmed);
+}
+
+function hasPhoneRecipient(phone: string): boolean {
+  const digits = phone.replace(/\D/g, "");
+
+  return digits.length >= 8 && digits.length <= 15;
+}
+
+export function createFakeReminderChannel<
+  C extends ReminderChannelType = ReminderChannelType,
+>(options: { channel: C }): FakeReminderChannel<C> {
+  const { channel } = options;
+  const sent: RecordedReminderSend[] = [];
+  const attempts: ReminderSendRequest[] = [];
+  const messageIdByReminderId = new Map<string, string>();
+  const nextFailures: ReminderFailure[] = [];
+  let stickyFailure: ReminderFailure | null = null;
+  let sequence = 0;
+
+  return {
+    channel,
+    sent,
+    attempts,
+    failNextWith(failure) {
+      nextFailures.push({ ...failure });
+    },
+    failAlwaysWith(failure) {
+      stickyFailure = failure ? { ...failure } : null;
+    },
+    reset() {
+      sent.length = 0;
+      attempts.length = 0;
+      messageIdByReminderId.clear();
+      nextFailures.length = 0;
+      stickyFailure = null;
+      sequence = 0;
+    },
+    async sendReminder(request): Promise<ReminderSendResult> {
+      const snapshot: ReminderSendRequest = {
+        ...request,
+        startsAt: new Date(request.startsAt.getTime()),
+        endsAt: new Date(request.endsAt.getTime()),
+      };
+      attempts.push(snapshot);
+
+      const queuedFailure = nextFailures.shift() ?? stickyFailure;
+      if (queuedFailure) {
+        return { ok: false, failure: { ...queuedFailure } };
+      }
+
+      if (channel === "email" && !hasEmailRecipient(request.customerEmail)) {
+        return {
+          ok: false,
+          failure: {
+            reason: "refused",
+            code: "invalid_recipient",
+            message: "Recipient email address is invalid",
+          },
+        };
+      }
+
