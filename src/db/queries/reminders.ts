@@ -14,3 +14,61 @@ export const ACTIVE_REMINDER_CHANNELS: readonly ReminderType[] = [
   "email",
   "whatsapp",
 ];
+
+export function computeReminderScheduledAt(
+  startsAt: Date,
+  confirmedAt: Date,
+): Date | null {
+  const leadMs = startsAt.getTime() - confirmedAt.getTime();
+  const minLeadMs = REMINDER_MIN_LEAD_MINUTES * 60_000;
+  const defaultLeadMs = REMINDER_LEAD_MINUTES * 60_000;
+
+  if (leadMs < minLeadMs) {
+    return null;
+  }
+
+  if (leadMs >= defaultLeadMs) {
+    return new Date(startsAt.getTime() - defaultLeadMs);
+  }
+
+  return new Date(startsAt.getTime() - minLeadMs);
+}
+
+export async function scheduleBookingReminders(
+  options: {
+    bookingId: string;
+    startsAt: Date;
+    confirmedAt: Date;
+    channels?: readonly ReminderType[];
+  },
+  executor: DbExecutor = getDb(),
+): Promise<number> {
+  const scheduledAt = computeReminderScheduledAt(
+    options.startsAt,
+    options.confirmedAt,
+  );
+  if (scheduledAt === null) {
+    return 0;
+  }
+
+  const channels = options.channels ?? ACTIVE_REMINDER_CHANNELS;
+  if (channels.length === 0) {
+    return 0;
+  }
+
+  const inserted = await executor
+    .insert(reminders)
+    .values(
+      channels.map((type) => ({
+        bookingId: options.bookingId,
+        type,
+        scheduledAt,
+      })),
+    )
+    .onConflictDoNothing({
+      target: [reminders.bookingId, reminders.type],
+    })
+    .returning({ id: reminders.id });
+
+  return inserted.length;
+}
