@@ -89,3 +89,38 @@ export function createFakeReminderChannel<
         };
       }
 
+      if (channel === "whatsapp" && !hasPhoneRecipient(request.customerPhone)) {
+        return {
+          ok: false,
+          failure: {
+            reason: "refused",
+            code: "invalid_recipient",
+            message: "Recipient phone number is invalid",
+          },
+        };
+      }
+
+      const existing = messageIdByReminderId.get(request.reminderId);
+      if (existing) {
+        return { ok: true, delivery: { providerMessageId: existing } };
+      }
+
+      sequence += 1;
+      const providerMessageId = `fake_${channel}_msg_${sequence}`;
+      messageIdByReminderId.set(request.reminderId, providerMessageId);
+      sent.push({ ...snapshot, providerMessageId });
+
+      return { ok: true, delivery: { providerMessageId } };
+    },
+  };
+}
+
+export function createFakeEmailProvider(): FakeReminderChannel<"email"> &
+  EmailProvider {
+  return createFakeReminderChannel({ channel: "email" });
+}
+
+export function createFakeWhatsAppProvider(): FakeReminderChannel<"whatsapp"> &
+  WhatsAppProvider {
+  return createFakeReminderChannel({ channel: "whatsapp" });
+}
