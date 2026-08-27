@@ -4,6 +4,7 @@ export * from "./bookings";
 export * from "./helpers";
 export * from "./payments";
 export * from "./relations";
+export * from "./reminders";
 export * from "./services";
 export * from "./settings";
 export * from "./webhooks";
