@@ -88,3 +88,71 @@ function pgConstraintOf(error) {
   return error?.cause?.constraint ?? error?.constraint ?? null;
 }
 
+describe("reminder configuration and optional Resend + WhatsApp environment variables", () => {
+  it("declares matching keys across reminders.ts, env.ts, and .env.example", () => {
+    assert.deepEqual(
+      [...EMAIL_REMINDER_ENVIRONMENT_VARIABLES],
+      ["RESEND_API_KEY", "REMINDER_FROM_EMAIL"],
+    );
+    assert.deepEqual(
+      [...WHATSAPP_ENVIRONMENT_VARIABLES],
+      [
+        "WHATSAPP_ACCESS_TOKEN",
+        "WHATSAPP_PHONE_NUMBER_ID",
+        "WHATSAPP_TEMPLATE_NAME",
+        "WHATSAPP_TEMPLATE_LANGUAGE",
+      ],
+    );
+    assert.deepEqual(NAMES, [
+      "RESEND_API_KEY",
+      "REMINDER_FROM_EMAIL",
+      "WHATSAPP_ACCESS_TOKEN",
+      "WHATSAPP_PHONE_NUMBER_ID",
+      "WHATSAPP_TEMPLATE_NAME",
+      "WHATSAPP_TEMPLATE_LANGUAGE",
+    ]);
+    assert.deepEqual([...REMINDER_ENV_KEYS].sort(), [...NAMES].sort());
+
+    const example = readSource(join(ROOT, ".env.example"));
+    for (const name of NAMES) {
+      assert.ok(example.includes(`${name}=`), `.env.example documents ${name}`);
+    }
+  });
+
+  it("resolves when absent, accepts well-shaped values, and refuses placeholders and bad shapes without echoing secrets", () => {
+    const absent = resolveIn({});
+    assert.equal(absent.status, 0, absent.stderr);
+    assert.deepEqual(absent.answer(), { resolved: true, present: [] });
+
+    const allSix = resolveIn({
+      RESEND_API_KEY: "re_test_ProbeKey_01",
+      REMINDER_FROM_EMAIL: "bookings@example.com",
+      WHATSAPP_ACCESS_TOKEN: "probe_whatsapp_system_token_12345",
+      WHATSAPP_PHONE_NUMBER_ID: "123456789012345",
+      WHATSAPP_TEMPLATE_NAME: "appointment_reminder_v1",
+      WHATSAPP_TEMPLATE_LANGUAGE: "en_US",
+    });
+    assert.equal(allSix.status, 0, allSix.stderr);
+    assert.deepEqual(allSix.answer().present.sort(), [...NAMES].sort());
+
+    const displaySender = resolveIn({
+      RESEND_API_KEY: "re_test_ProbeKey_02",
+      REMINDER_FROM_EMAIL: "Acceptance Studio <bookings@example.com>",
+      WHATSAPP_TEMPLATE_LANGUAGE: "en",
+    });
+    assert.equal(displaySender.status, 0, displaySender.stderr);
+
+    const exampleLines = Object.fromEntries(
+      readSource(join(ROOT, ".env.example"))
+        .split("\n")
+        .map((line) => /^([A-Z0-9_]+)=(.*)$/.exec(line))
+        .filter(Boolean)
+        .filter((match) => NAMES.includes(match[1]))
+        .map((match) => [match[1], match[2]]),
+    );
+    const placeholderRun = resolveIn(exampleLines);
+    assert.equal(placeholderRun.status, 1);
+    for (const name of NAMES) {
+      assert.match(placeholderRun.stderr, new RegExp(name));
+    }
+
