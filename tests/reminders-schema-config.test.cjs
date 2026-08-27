@@ -156,3 +156,78 @@ describe("reminder configuration and optional Resend + WhatsApp environment vari
       assert.match(placeholderRun.stderr, new RegExp(name));
     }
 
+    const badResendSecret = "wrong_prefix_secret_value_999";
+    const badWaSecret = "short_tok_777";
+    const badRun = resolveIn({
+      RESEND_API_KEY: badResendSecret,
+      REMINDER_FROM_EMAIL: "not-an-email",
+      WHATSAPP_ACCESS_TOKEN: badWaSecret,
+      WHATSAPP_PHONE_NUMBER_ID: "abc",
+      WHATSAPP_TEMPLATE_NAME: "Bad-Template-Name!",
+      WHATSAPP_TEMPLATE_LANGUAGE: "english",
+    });
+    assert.equal(badRun.status, 1);
+    for (const name of NAMES) {
+      assert.match(badRun.stderr, new RegExp(name));
+    }
+    assert.ok(!badRun.stderr.includes(badResendSecret));
+    assert.ok(!badRun.stderr.includes(badWaSecret));
+  });
+
+  it("pins reminder lead, lease, batch, attempt, Resend, and Graph v26.0 constants to their source literals", () => {
+    assert.equal(RESEND_API_URL, "https://api.resend.com/emails");
+    assert.equal(WHATSAPP_GRAPH_BASE_URL, "https://graph.facebook.com");
+    assert.equal(WHATSAPP_GRAPH_API_VERSION, "v26.0");
+    assert.equal(REMINDER_LEAD_MINUTES, 1440);
+    assert.equal(REMINDER_MIN_LEAD_MINUTES, 60);
+    assert.equal(REMINDER_CLAIM_LEASE_SECONDS, 60);
+    assert.equal(REMINDER_SWEEP_BATCH_LIMIT, 50);
+    assert.equal(REMINDER_MAX_ATTEMPTS, 5);
+    assert.ok(
+      REMINDER_CLAIM_LEASE_SECONDS * 1_000 >= PROVIDER_REQUEST_TIMEOUT_MS * 6,
+    );
+
+    const source = readSource(join(ROOT, "src/config/reminders.ts"));
+    assert.ok(
+      source.includes('export const WHATSAPP_GRAPH_API_VERSION = "v26.0";'),
+    );
+    assert.ok(source.includes("export const REMINDER_LEAD_MINUTES = 1_440;"));
+    assert.ok(source.includes("export const REMINDER_MIN_LEAD_MINUTES = 60;"));
+    assert.ok(
+      source.includes("export const REMINDER_CLAIM_LEASE_SECONDS = 60;"),
+    );
+    assert.ok(source.includes("export const REMINDER_SWEEP_BATCH_LIMIT = 50;"));
+    assert.ok(source.includes("export const REMINDER_MAX_ATTEMPTS = 5;"));
+  });
+});
+
+describe("migration 0015 and reminders table invariants", () => {
+  let booking;
+
+  before(async () => {
+    await emptyEveryTable();
+    await seedBusiness("Asia/Kolkata", 30);
+    const service = await addService({
+      name: "Reminder Schema Probe",
+      durationMinutes: 30,
+      price: 50000,
+      currency: "INR",
+    });
+    booking = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2027-10-10T06:00:00.000Z"),
+      endsAt: new Date("2027-10-10T06:30:00.000Z"),
+      status: "confirmed",
+    });
+  });
+
+  beforeEach(async () => {
+    await db.delete(schema.reminders);
+  });
+
+  after(async () => {
+    await emptyEveryTable();
+    await close();
+  });
+
+  it("leaves 0008 untouched and adds the claim, outcome, and partial-index migration as 0015", async () => {
