@@ -57,6 +57,13 @@
       "when": 1795462824127,
       "tag": "0007_omniscient_rhodey",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795463107564,
+      "tag": "0008_last_goliath",
+      "breakpoints": true
     }
   ]
 }
