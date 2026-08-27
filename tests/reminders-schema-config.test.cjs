@@ -292,3 +292,71 @@ describe("migration 0015 and reminders table invariants", () => {
 
     await db.delete(schema.reminders);
 
+    const invalidCases = [
+      {
+        label: "sent_at without provider_message_id",
+        values: { sentAt: now, providerMessageId: null },
+        constraint: "reminders_outcome_invariant",
+      },
+      {
+        label: "provider_message_id without sent_at",
+        values: { sentAt: null, providerMessageId: "msg_1" },
+        constraint: "reminders_outcome_invariant",
+      },
+      {
+        label: "both sent_at and failed_at set",
+        values: {
+          sentAt: now,
+          providerMessageId: "msg_1",
+          failedAt: now,
+          failureCode: "4xx",
+        },
+        constraint: "reminders_outcome_invariant",
+      },
+      {
+        label: "failed_at without failure_code",
+        values: { failedAt: now, failureCode: null },
+        constraint: "reminders_outcome_invariant",
+      },
+      {
+        label: "claimed_at while sent_at is set",
+        values: {
+          claimedAt: now,
+          sentAt: now,
+          providerMessageId: "msg_1",
+        },
+        constraint: "reminders_outcome_invariant",
+      },
+      {
+        label: "claimed_at while failed_at is set",
+        values: {
+          claimedAt: now,
+          failedAt: now,
+          failureCode: "4xx",
+        },
+        constraint: "reminders_outcome_invariant",
+      },
+      {
+        label: "negative attempts",
+        values: { attempts: -1 },
+        constraint: "reminders_attempts_nonnegative",
+      },
+    ];
+
+    for (const entry of invalidCases) {
+      await assert.rejects(
+        () =>
+          db.insert(schema.reminders).values({
+            bookingId: booking.id,
+            type: "email",
+            scheduledAt,
+            ...entry.values,
+          }),
+        (error) =>
+          pgCodeOf(error) === "23514" &&
+          pgConstraintOf(error) === entry.constraint,
+        entry.label,
+      );
+    }
+  });
+});
