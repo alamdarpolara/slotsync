@@ -231,3 +231,64 @@ describe("migration 0015 and reminders table invariants", () => {
   });
 
   it("leaves 0008 untouched and adds the claim, outcome, and partial-index migration as 0015", async () => {
+    const files = readdirSync(join(ROOT, "drizzle"))
+      .filter((name) => name.endsWith(".sql"))
+      .sort();
+
+    assert.equal(files[8], "0008_last_goliath.sql");
+    assert.match(files[15], /^0015_.*\.sql$/);
+
+    const eight = readSource(join(ROOT, "drizzle/0008_last_goliath.sql"));
+    assert.ok(!eight.includes("claimed_at"));
+    assert.ok(!eight.includes("provider_message_id"));
+
+    const fifteen = readSource(join(ROOT, "drizzle", files[15]));
+    assert.match(fifteen, /ADD COLUMN "claimed_at"/);
+    assert.match(fifteen, /ADD COLUMN "attempts"/);
+    assert.match(fifteen, /ADD COLUMN "provider_message_id"/);
+    assert.match(fifteen, /ADD COLUMN "failed_at"/);
+    assert.match(fifteen, /ADD COLUMN "failure_code"/);
+    assert.match(fifteen, /ADD CONSTRAINT "reminders_outcome_invariant"/);
+
+    const indexCheck = await db.execute(
+      sql`SELECT indexdef FROM pg_indexes WHERE tablename = 'reminders' AND indexname = 'reminders_due_idx'`,
+    );
+    assert.equal(indexCheck.rows.length, 1);
+    assert.match(
+      String(indexCheck.rows[0].indexdef),
+      /WHERE \(\(sent_at IS NULL\) AND \(failed_at IS NULL\)\)/,
+    );
+  });
+
+  it("enforces reminders_outcome_invariant, reminders_attempts_nonnegative, and reminders_booking_type_unique in PostgreSQL", async () => {
+    const scheduledAt = new Date("2027-10-09T06:00:00.000Z");
+    const now = new Date("2027-10-09T06:01:00.000Z");
+
+    // Valid lifecycle rows succeed: claimed -> sent, and whatsapp failed.
+    const [emailRow] = await db
+      .insert(schema.reminders)
+      .values({
+        bookingId: booking.id,
+        type: "email",
+        scheduledAt,
+        claimedAt: now,
+        attempts: 1,
+      })
+      .returning();
+    assert.equal(emailRow.attempts, 1);
+
+    // Duplicate (booking_id, type) rejected by reminders_booking_type_unique (23505).
+    await assert.rejects(
+      () =>
+        db.insert(schema.reminders).values({
+          bookingId: booking.id,
+          type: "email",
+          scheduledAt,
+        }),
+      (error) =>
+        pgCodeOf(error) === "23505" &&
+        pgConstraintOf(error) === "reminders_booking_type_unique",
+    );
+
+    await db.delete(schema.reminders);
+
