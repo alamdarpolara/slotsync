@@ -603,3 +603,63 @@
                     "primaryKey": false,
                     "notNull": true,
                     "default": true
+                },
+                "created_at": {
+                    "name": "created_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                },
+                "updated_at": {
+                    "name": "updated_at",
+                    "type": "timestamp with time zone",
+                    "primaryKey": false,
+                    "notNull": true,
+                    "default": "now()"
+                }
+            },
+            "indexes": {
+                "services_active_idx": {
+                    "name": "services_active_idx",
+                    "columns": [
+                        {
+                            "expression": "name",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": false,
+                    "with": {},
+                    "method": "btree",
+                    "where": "\"services\".\"active\"",
+                    "concurrently": false
+                }
+            },
+            "foreignKeys": {},
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "services_duration_minutes_positive": {
+                    "name": "services_duration_minutes_positive",
+                    "value": "\"services\".\"duration_minutes\" > 0"
+                },
+                "services_buffer_minutes_non_negative": {
+                    "name": "services_buffer_minutes_non_negative",
+                    "value": "\"services\".\"buffer_minutes\" >= 0"
+                },
+                "services_price_non_negative": {
+                    "name": "services_price_non_negative",
+                    "value": "\"services\".\"price\" >= 0"
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.business_settings": {
+            "name": "business_settings",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
