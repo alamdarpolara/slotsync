@@ -64,6 +64,13 @@
       "when": 1795463107564,
       "tag": "0008_last_goliath",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795492905183,
+      "tag": "0009_availability_split_blocks",
+      "breakpoints": true
     }
   ]
 }
