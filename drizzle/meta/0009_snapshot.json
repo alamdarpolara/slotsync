@@ -63,3 +63,63 @@
                     "concurrently": false,
                     "method": "btree",
                     "with": {}
+                },
+                "date_exceptions_one_closed_per_date": {
+                    "name": "date_exceptions_one_closed_per_date",
+                    "columns": [
+                        {
+                            "expression": "date",
+                            "isExpression": false,
+                            "asc": true,
+                            "nulls": "last"
+                        }
+                    ],
+                    "isUnique": true,
+                    "where": "\"date_exceptions\".\"starts_at\" IS NULL AND \"date_exceptions\".\"ends_at\" IS NULL",
+                    "concurrently": false,
+                    "method": "btree",
+                    "with": {}
+                }
+            },
+            "foreignKeys": {},
+            "compositePrimaryKeys": {},
+            "uniqueConstraints": {},
+            "policies": {},
+            "checkConstraints": {
+                "date_exceptions_both_or_neither": {
+                    "name": "date_exceptions_both_or_neither",
+                    "value": "(\"date_exceptions\".\"starts_at\" IS NULL) = (\"date_exceptions\".\"ends_at\" IS NULL)"
+                },
+                "date_exceptions_ends_after_starts": {
+                    "name": "date_exceptions_ends_after_starts",
+                    "value": "\"date_exceptions\".\"starts_at\" IS NULL OR \"date_exceptions\".\"ends_at\" > \"date_exceptions\".\"starts_at\""
+                }
+            },
+            "isRLSEnabled": false
+        },
+        "public.weekly_hours": {
+            "name": "weekly_hours",
+            "schema": "",
+            "columns": {
+                "id": {
+                    "name": "id",
+                    "type": "uuid",
+                    "primaryKey": true,
+                    "notNull": true,
+                    "default": "gen_random_uuid()"
+                },
+                "weekday": {
+                    "name": "weekday",
+                    "type": "smallint",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "opens": {
+                    "name": "opens",
+                    "type": "time",
+                    "primaryKey": false,
+                    "notNull": true
+                },
+                "closes": {
+                    "name": "closes",
+                    "type": "time",
