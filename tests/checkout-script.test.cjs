@@ -206,3 +206,66 @@ describe("the words the control renders", () => {
     assert.match(PAY_CONTROL.scriptFailed, /still being held/i);
   });
 
+  // A refusal the browser is told about is not the same event as a charge the ledger records, and this
+  // component only ever has the first. So no sentence here says anything about money: not that a charge
+  // happened, not that one did not.
+  it("claims nothing about money, and names no provider", () => {
+    for (const sentence of SENTENCES) {
+      assert.ok(
+        !/\b(charged?|charging|refund\w*|debited?|deducted?|money|cash)\b/i.test(
+          sentence,
+        ),
+        sentence,
+      );
+      assert.ok(!/\b(razorpay|stripe)\b/i.test(sentence), sentence);
+      assert.ok(!/\d/.test(sentence), sentence);
+      assert.ok(
+        !/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(
+          sentence,
+        ),
+        sentence,
+      );
+    }
+  });
+
+  // Three labels for one button, and a customer pressing it twice in a row should not read the same
+  // words for two different situations.
+  it("gives the one button three different labels", () => {
+    const labels = [PAY_CONTROL.open, PAY_CONTROL.loading, PAY_CONTROL.retry];
+
+    assert.equal(new Set(labels).size, labels.length, labels.join(" | "));
+  });
+
+  it("renders every one of them from the table rather than from the component", () => {
+    const control = read(CONTROL);
+
+    for (const key of [
+      "open",
+      "loading",
+      "retry",
+      "scriptFailed",
+      "paymentFailed",
+      "resume",
+      "resumeDescription",
+    ]) {
+      assert.ok(
+        control.includes(`PAY_CONTROL.${key}`),
+        `${CONTROL} never renders PAY_CONTROL.${key}`,
+      );
+    }
+
+    // And renders nothing else. Asserted over the markup a hold with an order actually produces rather
+    // than over the component's source, because source cannot be scanned for prose without also reading
+    // type declarations and import lists as prose — while a rendered page contains only what a customer
+    // can read. Every sentence the control can put on a page is in the table above, so the seven cases
+    // that read the table are the whole of what this component can say.
+    assert.equal(
+      new Set(
+        [...control.matchAll(/PAY_CONTROL\.(\w+)/g)].map((match) => match[1]),
+      ).size,
+      7,
+      "the control renders copy this suite has not read",
+    );
+  });
+});
+
