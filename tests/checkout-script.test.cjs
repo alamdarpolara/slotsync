@@ -269,3 +269,58 @@ describe("the words the control renders", () => {
   });
 });
 
+describe("the details the control does not hand a third party", () => {
+  // The provider's checkout can be asked to arrive with a customer's name, email address and phone
+  // number already in it. This feature does not ask, and the absence is the decision: the form above the
+  // control has already collected the three and the row already stores them, so filling the provider's
+  // copy would buy a convenience nobody is short of and pay for it by sending those three values to a
+  // second origin.
+  //
+  // The proof is a scan, and the scan is why the component's own comment describes the key rather than
+  // naming it: a case that asserted the word appeared nowhere under `src/` could not coexist with a
+  // comment that used it, and the comment is the more useful of the two things to keep.
+  it("is asked for nowhere under src/, and the component says what is missing", () => {
+    assert.deepEqual(
+      sourcesInSrc()
+        .filter((file) => /prefill/i.test(readSource(file)))
+        .map(repoRelative),
+      [],
+      "a file under src/ asks the provider to arrive with details in it",
+    );
+
+    const control = stripComments(read(CONTROL));
+
+    assert.ok(
+      !/prefill/i.test(control),
+      "the decision is in code rather than absent",
+    );
+    // The explanation stays, in the one place it can live without breaking the scan above.
+    assert.match(
+      read(CONTROL),
+      /One key is deliberately absent from this object/,
+      `${CONTROL} stopped saying which key it leaves out and why`,
+    );
+  });
+
+  // The three values are on the row and the page renders them back into the fields, so a control that
+  // also carried them would be a second copy of a customer's details in a second place. What it carries
+  // instead is the booking's own identifier, which is not personal and is what a delivery with no usable
+  // reference can still be read back from.
+  it("hands the provider a booking identifier and no personal value", () => {
+    const control = stripComments(read(CONTROL));
+
+    assert.match(control, /notes: \{ booking_id: bookingId \},/);
+
+    for (const personal of [
+      "customerName",
+      "customerEmail",
+      "customerPhone",
+      "checkout.customer",
+    ]) {
+      assert.ok(
+        !control.includes(personal),
+        `${CONTROL} reaches for ${personal}`,
+      );
+    }
+  });
+});
