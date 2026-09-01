@@ -79,3 +79,76 @@ describe("the script the control asks a browser for", () => {
   // The claim the configuration makes about this file: one third-party script, and the booking surface
   // loads no other. Asserted here rather than trusted there, because the way it stops being true is a
   // second component adding a second script and nobody amending a comment.
+  it("is the only third-party script the booking surface loads", () => {
+    const loading = [
+      ...sourcesUnder(join(ROOT, "src", "app", "book")),
+      ...sourcesUnder(join(ROOT, "src", "components", "book")),
+    ]
+      .filter((file) => /https?:\/\//.test(stripComments(readSource(file))))
+      .map(repoRelative);
+
+    assert.deepEqual(
+      loading,
+      [],
+      "a file under the booking surface names a URL",
+    );
+
+    const src = sourcesInSrc()
+      .filter((file) =>
+        stripComments(readSource(file)).includes("checkout.razorpay.com"),
+      )
+      .map(repoRelative);
+
+    assert.deepEqual(
+      src,
+      ["src/config/payments.ts"],
+      "the checkout address is spelled somewhere besides the configuration",
+    );
+  });
+});
+
+describe("what the control may do, decided from the script and the last refusal", () => {
+  // The first state, and the one a server render also produces: the script has been asked for and has
+  // not answered, so there is nothing to open and the button says that instead of pretending otherwise.
+  it("waits while the script is on its way", () => {
+    assert.deepEqual(checkoutControlFor({ state: "waiting" }, null), {
+      kind: "wait",
+    });
+
+    // A refusal that arrived before the script did is still worth the customer seeing, but it does not
+    // change what the button can do: with no script there is no checkout to open again.
+    assert.deepEqual(
+      checkoutControlFor({ state: "waiting" }, { message: "declined" }),
+      { kind: "wait" },
+    );
+  });
+
+  it("opens the checkout once the script has arrived", () => {
+    assert.deepEqual(checkoutControlFor({ state: "arrived" }, null), {
+      kind: "open",
+      retrying: false,
+    });
+  });
+
+  // The same action with a different sentence above it, which is why it is a flag rather than a fourth
+  // kind: what pressing the button does is identical, and a control that rendered two different buttons
+  // for one action would be a page asking a customer to choose between the same thing twice.
+  it("calls a refused payment a retry, and still opens the checkout", () => {
+    assert.deepEqual(
+      checkoutControlFor({ state: "arrived" }, { message: "declined" }),
+      { kind: "open", retrying: true },
+    );
+  });
+
+  // The networkless half. One kind, and it is not `wait`: a script that failed is not a script that is
+  // coming, and answering `wait` would leave a disabled button on a page that will never change — the
+  // exact failure this component exists to avoid.
+  it("asks for the script again when it never arrived", () => {
+    assert.deepEqual(
+      checkoutControlFor(
+        { state: "failed", reason: "The checkout script did not load." },
+        null,
+      ),
+      { kind: "retry" },
+    );
+
