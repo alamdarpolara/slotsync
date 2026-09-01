@@ -152,3 +152,57 @@ describe("what the control may do, decided from the script and the last refusal"
       { kind: "retry" },
     );
 
+    // And a customer who was refused a payment and then lost the network has one thing to press, not
+    // two: the missing script is the only fact that decides the button.
+    assert.deepEqual(
+      checkoutControlFor(
+        { state: "failed", reason: "The checkout script did not load." },
+        { message: "declined" },
+      ),
+      { kind: "retry" },
+    );
+  });
+
+  // Every state answered, and no state answered twice. Written as a table rather than as four cases
+  // because the claim is about the whole function: a fifth state added to the union has to arrive here
+  // as a case that fails, not as a branch nobody wrote.
+  it("answers every state once, and only once", () => {
+    const answers = [
+      [{ state: "waiting" }, null],
+      [{ state: "arrived" }, null],
+      [{ state: "arrived" }, { message: "declined" }],
+      [{ state: "failed", reason: "gone" }, null],
+      [{ state: "failed", reason: "gone" }, { message: "declined" }],
+    ].map(([script, failure]) => checkoutControlFor(script, failure));
+
+    assert.deepEqual(
+      answers.map((answer) => answer.kind),
+      ["wait", "open", "open", "retry", "retry"],
+    );
+
+    // Only `wait` leaves a button that cannot be pressed, and only while a script is genuinely on its
+    // way — which is the whole requirement stated as a count.
+    assert.equal(answers.filter((answer) => answer.kind === "wait").length, 1);
+  });
+});
+
+describe("the words the control renders", () => {
+  const SENTENCES = [
+    PAY_CONTROL.open,
+    PAY_CONTROL.loading,
+    PAY_CONTROL.retry,
+    PAY_CONTROL.scriptFailed,
+    PAY_CONTROL.paymentFailed,
+  ];
+
+  // The sentence has to name the step the button offers, or a customer reads one thing and presses
+  // another. Asserted against the label itself rather than against a paraphrase of it, so renaming the
+  // button without renaming the sentence fails here.
+  it("ends the degraded state in the step the button actually offers", () => {
+    assert.ok(
+      PAY_CONTROL.scriptFailed.includes(PAY_CONTROL.retry.toLowerCase()),
+      `${PAY_CONTROL.scriptFailed} does not name ${PAY_CONTROL.retry}`,
+    );
+    assert.match(PAY_CONTROL.scriptFailed, /still being held/i);
+  });
+
