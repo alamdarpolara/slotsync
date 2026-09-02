@@ -1,0 +1,2 @@
+ALTER TABLE "bookings" ADD COLUMN "hold_token" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "bookings_hold_token_live_unique" ON "bookings" USING btree ("hold_token") WHERE "bookings"."status" = 'pending' AND "bookings"."hold_token" IS NOT NULL;
