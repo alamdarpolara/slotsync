@@ -80,3 +80,76 @@ export type CookieJar = CookieReader & {
   }): void;
   delete(cookie: { name: string; path: string }): void;
 };
+
+export function paySubmissionCookieName(holdId: string): string {
+  return `${PAY_SUBMISSION_COOKIE}.${holdId}`;
+}
+
+// The three values with a hard ceiling on each, and the issues as they came.
+//
+// JSON and nothing else on top of it. The framework percent-encodes a cookie value on the way out and
+// decodes it on the way in, and that round trip was measured lossless for a quote, a semicolon, a
+// comma, a space, a percent sign on its own and a name in Devanagari — so encoding again here would
+// only make the value in a customer's jar twice-escaped and unreadable to anybody inspecting it, which
+// for a cookie holding contact details is exactly who has to be able to read it. Decoding it here would
+// be worse than redundant: it would turn a percent sign a customer really typed into something they
+// did not.
+export function encodePaySubmission(submission: PaySubmission): string {
+  const { customerName, customerEmail, customerPhone, issues } = submission;
+
+  return JSON.stringify({
+    customerName: limit(customerName),
+    customerEmail: limit(customerEmail),
+    customerPhone: limit(customerPhone),
+    issues,
+  });
+}
+
+// Hand-written rather than a schema, because `src/lib` sits below `src/validation` and may not import
+// one. It answers null for anything that is not exactly this shape — a cookie truncated in transit, one
+// written by an older build, one edited by hand — and it rebuilds the object field by field, so a key
+// nobody wrote here cannot ride along into a page.
+export function decodePaySubmission(raw: string): PaySubmission | null {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+
+  if (typeof parsed !== "object" || parsed === null) {
+    return null;
+  }
+
+  const body = parsed as Record<string, unknown>;
+  const { customerName, customerEmail, customerPhone } = body;
+
+  if (
+    typeof customerName !== "string" ||
+    typeof customerEmail !== "string" ||
+    typeof customerPhone !== "string"
+  ) {
+    return null;
+  }
+
+  if (!Array.isArray(body.issues)) {
+    return null;
+  }
+
+  const issues: PayIssue[] = [];
+
+  for (const entry of body.issues) {
+    if (typeof entry !== "object" || entry === null) {
+      return null;
+    }
+
+    const { field, message } = entry as Record<string, unknown>;
+
+    if (typeof field !== "string" || typeof message !== "string") {
+      return null;
+    }
+
+    issues.push({ field, message });
+  }
+
