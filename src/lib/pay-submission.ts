@@ -153,3 +153,69 @@ export function decodePaySubmission(raw: string): PaySubmission | null {
     issues.push({ field, message });
   }
 
+  return { customerName, customerEmail, customerPhone, issues };
+}
+
+// The write, with the cookie's four protections on it. `secure` is handed in by the caller because
+// `src/lib` may not read `src/config`, and because a cookie marked secure over plain http in
+// development is a cookie that never arrives — which would look like a form that forgot what was typed
+// rather than like a flag that was wrong.
+export function writePaySubmission(
+  jar: CookieJar,
+  options: { holdId: string; submission: PaySubmission; secure: boolean },
+): void {
+  const { holdId, submission, secure } = options;
+
+  jar.set({
+    name: paySubmissionCookieName(holdId),
+    value: encodePaySubmission(submission),
+    path: holdPath(holdId),
+    maxAge: PAY_SUBMISSION_MAX_AGE_SECONDS,
+    httpOnly: true,
+    sameSite: "strict",
+    secure,
+  });
+}
+
+// Deleted with the path it was set on. A deletion naming only the cookie goes out with the request's own
+// path, and a browser matches a cookie on name and path together, so the cookie would survive the very
+// call that was meant to remove it.
+export function clearPaySubmission(jar: CookieJar, holdId: string): void {
+  jar.delete({
+    name: paySubmissionCookieName(holdId),
+    path: holdPath(holdId),
+  });
+}
+
+// The read, which is all a page is allowed to do.
+export function readPaySubmission(
+  jar: CookieReader,
+  holdId: string,
+): PaySubmission | null {
+  const cookie = jar.get(paySubmissionCookieName(holdId));
+  const raw = cookie?.value;
+
+  if (typeof raw !== "string" || raw === "") {
+    return null;
+  }
+
+  const submission = decodePaySubmission(raw);
+
+  if (submission === null) {
+    // Reported and dropped rather than thrown: a cookie this server cannot read is a stale one, and a
+    // customer whose form comes back empty is only slightly worse off than one whose form comes back
+    // filled in, while a customer whose page does not render is much worse off than either.
+    logger.warn("pay_submission.unreadable_cookie", {
+      holdId,
+      message: `Ignored a pay submission for hold ${holdId} that could not be read.`,
+    });
+  }
+
+  return submission;
+}
+
+function limit(value: string): string {
+  return value.length > PAY_SUBMISSION_VALUE_LIMIT
+    ? value.slice(0, PAY_SUBMISSION_VALUE_LIMIT)
+    : value;
+}
