@@ -15,3 +15,68 @@
 // clears it at the top, before it knows what it is going to decide — and the expiry covers a customer
 // who never submits again.
 
+import { holdPath } from "./links";
+import { logger } from "./logger";
+
+// One field's refusal. `field` is the input's name attribute, which is also the path the schema gave
+// the issue, so the page needs no mapping to find the control the sentence belongs to. `message` is the
+// sentence the schema wrote: it describes the requirement and never the value, which is what makes it
+// safe to render beside the field and safe to have travelled at all.
+export type PayIssue = {
+  field: string;
+  message: string;
+};
+
+// What was typed, and what was wrong with it.
+//
+// The three values are the raw strings off the form and not the parsed ones, deliberately. Parsing
+// trims, lowercases an address and turns a bare national number into +91 followed by ten digits, and a
+// field that answered a customer's typing with a value they never wrote would read as though the form
+// had made up its own. A refusal means the parse produced no value in any case, so the typed one is the
+// only one there is.
+export type PaySubmission = {
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  issues: PayIssue[];
+};
+
+// Prefixed with the hold the refusal belongs to, so two tabs sitting on two holds cannot overwrite each
+// other's. Separated by a full stop rather than a colon because a colon is not a legal character in a
+// cookie name.
+export const PAY_SUBMISSION_COOKIE = "pay-submission";
+
+// Five minutes. Long enough to survive the redirect and the render after it with room for a slow
+// connection; short enough that a customer who gives up is not carrying their own contact details
+// around for the rest of the session. The hold they were paying for lives ten.
+export const PAY_SUBMISSION_MAX_AGE_SECONDS = 300;
+
+// The schemas bound a value they accept — a name is a hundred characters at most — but not one they
+// refuse, and a refused value is exactly what gets stored here. A megabyte pasted into a field would
+// otherwise make a cookie the browser silently drops, and the customer would get an empty form with no
+// message on it: the message is the part they need, so it is the values that get shortened.
+export const PAY_SUBMISSION_VALUE_LIMIT = 200;
+
+// What this module needs of a cookie jar, spelled structurally rather than imported. `src/lib` is a
+// foundation layer and imports nothing else in `src/`, so a framework type here would mean a codec that
+// cannot be exercised without a request in front of it.
+//
+// Two types rather than one, because the framework hands both sides the same object: its read-only type
+// still carries `set` and `delete`, which throw when called outside an action. A page given the reader
+// below cannot write at all, so the compiler says what the runtime would otherwise only report.
+export type CookieReader = {
+  get(name: string): { value?: unknown } | undefined;
+};
+
+export type CookieJar = CookieReader & {
+  set(cookie: {
+    name: string;
+    value: string;
+    path: string;
+    maxAge: number;
+    httpOnly: boolean;
+    sameSite: "strict";
+    secure: boolean;
+  }): void;
+  delete(cookie: { name: string; path: string }): void;
+};
