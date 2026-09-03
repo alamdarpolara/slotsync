@@ -92,3 +92,65 @@ const NAME_ONLY_DIGITS = "Must be a name, not a string of digits";
 
 const EMAIL_REQUIRED = "Must be an email address a confirmation can be sent to";
 const EMAIL_SHAPE = "Must be a real email address";
+
+const PHONE_REQUIRED = "Must be a phone number the business can call";
+const PHONE_NOT_DIGITS =
+  "Must contain only digits, and the spaces, dashes and parentheses that group them";
+const PHONE_INTERNATIONAL_SHAPE =
+  "Must be a plus followed by the country code and the national number, with no trunk prefix";
+const PHONE_ASK_INTERNATIONAL =
+  "Must start with + and the country code, because this business's timezone does not say which country a bare number belongs to";
+const PHONE_WRONG_LENGTH =
+  "Must be the national number for this business's country, or start with + and the country code";
+
+export type PhoneRead =
+  { ok: true; value: string } | { ok: false; message: string };
+
+// One bare national number read in the region the business's timezone implies, or one international
+// number read as itself. Exported beside the schema because the answer is the interesting part: a
+// refusal has to say which of the two forms would have worked, and that is a sentence about the
+// region rather than about the digits.
+export function readCustomerPhone(raw: string, timezone: string): PhoneRead {
+  const cleaned = raw.trim().replace(FORMATTING_PATTERN, "");
+
+  if (cleaned === "") {
+    return { ok: false, message: PHONE_REQUIRED };
+  }
+
+  // An international number is read as itself and owes nothing to the timezone, so it works under
+  // every zone including one this table has never heard of. That is what makes refusing the bare form
+  // safe: no customer is blocked, only asked for the one form that cannot be misread.
+  if (cleaned.startsWith("+")) {
+    return E164_PATTERN.test(cleaned)
+      ? { ok: true, value: cleaned }
+      : { ok: false, message: PHONE_INTERNATIONAL_SHAPE };
+  }
+
+  if (!/^\d+$/.test(cleaned)) {
+    return { ok: false, message: PHONE_NOT_DIGITS };
+  }
+
+  const region = regionForTimezone(timezone);
+
+  if (region === undefined) {
+    return { ok: false, message: PHONE_ASK_INTERNATIONAL };
+  }
+
+  // The trunk prefix introduces a national number locally and is dropped in E.164, so `09876543210`
+  // and `9876543210` are the same Indian number. A zone with no trunk prefix strips nothing, which is
+  // why the empty prefix is a value in the table and not an absent one.
+  const national =
+    region.trunkPrefix !== "" && cleaned.startsWith(region.trunkPrefix)
+      ? cleaned.slice(region.trunkPrefix.length)
+      : cleaned;
+
+  // Refused rather than interpreted. An eleven-digit American number might be a ten-digit one with the
+  // country code typed in front, and guessing that would store a number whose first digit is a
+  // country code somebody already supplied — right often enough to be trusted and wrong silently
+  // when it is not. The message names the form that cannot be misread.
+  if (national.length !== region.nationalDigits) {
+    return { ok: false, message: PHONE_WRONG_LENGTH };
+  }
+
+  return { ok: true, value: `${region.diallingCode}${national}` };
+}
