@@ -154,3 +154,67 @@ export function readCustomerPhone(raw: string, timezone: string): PhoneRead {
 
   return { ok: true, value: `${region.diallingCode}${national}` };
 }
+
+// Trimmed, one to a hundred characters, and never only digits. The digits rule is not a guess about
+// what a name looks like: a phone number pasted into the name field is the one mistake a form with
+// three fields beside each other reliably produces, and storing it as a name means the booking has no
+// name and a number in the wrong column. Anything else that is not a name — a title, an initial, a
+// name in any script — is left alone, because this module has no business deciding.
+export const customerNameSchema = z
+  .string({ error: NAME_REQUIRED })
+  .trim()
+  .min(1, { error: NAME_EMPTY })
+  .max(100, { error: NAME_TOO_LONG })
+  .refine((value) => !/^\d+$/.test(value), { error: NAME_ONLY_DIGITS });
+
+export type CustomerName = z.infer<typeof customerNameSchema>;
+
+// Trimmed and lowercased before the shape is checked, so the stored value is the one the index can
+// use as a customer history. The local part of an address is case-sensitive in principle and
+// case-insensitive in every provider that matters, and the domain is case-insensitive by standard;
+// folding both is the choice that makes one address one row.
+export const customerEmailSchema = z
+  .string({ error: EMAIL_REQUIRED })
+  .trim()
+  .toLowerCase()
+  .email({ error: EMAIL_SHAPE });
+
+export type CustomerEmail = z.infer<typeof customerEmailSchema>;
+
+// Parameterised by the business's timezone, because a bare national number means nothing without it
+// and the timezone is stored data rather than something the form can be asked for. Transform, then
+// refine on the answer, then take the value: the refinement's message is read off the failed result so
+// a refusal says which form would have worked, and the issue zod produces carries a path, a code and
+// that message — never the digits, which is what keeps a refused phone number out of a log.
+// zod types a refinement's input as unknown-shaped, so the failed result is read through a guard
+// rather than a cast of the whole union: a message that cannot be recovered falls back to the
+// requirement's own sentence, and a refusal is never silently blank.
+function phoneMessage(input: unknown): string {
+  const read = input as { ok?: unknown; message?: unknown } | null;
+
+  return read?.ok === false && typeof read.message === "string"
+    ? read.message
+    : PHONE_REQUIRED;
+}
+
+export function customerPhoneSchema(timezone: string) {
+  return z
+    .string({ error: PHONE_REQUIRED })
+    .transform((raw): PhoneRead => readCustomerPhone(raw, timezone))
+    .refine((read) => read.ok, {
+      error: (issue) => phoneMessage(issue.input),
+    })
+    .transform((read) => (read.ok ? read.value : ""));
+}
+
+export type CustomerPhone = z.infer<ReturnType<typeof customerPhoneSchema>>;
+
+// The three together, in the shape the columns are written in. A factory rather than a constant
+// because the phone half cannot be decided without the timezone.
+export function customerDetailsSchema(timezone: string) {
+  return z.object({
+    customerName: customerNameSchema,
+    customerEmail: customerEmailSchema,
+    customerPhone: customerPhoneSchema(timezone),
+  });
+}
