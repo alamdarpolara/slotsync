@@ -218,3 +218,36 @@ export function customerDetailsSchema(timezone: string) {
     customerPhone: customerPhoneSchema(timezone),
   });
 }
+
+export type CustomerDetails = z.infer<ReturnType<typeof customerDetailsSchema>>;
+
+// The two maskers every proof uses. A proof that pastes a stored phone number or email address into a
+// log has moved PII from a table that is never dumped into a file that is, so nothing in this feature
+// records a real value: these are the only two shapes a customer detail appears in outside the
+// database. Both are lossy on purpose and both are total — there is no input for which either returns
+// the value it was given.
+
+// The first character of the local part and the whole domain: enough to tell two addresses apart in a
+// transcript and not enough to write to either. The domain is kept because it is the part that says
+// whether a proof was looking at the same customer, and it is not how anybody reaches one.
+export function maskEmail(value: string): string {
+  const at = value.lastIndexOf("@");
+
+  if (at < 0) {
+    return "…";
+  }
+
+  const local = value.slice(0, at);
+  const domain = value.slice(at);
+
+  return `${local.length === 0 ? "" : local[0]}…${domain}`;
+}
+
+// The last four digits and nothing else, which is what a customer recognises their own number by and
+// what a card statement shows. A value with four digits or fewer is masked entirely rather than
+// partially, because four of four is not a mask.
+export function maskPhone(value: string): string {
+  const digits = value.replace(/\D/g, "");
+
+  return digits.length <= 4 ? "…" : `…${digits.slice(-4)}`;
+}
