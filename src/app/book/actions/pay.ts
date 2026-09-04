@@ -218,3 +218,42 @@ export async function pay(input: FormData): Promise<void> {
     notice === null ? holdHref(holdId) : holdHref(holdId, { pay: notice }),
   );
 }
+
+// Six of the nine refusals have a word in the link and three do not. The three that do not are about the
+// hold rather than the payment — it is not there, it has ended, or its service has no price to show —
+// and the hold page reads the hold, so each is already a state that page renders from the row. Putting
+// one in the link as well would give a single fact two sources, and the reloaded page would trust the
+// one that cannot notice the hold coming back.
+function noticeFor(reason: OrderRefusal): PayNotice | null {
+  if (
+    reason === "hold_not_found" ||
+    reason === "hold_ended" ||
+    reason === "price_unavailable"
+  ) {
+    return null;
+  }
+
+  return reason;
+}
+
+// What the customer typed, with the refusals narrowed to the fields a control exists for. The narrowing
+// drops nothing here: a wrong hidden field went to the picker above, and an identifier that did not
+// parse never got this far, so what is left is the three fields this form asks for.
+function asTyped(
+  input: FormData,
+  issues: readonly ValidationIssue[],
+): PaySubmission {
+  return {
+    customerName: textOf(input.get("customerName")),
+    customerEmail: textOf(input.get("customerEmail")),
+    customerPhone: textOf(input.get("customerPhone")),
+    issues: issues
+      .filter((issue) => TYPED_FIELDS.includes(issue.path))
+      .map((issue) => ({ field: issue.path, message: issue.message })),
+  };
+}
+
+// A form field is text or a file, and this form has no files.
+function textOf(value: FormDataEntryValue | null): string {
+  return typeof value === "string" ? value : "";
+}
