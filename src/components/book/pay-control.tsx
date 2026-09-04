@@ -85,3 +85,53 @@ export function PayControl({
   onResume?: (formData: FormData) => void | Promise<void>;
 }) {
   const isHosted = checkout.provider === "hosted";
+  const [script, setScript] = useState<CheckoutScriptState>({
+    state: "waiting",
+  });
+  const [failure, setFailure] = useState<CheckoutFailure>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (isHosted) {
+      return;
+    }
+
+    let current = true;
+
+    loadCheckoutScript(RAZORPAY_CHECKOUT_SCRIPT_URL).then(
+      () => {
+        if (current) {
+          setScript({ state: "arrived" });
+        }
+      },
+      (error: unknown) => {
+        if (current) {
+          setScript({
+            state: "failed",
+            reason: error instanceof Error ? error.message : String(error),
+          });
+        }
+      },
+    );
+
+    return () => {
+      current = false;
+    };
+  }, [attempt, isHosted]);
+
+  const onOpen = useCallback(() => {
+    if (checkout.provider !== "razorpay") {
+      return;
+    }
+
+    const Razorpay = window.Razorpay;
+
+    if (Razorpay === undefined) {
+      setScript({
+        state: "failed",
+        reason: "The checkout script loaded but offered no checkout.",
+      });
+
+      return;
+    }
+
