@@ -14,3 +14,66 @@ import {
 import { rateLimitKeyFor, takeRequest } from "@/proxy";
 import { readBusinessContext } from "@/services/business";
 import { placeOrder, type OrderRefusal } from "@/services/payments/orders";
+import {
+  describeIssues,
+  holdIdSchema,
+  parseWith,
+  payRequestSchema,
+  type ValidationIssue,
+} from "@/validation";
+
+// The two fields the page fills in itself, from the hold it rendered, rather than the customer typing
+// into them. A refusal of one of those is not something anybody can correct on the pay step.
+const FILLED_IN_FIELDS = ["serviceId", "date"];
+
+// The three a customer types into, and therefore the only three a refusal can be attached to.
+const TYPED_FIELDS = ["customerName", "customerEmail", "customerPhone"];
+
+// Public, and deliberately so: nobody signs in to pay for a time they are holding, which is why the
+// only things this action trusts are the schema below and the row the service reads. It reaches the
+// database through the service and never directly — the lint rule on this folder says the same thing,
+// so an action that grew a query would not build.
+//
+// Every path ends in a redirect rather than a return value, because the caller is a plain HTML form:
+// with JavaScript off a returned object would go nowhere, and a customer who handed over their name,
+// address and number would see the same page with nothing said about any of it.
+export async function pay(input: FormData): Promise<void> {
+  const jar = await cookies();
+
+  // The identifier is checked on its own before anything else, because two things are named with it:
+  // the address the customer is sent back to, and the cookie their typed values are carried in. Both
+  // are better built from an identifier that passed a schema than from a string a form happened to
+  // carry, and a refusal of this one has no hold page to go back to.
+  const holdParsed = parseWith(holdIdSchema, input.get("holdId"));
+
+  if (!holdParsed.ok) {
+    logger.warn("pay.invalid_request", {
+      message: `Refused a payment request that is not one this page could have sent: ${describeIssues(holdParsed.issues)}`,
+    });
+
+    redirect(bookHref({}));
+  }
+
+  const holdId = holdParsed.data;
+
+  // Cleared before this request decides anything, so whatever it decides leaves at most one refusal in
+  // the jar — this one. A page cannot clear it after reading, because cookies are mutable only inside
+  // an action, so this is the only place a stale one can be removed; a customer who never submits again
+  // is covered by the expiry instead.
+  clearPaySubmission(jar, holdId);
+
+  // Counted after the identifier is read and the stale refusal is cleared, and before anything is
+  // decided, so a held-back request leaves the jar exactly as this action's every other path leaves it
+  // and costs no read of the settings row. What is being limited is the request rather than what the
+  // request asks for, and it needs the headers and nothing else — notably not the hold token, which is
+  // in the body and is the reason the bucket is keyed on an address rather than on a token.
+  //
+  // Answered in a third channel rather than as a seventh `pay` word: `PAY_NOTICES` is the provider's six
+  // order-failure reasons verbatim and a case asserts the two lists agree, so a limiter's refusal has no
+  // business inside it. It is a booking refusal in the copy table, which is where the other sentences
+  // that are not about a payment outcome live, and the hold page renders it in the same panel.
+  const limited = await takeRequest(
+    rateLimitKeyFor(await headers(), "order"),
+    Date.now(),
+  );
+
