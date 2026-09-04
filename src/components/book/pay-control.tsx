@@ -210,3 +210,20 @@ export function PayControl({
         </p>
       )}
 
+      <Button
+        type="button"
+        size="lg"
+        className="w-full sm:w-auto"
+        disabled={control.kind === "wait"}
+        onClick={control.kind === "retry" ? onRetry : onOpen}
+        data-pay-control=""
+      >
+        {control.kind === "wait"
+          ? PAY_CONTROL.loading
+          : control.kind === "retry"
+            ? PAY_CONTROL.retry
+            : PAY_CONTROL.open}
+      </Button>
+    </div>
+  );
+}
