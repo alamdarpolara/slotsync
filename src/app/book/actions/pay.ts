@@ -77,3 +77,70 @@ export async function pay(input: FormData): Promise<void> {
     Date.now(),
   );
 
+  if (limited.status === "limited") {
+    logger.warn("rate_limit.refused", {
+      routeClass: "order",
+      holdId,
+      retryAfterMs: limited.retryAfterMs,
+      message: `Held back a payment request for hold ${holdId} for ${limited.retryAfterMs}ms more of its window.`,
+    });
+
+    redirect(holdHref(holdId, { limited: true }));
+  }
+
+  // The timezone is stored data rather than something a form can be asked for, and a bare national
+  // number means nothing without it, so the settings row is read before the details can be parsed. A
+  // business with no settings row cannot take a payment at all, and the picker says that better than any
+  // notice on a hold page would.
+  const business = await readBusinessContext();
+
+  if (!business.ok) {
+    logger.warn("pay.business_unconfigured", {
+      holdId,
+      message: `A payment was refused because the business cannot take one: ${describeIssues(business.issues)}`,
+    });
+
+    redirect(bookHref({}));
+  }
+
+  const parsed = parseWith(payRequestSchema(business.settings.timezone), {
+    holdId,
+    serviceId: input.get("serviceId"),
+    date: input.get("date"),
+    customerName: input.get("customerName"),
+    customerEmail: input.get("customerEmail"),
+    customerPhone: input.get("customerPhone"),
+  });
+
+  // Where a refusal of the customer's own typing sends them: back to the pay step on the same hold, with
+  // what they typed and the sentence for each field carried in a cookie rather than in the link. An
+  // address holding three contact details would be an address in a history, a referrer and a log.
+  //
+  // Annotated on the variable rather than on the arrow's return type, which is what TypeScript asks for
+  // before it treats a call as the end of a branch — and the branches below depend on that, since each
+  // one ends here rather than in a return.
+  const backToPayStep: (issues: readonly ValidationIssue[]) => never = (
+    issues,
+  ) => {
+    writePaySubmission(jar, {
+      holdId,
+      submission: asTyped(input, issues),
+      secure: env.NODE_ENV === "production",
+    });
+
+    redirect(holdHref(holdId));
+  };
+
+  if (!parsed.ok) {
+    // Two different refusals arrive in the same shape and only one of them has a page to go back to. A
+    // form whose own hidden fields are wrong was not rendered by that page, so it is reported the way a
+    // hold request that is not one is reported, and answered with the picker.
+    if (parsed.issues.some((issue) => FILLED_IN_FIELDS.includes(issue.path))) {
+      logger.warn("pay.invalid_request", {
+        holdId,
+        message: `Refused a payment request that is not one this page could have sent: ${describeIssues(parsed.issues)}`,
+      });
+
+      redirect(bookHref({}));
+    }
+
