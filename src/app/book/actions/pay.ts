@@ -144,3 +144,77 @@ export async function pay(input: FormData): Promise<void> {
       redirect(bookHref({}));
     }
 
+    logger.warn("pay.invalid_customer_details", {
+      holdId,
+      message: `Refused the details on a payment for hold ${holdId}: ${describeIssues(parsed.issues)}`,
+    });
+
+    backToPayStep(parsed.issues);
+  }
+
+  const { customerName, customerEmail, customerPhone } = parsed.data;
+
+  // No try and catch around this, unlike the hold action. Every way a provider can fail to make an order
+  // arrives as a typed refusal — a timeout, a 4xx, a 5xx, a body that was not what it claimed, a
+  // reference already seen, a credential that is not in the environment — so an unreachable provider is
+  // a sentence below and never a 500. What is left to throw is a fault in this server or its database,
+  // and a fault belongs to the route's error boundary rather than being flattened into a refusal.
+  const outcome = await placeOrder({
+    holdId,
+    customerName,
+    customerEmail,
+    customerPhone,
+  });
+
+  if (outcome.status === "ordered") {
+    // Used here and nowhere else: never stored, never linked, never rendered into an anchor. A provider
+    // that serves its own checkout page hands over an address that is consumed by the first thing that
+    // opens it, so a page that redirected to a remembered one would break the moment an email prefetcher
+    // got there first.
+    if (outcome.order.redirectUrl !== null) {
+      redirect(outcome.order.redirectUrl);
+    }
+
+    // A provider whose checkout opens over this page hands over no address, so the customer goes back to
+    // the hold and the pay control renders from the row the order was written into.
+    redirect(holdHref(holdId));
+  }
+
+  if (outcome.status === "already_ordered") {
+    // Another request already made this order — a second click, or the winner of two submitted at once —
+    // and this action is not the one holding an address to pay at. Nothing is made a second time to get
+    // one: the hold page reads the row both requests agree on and says what the row says.
+    redirect(holdHref(holdId));
+  }
+
+  if (outcome.status === "invalid") {
+    // The service parsed the same three details again inside its own transaction, against the settings
+    // row the claim was written with. That parse is the one that decides, so when the two disagree — an
+    // owner changed the timezone between the reads — the customer is told about the second one. The
+    // field to change is the same field either way.
+    logger.warn("pay.invalid_customer_details", {
+      holdId,
+      message: `Refused the details on a payment for hold ${holdId}: ${describeIssues(outcome.issues)}`,
+    });
+
+    backToPayStep(outcome.issues);
+  }
+
+  // The reason travels as a word out of a fixed vocabulary; the provider's own sentence, when it gave
+  // one, travels no further than the log. It describes the request and never the customer, which is why
+  // the provider modules are allowed to pass it up at all, but it is written in a provider's words for
+  // an engineer — the customer reads the sentence the hold page has for the reason.
+  logger.warn("pay.order_refused", {
+    holdId,
+    reason: outcome.reason,
+    message:
+      `A payment for hold ${holdId} was refused: ${outcome.reason}` +
+      (outcome.message === undefined ? "" : ` (${outcome.message})`),
+  });
+
+  const notice = noticeFor(outcome.reason);
+
+  redirect(
+    notice === null ? holdHref(holdId) : holdHref(holdId, { pay: notice }),
+  );
+}
