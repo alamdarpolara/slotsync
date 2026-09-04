@@ -135,3 +135,78 @@ export function PayControl({
       return;
     }
 
+    const checkoutWindow = new Razorpay({
+      key: checkout.keyId,
+      amount: checkout.amount,
+      currency: checkout.currency,
+      order_id: checkout.orderId,
+      name: businessName,
+      description: serviceName,
+      notes: { booking_id: bookingId },
+      // One key is deliberately absent from this object, and a case asserts its absence over every file
+      // under `src/` rather than trusting this comment: the provider's own name for the three details a
+      // customer has already typed into the form above, which the row already stores.
+      handler: () => {
+        window.location.assign(paymentReturnHref(bookingId));
+      },
+      "modal.ondismiss": () => {},
+      "payment.failed": (reason) => {
+        const description = reason?.error?.description;
+
+        setFailure({
+          message:
+            typeof description === "string" && description.length > 0
+              ? description
+              : PAY_CONTROL.paymentFailed,
+        });
+      },
+    });
+
+    checkoutWindow.open();
+  }, [bookingId, businessName, checkout, serviceName]);
+
+  const onRetry = useCallback(() => {
+    setAttempt((previous) => previous + 1);
+  }, []);
+
+  if (checkout.provider === "hosted") {
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        <p className="text-sm break-words text-muted-foreground">
+          {PAY_CONTROL.resumeDescription}
+        </p>
+
+        <form action={onResume} className="w-full sm:w-auto">
+          <input type="hidden" name="holdId" value={bookingId} />
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full sm:w-auto"
+            data-pay-control=""
+          >
+            {PAY_CONTROL.resume}
+          </Button>
+        </form>
+      </div>
+    );
+  }
+
+  const control = checkoutControlFor(script, failure);
+  const sentence =
+    script.state === "failed"
+      ? PAY_CONTROL.scriptFailed
+      : (failure?.message ?? null);
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {sentence === null ? null : (
+        <p
+          aria-live="polite"
+          aria-atomic="true"
+          className="text-sm break-words text-destructive"
+          data-pay-control-message=""
+        >
+          {sentence}
+        </p>
+      )}
+
