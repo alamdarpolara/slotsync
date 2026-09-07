@@ -14,3 +14,73 @@
 // No case reaches a provider. The one that could is the child process, which counts its calls and fails
 // if the count is not zero.
 
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { after, before, beforeEach, describe, it } = require("node:test");
+const { eq } = require("drizzle-orm");
+
+// Registers the `@/` alias and the TypeScript loader. Explicit rather than inherited, so the order of
+// the requires below can change for a reason of its own without breaking this one.
+require("./support/load-typescript.cjs").install();
+
+// First of the two ordering constraints in this file, and load-bearing rather than tidy: this module
+// installs the AsyncLocalStorage global that Next's server modules read when they are *loaded*, so a
+// require that pulled one of them in earlier would leave a stub behind and every scope below would throw
+// an invariant instead of running an action.
+const {
+  cookieOf,
+  inActionScope,
+  replayOf,
+} = require("./support/request-scope.cjs");
+
+// Second: each provider script assigns its own obviously-fake credentials to `process.env` at require
+// time, and `env` resolves the whole schema on first access and memoises it. The harness reaches the
+// database and therefore `env`, so requiring it first would freeze whatever this machine happened to
+// have and make the cases below about one operator's `.env`.
+const { createRazorpayScript } = require("./support/razorpay-provider.cjs");
+const { createStripeScript } = require("./support/stripe-provider.cjs");
+
+const {
+  addService,
+  close,
+  db,
+  emptyEveryTable,
+  schema,
+  seedBusiness,
+} = require("./support/harness.cjs");
+const { ROOT, readSource, stripComments } = require("./support/sources.cjs");
+
+const { pay } = require("@/app/book/actions/pay");
+const { PROVIDER_ENV_KEYS } = require("@/config/env");
+const { bookHref, holdHref, holdPath, PAY_NOTICES } = require("@/lib/links");
+const {
+  paySubmissionCookieName,
+  readPaySubmission,
+} = require("@/lib/pay-submission");
+
+const ACTION_SOURCE = join(ROOT, "src", "app", "book", "actions", "pay.ts");
+
+const KOLKATA = "Asia/Kolkata";
+const DATE = "2027-06-20";
+const STARTS_AT = new Date("2027-06-20T05:00:00.000Z");
+const ENDS_AT = new Date("2027-06-20T06:00:00.000Z");
+
+// Distinctive on purpose. A case that asserts a value appears nowhere has to be able to recognise it,
+// and "Customer One" is a fixture in three other suites.
+const TYPED = {
+  customerName: "Zephyrine Quorum",
+  customerEmail: "Zephyrine.Quorum@Example.COM",
+  customerPhone: "9876500011",
+};
+
+// What the same three values look like once parsed: an address folded to one case and a bare national
+// number read in the business's own region.
+const STORED = {
+  customerName: "Zephyrine Quorum",
+  customerEmail: "zephyrine.quorum@example.com",
+  customerPhone: "+919876500011",
+};
