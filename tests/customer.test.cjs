@@ -318,3 +318,70 @@ describe("the region a bare number is read in", () => {
   });
 });
 
+describe("the three details together", () => {
+  it("stores all three, normalised, in the shape the columns are written in", () => {
+    const result = parseDetails(INDIA, {
+      customerName: "  Ada Lovelace  ",
+      customerEmail: "  Customer@Example.COM ",
+      customerPhone: "9876543210",
+    });
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(result.data, {
+      customerName: "Ada Lovelace",
+      customerEmail: "customer@example.com",
+      customerPhone: "+919876543210",
+    });
+  });
+
+  it("refuses each field on its own, and names the one that failed", () => {
+    for (const [field, value] of [
+      ["customerName", "1234567"],
+      ["customerEmail", "nope"],
+      ["customerPhone", "call me"],
+    ]) {
+      const result = parseDetails(INDIA, { [field]: value });
+
+      assert.equal(result.ok, false, field);
+      assert.equal(issuesFor(result, field).length, 1, field);
+      assert.equal(
+        result.issues.length,
+        1,
+        `${field}: only the field that failed is reported`,
+      );
+    }
+
+    // All three wrong at once is three issues, one per field, which is what a form has to render
+    // beside each of them rather than as one sentence at the top.
+    const all = parseDetails(INDIA, {
+      customerName: "",
+      customerEmail: "nope",
+      // Not "9876543210": under Asia/Kolkata those ten digits are a valid bare national number and
+      // would normalise, leaving two issues where the case is about three.
+      customerPhone: "call me",
+    });
+
+    assert.equal(all.ok, false);
+    assert.deepEqual(all.issues.map((issue) => issue.path).sort(), [
+      "customerEmail",
+      "customerName",
+      "customerPhone",
+    ]);
+  });
+
+  it("carries the timezone's refusal through to the field a form can render it beside", () => {
+    const result = parseDetails(NO_REGION, { customerPhone: "9876543210" });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.issues.length, 1);
+    assert.equal(result.issues[0].path, "customerPhone");
+    assert.match(
+      result.issues[0].message,
+      /does not say which country a bare number belongs to/,
+    );
+
+    // The same digits under a zone the table knows are accepted, so the refusal is about the zone and
+    // not about the number.
+    assert.equal(parseDetails(INDIA, { customerPhone: "9876543210" }).ok, true);
+  });
+
