@@ -385,3 +385,64 @@ describe("the three details together", () => {
     assert.equal(parseDetails(INDIA, { customerPhone: "9876543210" }).ok, true);
   });
 
+  it("never puts the value that was typed into an issue", () => {
+    // describeIssues prints a path and a code and never a value, so a log is safe by construction. The
+    // messages are the other half: they describe the requirement, and a refusal cannot carry a phone
+    // number or an address into an error report, a transcript or a proof.
+    const typedPhone = "9876543210";
+    const typedEmail = "Ada.Lovelace@Example.COM";
+    const result = parseDetails(NO_REGION, {
+      customerPhone: typedPhone,
+      customerEmail: typedEmail,
+    });
+
+    assert.equal(result.ok, false);
+
+    for (const issue of result.issues) {
+      assert.ok(!issue.message.includes(typedPhone), issue.message);
+      assert.ok(!issue.message.includes(typedEmail), issue.message);
+      assert.ok(!issue.message.includes("9876543210"), issue.message);
+      assert.deepEqual(
+        Object.keys(issue).sort(),
+        ["code", "message", "path"],
+        "an issue carries a path, a code and a message, and no value",
+      );
+    }
+  });
+});
+
+describe("the pay request", () => {
+  it("is the hold reference, the day, and the three details", () => {
+    const timezone = INDIA;
+    const holdId = "3f2b8c1e-6d4a-4f5b-9c2e-8a1d0e7f6b5c";
+    const serviceId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+    const result = parseWith(payRequestSchema(timezone), {
+      holdId,
+      serviceId,
+      date: "2027-06-15",
+      customerName: "Ada Lovelace",
+      customerEmail: "ada@example.com",
+      customerPhone: "9876543210",
+    });
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(result.data, {
+      holdId,
+      serviceId,
+      date: "2027-06-15",
+      customerName: "Ada Lovelace",
+      customerEmail: "ada@example.com",
+      customerPhone: "+919876543210",
+    });
+  });
+
+  it("refuses a form the pay step could not have sent, field by field", () => {
+    const good = {
+      holdId: "3f2b8c1e-6d4a-4f5b-9c2e-8a1d0e7f6b5c",
+      serviceId: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      date: "2027-06-15",
+      customerName: "Ada Lovelace",
+      customerEmail: "ada@example.com",
+      customerPhone: "+919876543210",
+    };
+
