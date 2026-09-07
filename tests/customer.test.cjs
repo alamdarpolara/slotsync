@@ -249,3 +249,72 @@ describe("the region a bare number is read in", () => {
     assert.equal(readCustomerPhone("9876543210", "not/a-zone").ok, false);
   });
 
+  it("accepts the international form under every zone, including those", () => {
+    // What makes refusing the bare form safe: no customer is blocked, only asked for the one form that
+    // cannot be misread. An international number owes nothing to the timezone.
+    for (const timezone of [
+      INDIA,
+      NEW_YORK,
+      NO_REGION,
+      NOT_IN_TABLE,
+      "not/a-zone",
+      "",
+    ]) {
+      assert.deepEqual(
+        readCustomerPhone("+447700900123", timezone),
+        { ok: true, value: "+447700900123" },
+        timezone,
+      );
+    }
+  });
+
+  it("checks the international form as E.164 rather than trusting the plus", () => {
+    for (const malformed of [
+      "+",
+      "+0919876543210", // a trunk prefix read as a country code
+      "+911234", // six digits, shorter than E.164 permits
+      "+9198765432101234567890", // longer than E.164 allows
+      "+91 98765 abc10",
+    ]) {
+      const result = readCustomerPhone(malformed, INDIA);
+
+      assert.equal(result.ok, false, malformed);
+      assert.match(
+        result.message,
+        /plus followed by the country code|only digits/,
+        malformed,
+      );
+    }
+
+    // The shortest and longest E.164 allows, and the first digit that is not a zero.
+    assert.equal(readCustomerPhone("+1234567", INDIA).ok, true);
+    assert.equal(readCustomerPhone("+123456789012345", INDIA).ok, true);
+    assert.equal(readCustomerPhone("+19876543210", INDIA).ok, true);
+  });
+
+  it("refuses a national number of the wrong length rather than reading a country code into it", () => {
+    // Eleven digits in America might be a ten-digit number with the country code typed in front. It
+    // might also be a digit too many. Guessing would store a number that is right often enough to be
+    // trusted and wrong silently when it is not, so the refusal names the form that cannot be misread.
+    const result = readCustomerPhone("19876543210", NEW_YORK);
+
+    assert.equal(result.ok, false);
+    assert.match(
+      result.message,
+      /national number for this business's country|\+ and the country code/,
+    );
+
+    assert.equal(
+      readCustomerPhone("987654321", INDIA).ok,
+      false,
+      "nine is not ten",
+    );
+    assert.equal(readCustomerPhone("98765432100", INDIA).ok, false);
+    assert.equal(readCustomerPhone("", INDIA).ok, false);
+    assert.match(
+      readCustomerPhone("   ", INDIA).message,
+      /Must be a phone number/,
+    );
+  });
+});
+
