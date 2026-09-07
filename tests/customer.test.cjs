@@ -446,3 +446,73 @@ describe("the pay request", () => {
       customerPhone: "+919876543210",
     };
 
+    for (const [field, value] of [
+      ["holdId", "not-a-hold"],
+      ["serviceId", "not-a-service"],
+      ["date", "15/06/2027"],
+      ["customerName", "1234567"],
+      ["customerEmail", "nope"],
+      ["customerPhone", "call me"],
+    ]) {
+      const result = parseWith(payRequestSchema(INDIA), {
+        ...good,
+        [field]: value,
+      });
+
+      assert.equal(result.ok, false, field);
+      assert.equal(issuesFor(result, field).length, 1, field);
+    }
+
+    // A missing field is refused too: nothing here is optional, which is the whole point of the three
+    // columns bookings_confirmed_has_customer already requires at confirmation.
+    for (const field of Object.keys(good)) {
+      const without = { ...good };
+
+      delete without[field];
+
+      const result = parseWith(payRequestSchema(INDIA), without);
+
+      assert.equal(result.ok, false, `a form with no ${field} is refused`);
+      assert.equal(issuesFor(result, field).length, 1, field);
+    }
+  });
+
+  it("reads the region from the timezone it was given, not from one it remembered", () => {
+    const form = {
+      holdId: "3f2b8c1e-6d4a-4f5b-9c2e-8a1d0e7f6b5c",
+      serviceId: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      date: "2027-06-15",
+      customerName: "Ada Lovelace",
+      customerEmail: "ada@example.com",
+      customerPhone: "9876543210",
+    };
+
+    const inIndia = parseWith(payRequestSchema(INDIA), form);
+    const inNewYork = parseWith(payRequestSchema(NEW_YORK), form);
+    const underUtc = parseWith(payRequestSchema(NO_REGION), form);
+
+    assert.equal(inIndia.data.customerPhone, "+919876543210");
+    assert.equal(inNewYork.data.customerPhone, "+19876543210");
+    assert.equal(underUtc.ok, false);
+  });
+});
+
+describe("the two maskers", () => {
+  it("keep the first character and the domain of an address", () => {
+    assert.equal(maskEmail("ada@example.com"), "a…@example.com");
+    assert.equal(maskEmail("Ada.Lovelace@Example.COM"), "A…@Example.COM");
+    assert.equal(maskEmail("a@b.com"), "a…@b.com");
+    assert.equal(maskEmail("@example.com"), "…@example.com");
+    assert.equal(maskEmail("no-at-sign"), "…");
+    assert.equal(maskEmail(""), "…");
+  });
+
+  it("keep the last four digits of a number and nothing else", () => {
+    assert.equal(maskPhone("+919876543210"), "…3210");
+    assert.equal(maskPhone("+1 (987) 654-3210"), "…3210");
+    assert.equal(maskPhone("12345"), "…2345");
+    // Four of four is not a mask, so a short value is masked entirely rather than partially.
+    assert.equal(maskPhone("1234"), "…");
+    assert.equal(maskPhone(""), "…");
+  });
+
