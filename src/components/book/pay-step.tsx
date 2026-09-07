@@ -78,3 +78,77 @@ export function PayStep({
       return submission[name];
     }
 
+    return hold.customer === null ? "" : hold.customer[STORED_FOR_FIELD[name]];
+  };
+
+  return (
+    <Card aria-labelledby="the-pay-step" className="w-full max-w-md">
+      <CardHeader>
+        <CardTitle>
+          <h2
+            id="the-pay-step"
+            className="font-heading text-base leading-snug font-medium"
+          >
+            {PAY_STEP.heading}
+          </h2>
+        </CardTitle>
+        <CardDescription>{PAY_STEP.description}</CardDescription>
+      </CardHeader>
+
+      <CardContent>
+        <form action={action} className="flex flex-col gap-4">
+          <input type="hidden" name="holdId" value={holdId} />
+          <input type="hidden" name="serviceId" value={hold.hold.serviceId} />
+          <input type="hidden" name="date" value={hold.date} />
+
+          {PAY_FIELDS.map((field) => {
+            const id = fieldId(field.name);
+            const message = issues.get(field.name);
+            const value = valueOf(field.name);
+
+            return (
+              <div key={field.name} className="flex min-w-0 flex-col gap-2">
+                {/* A real association rather than a placeholder doing double duty: the label is what a
+                    screen reader announces and what a click aims at, and the placeholder this form has
+                    none of is the part that disappears the moment somebody types.
+                    Associated twice over — the control nested inside the label as well as named by its
+                    `for` — because that is what this repository's accessibility rules ask of a label,
+                    and both are true HTML rather than one satisfying a linter: a nested control is the
+                    label's own, and the `for` says which one it is when a screen reader asks by id. The
+                    text sits in a span so the label can be the layout and the input keep its own
+                    leading. */}
+                <label htmlFor={id} className="flex min-w-0 flex-col gap-2">
+                  <span className="text-sm leading-none font-medium select-none">
+                    {field.label}
+                  </span>
+
+                  <Input
+                    id={id}
+                    name={field.name}
+                    type={field.type}
+                    autoComplete={field.autoComplete}
+                    required
+                    // Uncontrolled on purpose. A server-rendered value is what the field starts with,
+                    // and `value` would make React expect a change handler this route has no JavaScript
+                    // to supply; `defaultValue` renders the same attribute and asks for nothing back.
+                    defaultValue={value === "" ? undefined : value}
+                    // Both halves of the association a refused field needs: the flag a screen reader
+                    // announces, and a pointer at the element carrying the sentence. Undefined rather
+                    // than false or an empty string when the field is fine, so an accepted field renders
+                    // no attribute at all and nothing on the page points at an id that does not exist.
+                    aria-invalid={message === undefined ? undefined : true}
+                    aria-describedby={
+                      message === undefined ? undefined : messageId(field.name)
+                    }
+                  />
+                </label>
+
+                {/* The sentence beside the field it is about rather than only in a summary at the top,
+                    which is what makes it reachable in the order the fields are read in. Outside the
+                    label, so a click on the sentence does not move the caret into the field it is
+                    describing. It is the schema's own words, character for character: the action stored
+                    what the parse refused with, and a paraphrase written here would be a paraphrase the
+                    customer ends up reading. */}
+                {message === undefined ? null : (
+                  <p
+                    id={messageId(field.name)}
