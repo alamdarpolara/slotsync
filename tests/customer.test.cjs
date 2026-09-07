@@ -135,3 +135,68 @@ describe("the email address", () => {
     }
   });
 });
+
+describe("the region a bare number is read in", () => {
+  it("reads the same ten digits as +91 under one zone and +1 under another", () => {
+    // The case the whole rule rests on. If the dialling code were hardcoded, or read from the digits
+    // themselves, these two answers could not differ.
+    assert.deepEqual(readCustomerPhone("9876543210", INDIA), {
+      ok: true,
+      value: "+919876543210",
+    });
+    assert.deepEqual(readCustomerPhone("9876543210", NEW_YORK), {
+      ok: true,
+      value: "+19876543210",
+    });
+  });
+
+  it("is keyed by the canonical zone, so a spelling is not a different region", () => {
+    assert.equal(canonicalTimezone(INDIA), INDIA_CANONICAL);
+    assert.equal(canonicalTimezone(INDIA_CANONICAL), INDIA_CANONICAL);
+    assert.equal(canonicalTimezone("US/Eastern"), NEW_YORK);
+    assert.equal(canonicalTimezone(NEW_YORK), NEW_YORK);
+    assert.equal(canonicalTimezone("Etc/UTC"), NO_REGION);
+    assert.equal(canonicalTimezone(NO_REGION), NO_REGION);
+    assert.equal(canonicalTimezone("not/a-zone"), undefined);
+
+    // isKnownTimezone in the service layer accepts any zone Intl accepts, including aliases, so a
+    // business can be stored under either spelling. A table keyed on the literal string would refuse
+    // the bare numbers of that business depending on which one its owner typed.
+    assert.deepEqual(
+      regionForTimezone(INDIA),
+      regionForTimezone(INDIA_CANONICAL),
+    );
+    assert.deepEqual(
+      regionForTimezone("US/Eastern"),
+      regionForTimezone(NEW_YORK),
+    );
+    assert.equal(
+      readCustomerPhone("9876543210", INDIA_CANONICAL).value,
+      "+919876543210",
+    );
+    assert.equal(
+      readCustomerPhone("9876543210", "US/Eastern").value,
+      "+19876543210",
+    );
+  });
+
+  it("drops a trunk prefix where the region has one, and only there", () => {
+    assert.deepEqual(readCustomerPhone("09876543210", INDIA), {
+      ok: true,
+      value: "+919876543210",
+      // 09876543210 and 9876543210 are the same Indian number: the trunk prefix introduces a
+      // national number locally and is dropped in E.164.
+    });
+
+    // A zone with no trunk prefix strips nothing, which is why the empty prefix is a value in the
+    // table and not an absent one: a leading zero in an American number is not a prefix to drop, it is
+    // a digit too many.
+    const american = readCustomerPhone("09876543210", NEW_YORK);
+
+    assert.equal(american.ok, false);
+    assert.match(
+      american.message,
+      /national number for this business's country/,
+    );
+  });
+
