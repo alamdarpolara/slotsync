@@ -200,3 +200,52 @@ describe("the region a bare number is read in", () => {
     );
   });
 
+  it("removes the punctuation that groups a number and refuses the rest", () => {
+    for (const written of [
+      "+91 98765 43210",
+      "+91-98765-43210",
+      "+91 (98765) 43210",
+      "+91.98765.43210",
+    ]) {
+      assert.deepEqual(
+        readCustomerPhone(written, INDIA),
+        { ok: true, value: "+919876543210" },
+        written,
+      );
+    }
+
+    // A letter or a slash is not formatting, and cleaning it would be guessing at what was meant.
+    for (const hostile of ["+91 98765 abc10", "98765/43210", "call me"]) {
+      const result = readCustomerPhone(hostile, INDIA);
+
+      assert.equal(result.ok, false, hostile);
+      assert.match(
+        result.message,
+        /only digits|plus followed by the country code/,
+      );
+    }
+  });
+
+  it("refuses a bare number under a zone that implies no country", () => {
+    // UTC is a real zone a business can legitimately be set to, and it implies no country at all, so
+    // it has no dialling code. So does every zone the table has never heard of: the cost of a missing
+    // entry is one extra field, not a number stored wrong.
+    for (const timezone of [
+      NO_REGION,
+      "Etc/UTC",
+      NOT_IN_TABLE,
+      "Asia/Singapore",
+    ]) {
+      const result = readCustomerPhone("9876543210", timezone);
+
+      assert.equal(result.ok, false, timezone);
+      assert.match(
+        result.message,
+        /does not say which country a bare number belongs to/,
+      );
+      assert.equal(regionForTimezone(timezone), undefined, timezone);
+    }
+
+    assert.equal(readCustomerPhone("9876543210", "not/a-zone").ok, false);
+  });
+
