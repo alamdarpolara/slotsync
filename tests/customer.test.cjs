@@ -59,3 +59,79 @@ const parseDetails = (timezone, overrides) =>
 const issuesFor = (result, path) =>
   result.ok ? [] : result.issues.filter((issue) => issue.path === path);
 
+describe("the name", () => {
+  it("is trimmed, and a hundred characters is the longest it can be", () => {
+    assert.deepEqual(parseWith(customerNameSchema, "  Ada Lovelace  "), {
+      ok: true,
+      data: "Ada Lovelace",
+    });
+
+    const longest = "a".repeat(100);
+
+    assert.deepEqual(parseWith(customerNameSchema, longest), {
+      ok: true,
+      data: longest,
+    });
+
+    const tooLong = parseWith(customerNameSchema, "a".repeat(101));
+
+    assert.equal(tooLong.ok, false);
+    assert.equal(tooLong.issues.length, 1);
+    assert.match(tooLong.issues[0].message, /100 characters or fewer/);
+  });
+
+  it("refuses empty, whitespace-only, and a string of digits", () => {
+    for (const [input, expected] of [
+      ["", /Must not be empty/],
+      ["   ", /Must not be empty/],
+      // The one mistake three fields side by side reliably produce: a phone number in the name
+      // column, which would leave the booking with no name and a number in the wrong place.
+      ["1234567", /not a string of digits/],
+      ["0000000000", /not a string of digits/],
+    ]) {
+      const result = parseWith(customerNameSchema, input);
+
+      assert.equal(result.ok, false, JSON.stringify(input));
+      assert.equal(result.issues.length, 1, JSON.stringify(input));
+      assert.match(result.issues[0].message, expected, JSON.stringify(input));
+    }
+
+    // What the digits rule is not: a judgement about names. An initial, a title, a name in any
+    // script, and a name that merely contains a digit are all left alone.
+    for (const accepted of ["A", "डॉ मेहरा", "Ada L 3rd", "李伟", "O'Brien"]) {
+      assert.equal(parseWith(customerNameSchema, accepted).ok, true, accepted);
+    }
+  });
+});
+
+describe("the email address", () => {
+  it("is trimmed and lowercased before it is stored", () => {
+    assert.deepEqual(
+      parseWith(customerEmailSchema, "  Customer@Example.COM  "),
+      { ok: true, data: "customer@example.com" },
+    );
+
+    // The reason is the index, not tidiness: bookings_customer_email_idx is meant to be a customer
+    // history, and three spellings of one address are three customers to an index.
+    const folded = parseWith(customerEmailSchema, "ADA@EXAMPLE.com");
+
+    assert.equal(folded.ok, true);
+    assert.equal(folded.data, "ada@example.com");
+  });
+
+  it("refuses a shape that is not an address", () => {
+    for (const input of [
+      "",
+      "   ",
+      "nope",
+      "ada@",
+      "@example.com",
+      "a b@c.com",
+    ]) {
+      const result = parseWith(customerEmailSchema, input);
+
+      assert.equal(result.ok, false, JSON.stringify(input));
+      assert.match(result.issues[0].message, /email address/i, input);
+    }
+  });
+});
