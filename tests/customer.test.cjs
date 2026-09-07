@@ -516,3 +516,47 @@ describe("the two maskers", () => {
     assert.equal(maskPhone(""), "…");
   });
 
+  it("hand back no value whole, for any input", () => {
+    // Total rather than correct on the samples above: a proof that pastes a masked value is only safe
+    // if there is no input for which the masker is the identity.
+    const emails = [
+      "",
+      "a",
+      "@",
+      "a@",
+      "@b",
+      "a@b",
+      "ada@example.com",
+      "Ada.Lovelace+tag@sub.example.co.uk",
+      "x".repeat(320),
+    ];
+
+    for (const value of emails) {
+      assert.notEqual(maskEmail(value), value, JSON.stringify(value));
+      assert.ok(maskEmail(value).includes("…"), JSON.stringify(value));
+    }
+
+    const phones = [
+      "",
+      "1",
+      "12",
+      "123",
+      "1234",
+      "12345",
+      "+919876543210",
+      "+123456789012345",
+      "not a number",
+    ];
+
+    for (const value of phones) {
+      assert.notEqual(maskPhone(value), value, JSON.stringify(value));
+      assert.ok(maskPhone(value).includes("…"), JSON.stringify(value));
+      // And never more than four digits of it.
+      assert.ok(maskPhone(value).replace(/\D/g, "").length <= 4, value);
+    }
+
+    // A whole stored value never survives either masker, which is the claim the proofs rely on.
+    assert.ok(!maskEmail("ada@example.com").includes("ada@example.com"));
+    assert.ok(!maskPhone("+919876543210").includes("919876543210"));
+  });
+});
