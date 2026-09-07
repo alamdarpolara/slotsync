@@ -152,3 +152,23 @@ export function PayStep({
                 {message === undefined ? null : (
                   <p
                     id={messageId(field.name)}
+                    className="text-sm break-words text-destructive"
+                  >
+                    {message}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Inside the form rather than in a card footer, because a footer outside it would be a
+              button that submits nothing. Full width at 360px and its own width from `sm` up, the same
+              way the two controls in the card above behave. */}
+          <Button type="submit" size="lg" className="w-full sm:w-auto">
+            {PAY_STEP.submit}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
