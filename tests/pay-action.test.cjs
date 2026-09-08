@@ -822,3 +822,74 @@ describe("a form this page could not have sent", () => {
     }
   });
 });
+
+describe("what the customer typed comes back to the field they typed it into", () => {
+  beforeEach(reset);
+
+  it("answers a wrong number with the pay step, the number, and the sentence for it", async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    const { location, sent, warnings } = await posted(
+      formFor(hold, { customerPhone: "call me" }),
+      { path: holdPath(hold.id) },
+    );
+
+    // The pay step, with no notice: a field-level refusal belongs beside the field, not in a sentence
+    // about the page.
+    assert.equal(location, holdHref(hold.id));
+    assert.equal(new URL(location, "http://x").search, "");
+
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /Refused the details/);
+    assert.match(warnings[0], /customerPhone/);
+
+    const refusal = refusalOf(sent, hold.id);
+
+    assert.ok(refusal !== undefined, "the response carried no refusal");
+    assert.ok(refusal.attributes.includes("HttpOnly"));
+    assert.ok(refusal.attributes.includes("SameSite=strict"));
+    assert.ok(refusal.attributes.includes(`Path=${holdPath(hold.id)}`));
+    assert.ok(refusal.attributes.includes("Max-Age=300"));
+
+    // What comes back out is what went in, including the value that was refused.
+    assert.deepEqual(await readBack(sent, hold.id), {
+      ...TYPED,
+      customerPhone: "call me",
+      issues: [
+        {
+          field: "customerPhone",
+          // The schema's own sentence, character for character: a page renders it beside the field, so a
+          // paraphrase here would be a paraphrase the customer reads.
+          message:
+            "Must contain only digits, and the spaces, dashes and parentheses that group them",
+        },
+      ],
+    });
+
+    // And nothing was stored: a refused submission writes no claim and no detail.
+    assert.equal((await paymentsOf(hold.id)).length, 0);
+
+    const booking = await bookingOf(hold.id);
+
+    assert.equal(booking.customerName, null);
+    assert.equal(booking.customerEmail, null);
+    assert.equal(booking.customerPhone, null);
+  });
+
+  it("answers three wrong details with three messages, each on its own field", async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    const { location, sent, warnings } = await posted(
+      formFor(hold, {
+        customerName: "9876543210",
+        customerEmail: "zephyrine at example dot com",
+        customerPhone: "12345",
+      }),
+      { path: holdPath(hold.id) },
+    );
+
+    assert.equal(location, holdHref(hold.id));
+    assert.equal(warnings.length, 1);
+
+    const read = await readBack(sent, hold.id);
+
