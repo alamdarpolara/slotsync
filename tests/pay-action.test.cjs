@@ -428,3 +428,49 @@ describe("a form that pays for a hold", () => {
   it("hands the provider the booking and nothing about the customer", async () => {
     const rupee = await addHold(observed.haircut.id);
 
+    await scripted("razorpay", async ({ calls }) => {
+      await posted(formFor(rupee), { path: holdPath(rupee.id) });
+
+      const [call] = calls;
+      const body = JSON.parse(call.body);
+
+      assert.deepEqual(Object.keys(body).sort(), [
+        "amount",
+        "currency",
+        "notes",
+        "payment_capture",
+        "receipt",
+      ]);
+      assert.equal(body.receipt, rupee.id);
+      assert.deepEqual(body.notes, { booking_id: rupee.id });
+      assert.equal(body.payment_capture, true);
+
+      for (const value of Object.values(TYPED)) {
+        assert.ok(!call.body.includes(value), `the request carries ${value}`);
+      }
+
+      for (const value of Object.values(STORED)) {
+        assert.ok(!call.body.includes(value), `the request carries ${value}`);
+      }
+    });
+
+    await reset();
+
+    const dollar = await addHold(observed.consult.id);
+
+    await scripted("stripe", async ({ calls }) => {
+      await posted(formFor(dollar), { path: holdPath(dollar.id) });
+
+      const [call] = calls;
+
+      for (const value of [...Object.values(TYPED), ...Object.values(STORED)]) {
+        assert.ok(!call.body.includes(value), `the request carries ${value}`);
+      }
+
+      // The one name on the wire is the service's, which is what the customer sees on the provider's own
+      // page. Stripe collects the customer's details itself and this application sends none.
+      assert.ok(call.body.includes("Consultation"));
+    });
+  });
+});
+
