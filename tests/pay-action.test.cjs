@@ -279,3 +279,76 @@ function functionBody(source, marker) {
 
   assert.fail(`${marker} never closes`);
 }
+
+// The union's literals, read out of the source that declares them, because `src/lib` sits below
+// `src/services` and may not import the type it mirrors.
+function literalsOf(source, from, to) {
+  const start = source.indexOf(from);
+
+  assert.ok(start >= 0, `${from} is not in the source`);
+
+  const end = source.indexOf(to, start);
+
+  assert.ok(end > start, `${to} does not follow ${from}`);
+
+  return [...source.slice(start, end).matchAll(/"([a-z_]+)"/g)].map(
+    (match) => match[1],
+  );
+}
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(KOLKATA);
+
+  // Rupees, so the routing picks Razorpay: a checkout that opens over the pay step and hands back no
+  // address to redirect to.
+  observed.haircut = await addService({
+    name: "Haircut",
+    durationMinutes: 60,
+    price: 120000,
+    currency: "INR",
+  });
+  // Dollars, so the routing picks Stripe: a provider that serves its own page and hands back its address.
+  observed.consult = await addService({
+    name: "Consultation",
+    durationMinutes: 30,
+    price: 4500,
+    currency: "USD",
+  });
+  // `services_price_non_negative` allows this and `payments_amount_positive` refuses it, so a free
+  // service can be held and cannot be paid for.
+  observed.intro = await addService({
+    name: "Introduction",
+    durationMinutes: 15,
+    price: 0,
+    currency: "INR",
+  });
+});
+
+after(async () => {
+  await emptyEveryTable();
+  await close();
+});
+
+describe("a form that pays for a hold", () => {
+  beforeEach(reset);
+
+  it("sends the customer back to the hold when the provider's checkout opens over it", async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    await scripted("razorpay", async ({ calls }) => {
+      const { location, sent, warnings } = await posted(formFor(hold), {
+        path: holdPath(hold.id),
+      });
+
+      // Razorpay serves no page of its own to redirect to, so the customer goes back to the hold and the
+      // pay control renders from the row the order was written into.
+      assert.equal(location, holdHref(hold.id));
+      assert.deepEqual(warnings, []);
+      assert.equal(refusalOf(sent, hold.id), undefined);
+
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, "https://api.razorpay.com/v1/orders");
+
+      const [payment] = await paymentsOf(hold.id);
+
