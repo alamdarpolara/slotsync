@@ -893,3 +893,66 @@ describe("what the customer typed comes back to the field they typed it into", (
 
     const read = await readBack(sent, hold.id);
 
+    assert.equal(read.customerName, "9876543210");
+    assert.equal(read.customerEmail, "zephyrine at example dot com");
+    assert.equal(read.customerPhone, "12345");
+    assert.deepEqual(read.issues.map((issue) => issue.field).sort(), [
+      "customerEmail",
+      "customerName",
+      "customerPhone",
+    ]);
+
+    // One sentence per field, each the schema's own: a name that is only digits, an address that is not
+    // one, and a number too short to be a national one.
+    assert.deepEqual(
+      Object.fromEntries(
+        read.issues.map((issue) => [issue.field, issue.message]),
+      ),
+      {
+        customerName: "Must be a name, not a string of digits",
+        customerEmail: "Must be a real email address",
+        customerPhone:
+          "Must be the national number for this business's country, or start with + and the country code",
+      },
+    );
+  });
+
+  it("keeps a value out of the link and out of the log", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const values = [...Object.values(TYPED), "call me"];
+
+    const { location, warnings } = await posted(
+      formFor(hold, { customerPhone: "call me" }),
+      { path: holdPath(hold.id) },
+    );
+
+    for (const value of values) {
+      assert.ok(!location.includes(value), `the link carries ${value}`);
+
+      for (const warning of warnings) {
+        assert.ok(!warning.includes(value), `the log carries ${value}`);
+      }
+    }
+
+    // The log describes a refusal by path and code, which is the shape `describeIssues` has, and by
+    // nothing else: an address or a number in a log has moved PII out of a table that is never dumped and
+    // into a file that is.
+    assert.match(warnings[0], /customerPhone [a-z_]+/);
+  });
+
+  it("clears the refusal it arrives with, whatever it decides", async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    const refused = await posted(formFor(hold, { customerPhone: "call me" }), {
+      path: holdPath(hold.id),
+    });
+    const carried = replayOf(refusalOf(refused.sent, hold.id).raw);
+
+    // A page cannot clear a cookie — they are mutable only inside an action — so the next action is what
+    // removes one, and it does so before it knows what it is going to decide.
+    await scripted("razorpay", async () => {
+      const ordered = await posted(formFor(hold), {
+        path: holdPath(hold.id),
+        cookieHeader: carried,
+      });
+
