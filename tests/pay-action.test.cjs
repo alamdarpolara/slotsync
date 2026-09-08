@@ -474,3 +474,63 @@ describe("a form that pays for a hold", () => {
   });
 });
 
+describe("a refusal for every reason the service can give", () => {
+  beforeEach(reset);
+
+  it("answers the three refusals about the hold with the hold page and no word in the link", async () => {
+    const cases = [
+      // An identifier that is one, and names nothing.
+      ["hold_not_found", async () => ({ hold: { id: randomUUID() } })],
+      // A hold whose ten minutes ran out, which the sweep turns into an expired booking first.
+      [
+        "hold_ended",
+        async () => ({
+          hold: await addHold(observed.haircut.id, {
+            holdExpiresAt: new Date(Date.now() - 60_000),
+          }),
+        }),
+      ],
+      // A service that can be held and cannot be charged for.
+      [
+        "price_unavailable",
+        async () => ({ hold: await addHold(observed.intro.id) }),
+      ],
+    ];
+
+    await scripted("razorpay", async ({ calls }) => {
+      for (const [reason, fixture] of cases) {
+        await reset();
+
+        const { hold } = await fixture();
+        const { location, sent, warnings } = await posted(
+          formFor(hold, { serviceId: hold.serviceId ?? observed.intro.id }),
+          { path: holdPath(hold.id) },
+        );
+
+        // The page reads the hold, so each of these three is already a state it renders from the row. A
+        // word in the link would be a second source for one fact, and the reloaded page would trust the
+        // one that cannot notice the hold coming back.
+        assert.equal(location, holdHref(hold.id), reason);
+        assert.equal(new URL(location, "http://x").search, "", reason);
+        assert.equal(refusalOf(sent, hold.id), undefined, reason);
+
+        assert.equal(warnings.length, 1, reason);
+        assert.match(warnings[0], new RegExp(`was refused: ${reason}`), reason);
+
+        assert.equal((await paymentsOf(hold.id)).length, 0, reason);
+      }
+
+      // Not one of the three reached a provider.
+      assert.equal(calls.length, 0);
+    });
+
+    // And the expired one was swept rather than merely refused: the row says expired, so the page and the
+    // action agree about why.
+    await reset();
+
+    const lapsed = await addHold(observed.haircut.id, {
+      holdExpiresAt: new Date(Date.now() - 60_000),
+    });
+
+    await posted(formFor(lapsed), { path: holdPath(lapsed.id) });
+
