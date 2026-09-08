@@ -352,3 +352,79 @@ describe("a form that pays for a hold", () => {
 
       const [payment] = await paymentsOf(hold.id);
 
+      assert.equal(payment.provider, "razorpay");
+      assert.equal(payment.status, "created");
+      assert.equal(payment.amount, 120000);
+      assert.equal(payment.currency, "INR");
+      assert.match(payment.providerOrderId, /^order_/);
+    });
+
+    // Paying is not confirming: the row a webhook will confirm is still the hold it was.
+    const booking = await bookingOf(hold.id);
+
+    assert.equal(booking.status, "pending");
+    assert.equal(booking.customerName, STORED.customerName);
+    assert.equal(booking.customerEmail, STORED.customerEmail);
+    assert.equal(booking.customerPhone, STORED.customerPhone);
+  });
+
+  it("sends the customer to the provider's own page when the provider serves one", async () => {
+    const hold = await addHold(observed.consult.id);
+
+    await scripted("stripe", async ({ calls }) => {
+      const { location, warnings } = await posted(formFor(hold), {
+        path: holdPath(hold.id),
+      });
+
+      assert.deepEqual(warnings, []);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, "https://api.stripe.com/v1/checkout/sessions");
+
+      const [payment] = await paymentsOf(hold.id);
+
+      assert.equal(payment.provider, "stripe");
+      assert.equal(payment.status, "created");
+      assert.equal(payment.currency, "USD");
+      // The address the customer is sent to names the order the row recorded, and the row holds the
+      // identifier rather than the address: a session URL is used once, in the response that created it,
+      // because a page that redirected to a remembered one would break the moment an email prefetcher
+      // got there first.
+      assert.equal(
+        location,
+        `https://checkout.stripe.com/c/pay/${payment.providerOrderId}`,
+      );
+      assert.ok(
+        !Object.keys(payment).some((column) => /url/i.test(column)),
+        "the row stores an address",
+      );
+      assert.ok(
+        !Object.values(payment).some(
+          (value) =>
+            typeof value === "string" && value.includes("checkout.stripe.com"),
+        ),
+        "a column holds the session address",
+      );
+    });
+  });
+
+  it("answers a second post of the same form with the order the first made, and asks the provider once", async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    await scripted("razorpay", async ({ calls }) => {
+      const first = await posted(formFor(hold), { path: holdPath(hold.id) });
+      const second = await posted(formFor(hold), { path: holdPath(hold.id) });
+
+      assert.equal(first.location, holdHref(hold.id));
+      assert.equal(second.location, holdHref(hold.id));
+      assert.deepEqual(second.warnings, []);
+
+      // A second click is the common case and two tabs the rare one, and neither may mint a second order:
+      // the loser is answered with the winner's row and the provider is not asked again.
+      assert.equal(calls.length, 1);
+      assert.equal((await paymentsOf(hold.id)).length, 1);
+    });
+  });
+
+  it("hands the provider the booking and nothing about the customer", async () => {
+    const rupee = await addHold(observed.haircut.id);
+
