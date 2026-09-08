@@ -607,3 +607,74 @@ describe("a refusal for every reason the service can give", () => {
       // is not in the way, because a partial unique index does not count a failed row.
       const retried = await posted(formFor(hold), { path: holdPath(hold.id) });
 
+      assert.equal(retried.location, holdHref(hold.id));
+      assert.equal(calls.length, 2);
+
+      const payments = await paymentsOf(hold.id);
+
+      assert.equal(payments.length, 2);
+      assert.deepEqual(payments.map((payment) => payment.status).sort(), [
+        "created",
+        "failed",
+      ]);
+    });
+  });
+
+  it("answers a deployment with no provider credentials with a sentence and no call", async () => {
+    // `env` memoises, and the support modules above assign fake credentials before anything reads it, so
+    // a missing variable cannot be arranged inside this process. It is arranged in one of its own,
+    // spawned with every provider variable deleted — which is also the honest shape of the case, since a
+    // deployment with no credentials is a process with no credentials.
+    const directory = mkdtempSync(join(tmpdir(), "slotsync-pay-"));
+    const outFile = join(directory, "refusal.json");
+    const childEnv = { ...process.env };
+
+    delete childEnv.NODE_OPTIONS;
+
+    for (const key of PROVIDER_ENV_KEYS) {
+      delete childEnv[key];
+    }
+
+    // Both providers, so the case is about credentials and not about one of them.
+    assert.ok(PROVIDER_ENV_KEYS.includes("RAZORPAY_KEY_ID"));
+    assert.ok(PROVIDER_ENV_KEYS.includes("STRIPE_SECRET_KEY"));
+
+    try {
+      const run = spawnSync(
+        process.execPath,
+        [join(ROOT, "tests", "support", "pay-not-configured.cjs"), outFile],
+        { cwd: ROOT, env: childEnv, encoding: "utf8" },
+      );
+
+      const answer = JSON.parse(readFileSync(outFile, "utf8"));
+
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(answer.failed, undefined, answer.failed);
+      assert.equal(answer.returned, false);
+      assert.equal(
+        answer.calls,
+        0,
+        "a provider was called with no credentials",
+      );
+      assert.equal(
+        answer.location,
+        holdHref(answer.holdId, { pay: "not_configured" }),
+      );
+      assert.equal(answer.payments, 0);
+      assert.equal(answer.bookingStatus, "pending");
+      assert.equal(answer.customerName, null);
+
+      assert.equal(answer.warnings.length, 1);
+      assert.match(answer.warnings[0], /was refused: not_configured/);
+      // One sentence, naming the variable and never a value.
+      assert.equal(answer.warnings[0].split("\n").length, 1);
+      assert.match(answer.warnings[0], /RAZORPAY_KEY_ID/);
+      assert.ok(!/rzp_|sk_|whsec_/.test(answer.warnings[0]));
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("uses every notice it has, and none it does not", async () => {
+    assert.equal(PAY_NOTICES.length, 6);
+
