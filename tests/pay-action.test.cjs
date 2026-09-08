@@ -534,3 +534,76 @@ describe("a refusal for every reason the service can give", () => {
 
     await posted(formFor(lapsed), { path: holdPath(lapsed.id) });
 
+    assert.equal((await bookingOf(lapsed.id)).status, "expired");
+  });
+
+  it("answers every way a provider can fail with the notice that names it", async () => {
+    const cases = [
+      ["razorpay", "timeout", "timeout"],
+      ["razorpay", "refused", "refused"],
+      ["razorpay", "unavailable", "unavailable"],
+      ["razorpay", "malformed", "malformed"],
+      // A provider that cannot be reached at all is told apart from one that gave up being waited for,
+      // and the customer is told the same thing about both: the payment did not happen.
+      ["razorpay", "unreachable", "unavailable"],
+      // Razorpay's duplicate is a receipt it has already seen; Stripe's is an idempotency key reused with
+      // different parameters. Two vocabularies, one notice, and the reason the notice exists.
+      ["razorpay", "duplicate", "duplicate"],
+      ["stripe", "duplicate", "duplicate"],
+    ];
+
+    for (const [provider, shape, notice] of cases) {
+      await reset();
+
+      const service =
+        provider === "stripe" ? observed.consult : observed.haircut;
+      const hold = await addHold(service.id);
+
+      await scripted(provider, async ({ script, calls }) => {
+        const reason = script.script(shape);
+
+        assert.equal(reason, notice, shape);
+
+        const { location, sent, warnings } = await posted(formFor(hold), {
+          path: holdPath(hold.id),
+        });
+
+        assert.equal(location, holdHref(hold.id, { pay: notice }), shape);
+        assert.equal(refusalOf(sent, hold.id), undefined, shape);
+        assert.equal(calls.length, 1, shape);
+
+        assert.equal(warnings.length, 1, shape);
+        assert.match(warnings[0], new RegExp(`was refused: ${notice}`), shape);
+
+        // The claim is marked failed, which frees the retry through the partial index, and the hold is
+        // left exactly as it was: a provider that is down is not a reason to take a customer's time.
+        const [payment] = await paymentsOf(hold.id);
+
+        assert.equal(payment.status, "failed", shape);
+        assert.equal(payment.providerOrderId, null, shape);
+
+        const booking = await bookingOf(hold.id);
+
+        assert.equal(booking.status, "pending", shape);
+        assert.ok(booking.holdExpiresAt > new Date(), shape);
+        // The details stay stored: they were written before the call, they are not what failed, and
+        // asking for them again would be asking for something the customer already gave.
+        assert.equal(booking.customerName, STORED.customerName, shape);
+      });
+    }
+  });
+
+  it("leaves the retry one click away after a provider could not be reached", async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    await scripted("razorpay", async ({ script, calls }) => {
+      script.script("timeout");
+
+      const refused = await posted(formFor(hold), { path: holdPath(hold.id) });
+
+      assert.equal(refused.location, holdHref(hold.id, { pay: "timeout" }));
+
+      // The same form, posted again, with nothing corrected: the hold is still live and the failed claim
+      // is not in the way, because a partial unique index does not count a failed row.
+      const retried = await posted(formFor(hold), { path: holdPath(hold.id) });
+
