@@ -749,3 +749,76 @@ describe("a form this page could not have sent", () => {
 
         form.delete("holdId");
 
+        return form;
+      })(),
+    ];
+
+    await scripted("razorpay", async ({ calls }) => {
+      for (const form of forms) {
+        const { location, sent, warnings } = await posted(form);
+
+        assert.equal(location, bookHref({}));
+        // With no identifier there is no cookie to clear and no page to go back to, so the response
+        // carries nothing at all.
+        assert.deepEqual(sent, []);
+        assert.equal(warnings.length, 1);
+        assert.match(warnings[0], /not one this page could have sent/);
+        assert.equal((await paymentsOf(hold.id)).length, 0);
+      }
+
+      assert.equal(calls.length, 0);
+    });
+  });
+
+  it("answers a form whose own hidden fields are wrong by sending the customer to the picker", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const forms = [
+      formFor(hold, { serviceId: "haircut" }),
+      formFor(hold, { date: "banana" }),
+      (() => {
+        const form = formFor(hold);
+
+        form.delete("date");
+
+        return form;
+      })(),
+    ];
+
+    await scripted("razorpay", async ({ calls }) => {
+      for (const form of forms) {
+        const { location, sent, warnings } = await posted(form, {
+          path: holdPath(hold.id),
+        });
+
+        // The page fills these two in itself, so a wrong one is not something a customer can correct on
+        // the pay step: resubmitting would send the same thing back. The picker is the honest answer.
+        assert.equal(location, bookHref({}));
+        assert.equal(warnings.length, 1);
+        assert.match(warnings[0], /not one this page could have sent/);
+        // The identifier was good, so the refusal this request arrived with was cleared on the way past.
+        assert.ok(deletionOf(sent, hold.id) !== undefined);
+        assert.equal(refusalOf(sent, hold.id), undefined);
+        assert.equal((await paymentsOf(hold.id)).length, 0);
+      }
+
+      assert.equal(calls.length, 0);
+    });
+  });
+
+  it("answers a business that cannot take a payment by sending the customer to the picker", async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    await db.delete(schema.businessSettings);
+
+    try {
+      const { location, warnings } = await posted(formFor(hold));
+
+      assert.equal(location, bookHref({}));
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /the business cannot take one/);
+      assert.equal((await paymentsOf(hold.id)).length, 0);
+    } finally {
+      await seedBusiness(KOLKATA);
+    }
+  });
+});
