@@ -678,3 +678,74 @@ describe("a refusal for every reason the service can give", () => {
   it("uses every notice it has, and none it does not", async () => {
     assert.equal(PAY_NOTICES.length, 6);
 
+    // The six are the provider's six order-failure reasons verbatim, read out of the source that declares
+    // them, because `src/lib` sits below `src/services` and may not import the union it mirrors.
+    const providerSource = stripComments(
+      readSource(join(ROOT, "src", "services", "payments", "provider.ts")),
+    );
+
+    assert.deepEqual(
+      literalsOf(
+        providerSource,
+        "export type OrderFailureReason",
+        "export type OrderFailure =",
+      ).sort(),
+      [...PAY_NOTICES].sort(),
+    );
+
+    // And the mapping this action makes is total over the nine reasons the service can answer with: three
+    // about the hold, which the hold page renders from the row, and six about the payment, which no row
+    // can show.
+    const ordersSource = stripComments(
+      readSource(join(ROOT, "src", "services", "payments", "orders.ts")),
+    );
+    const refusal = ordersSource.slice(
+      ordersSource.indexOf("export type OrderRefusal"),
+      ordersSource.indexOf("export type PlacedOrder"),
+    );
+    const aboutTheHold = literalsOf(
+      ordersSource,
+      "export type OrderRefusal",
+      "export type PlacedOrder",
+    );
+
+    assert.deepEqual(aboutTheHold.sort(), [
+      "hold_ended",
+      "hold_not_found",
+      "price_unavailable",
+    ]);
+    assert.ok(
+      refusal.includes("OrderFailureReason"),
+      "the six payment refusals are not part of the union",
+    );
+    assert.equal(aboutTheHold.length + PAY_NOTICES.length, 9);
+
+    // The action names exactly those three, so a tenth reason would have to be added here too — and
+    // TypeScript would say so first, since `noticeFor` answers a literal union.
+    const action = stripComments(readSource(ACTION_SOURCE));
+    const noticeFor = action.slice(action.indexOf("function noticeFor"));
+
+    for (const reason of aboutTheHold) {
+      assert.ok(
+        noticeFor.includes(`"${reason}"`),
+        `noticeFor does not name ${reason}`,
+      );
+    }
+  });
+});
+
+describe("a form this page could not have sent", () => {
+  beforeEach(reset);
+
+  it("answers an identifier that is not one by sending the customer to the picker", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const forms = [
+      formFor(hold, { holdId: "" }),
+      formFor(hold, { holdId: "haircut" }),
+      formFor(hold, { holdId: hold.id.slice(0, -1) }),
+      formFor(hold, { holdId: `${hold.id}0` }),
+      (() => {
+        const form = formFor(hold);
+
+        form.delete("holdId");
+
