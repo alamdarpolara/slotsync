@@ -84,3 +84,61 @@ const STORED = {
   customerEmail: "zephyrine.quorum@example.com",
   customerPhone: "+919876500011",
 };
+
+const observed = {};
+
+// A hold as the hold path writes one: pending, live against the real clock the action reads, and with no
+// customer yet, because the slot form carries nothing about a person.
+async function addHold(serviceId, overrides = {}) {
+  const [row] = await db
+    .insert(schema.bookings)
+    .values({
+      serviceId,
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+      status: "pending",
+      holdExpiresAt: new Date(Date.now() + 600_000),
+      customerName: null,
+      customerEmail: null,
+      customerPhone: null,
+      ...overrides,
+    })
+    .returning();
+
+  return row;
+}
+
+// A form as the pay step renders one: the hold, the two fields the page fills in from the row, and the
+// three a customer types.
+function formFor(hold, over = {}) {
+  const form = new FormData();
+
+  form.set("holdId", over.holdId ?? hold.id);
+  form.set("serviceId", over.serviceId ?? hold.serviceId);
+  form.set("date", over.date ?? DATE);
+  form.set("customerName", over.customerName ?? TYPED.customerName);
+  form.set("customerEmail", over.customerEmail ?? TYPED.customerEmail);
+  form.set("customerPhone", over.customerPhone ?? TYPED.customerPhone);
+
+  return form;
+}
+
+const paymentsOf = async (bookingId) =>
+  db
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.bookingId, bookingId));
+
+const bookingOf = async (bookingId) => {
+  const [row] = await db
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.id, bookingId));
+
+  return row;
+};
+
+async function reset() {
+  await db.delete(schema.payments);
+  await db.delete(schema.bookings);
+}
