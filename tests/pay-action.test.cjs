@@ -142,3 +142,76 @@ async function reset() {
   await db.delete(schema.payments);
   await db.delete(schema.bookings);
 }
+
+// Every provider call this suite answers, at the boundary `transport.ts` actually uses: the global
+// `fetch`. The action takes no transport and cannot be given one — a form posts one argument, and an
+// action that accepted options would be accepting them from a client — so the seam is the platform's,
+// exactly as it is in production. The bodies come from the same scripts the provider suites use, so what
+// a provider answers with has one source rather than two.
+async function scripted(provider, run) {
+  const script =
+    provider === "stripe" ? createStripeScript() : createRazorpayScript();
+  const calls = [];
+  const original = globalThis.fetch;
+
+  globalThis.fetch = async (url, init = {}) => {
+    const request = {
+      url: String(url),
+      method: init.method ?? "GET",
+      headers: init.headers ?? {},
+      body: typeof init.body === "string" ? init.body : "",
+    };
+
+    calls.push(request);
+
+    // Throws for the two shapes that throw — a timeout and a provider that cannot be reached — which is
+    // what a real fetch does and what `transport.ts` maps.
+    const answer = await script.transport(request);
+
+    return new Response(answer.body, { status: answer.status });
+  };
+
+  try {
+    return await run({ script, calls });
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+// Where the customer is sent, what the response would set, and what the action reported.
+//
+// The action returns nothing on any path, so a return is a failure rather than a case that passed
+// quietly: what arrives instead is Next's own control-flow error, whose digest carries the location.
+async function posted(form, options = {}) {
+  const warnings = [];
+  const reported = console.warn;
+
+  console.warn = (...parts) => warnings.push(parts.join(" "));
+
+  try {
+    const { result, sent } = await inActionScope(
+      {
+        path: options.path ?? "/book",
+        cookieHeader: options.cookieHeader,
+      },
+      async () => {
+        const error = await pay(form).then(
+          () => null,
+          (thrown) => thrown,
+        );
+
+        assert.ok(error !== null, "the action returned instead of redirecting");
+
+        const digest = String(error.digest);
+
+        assert.match(digest, /^NEXT_REDIRECT;/, digest);
+
+        return digest.split(";")[2];
+      },
+    );
+
+    return { location: result, sent: sent.map(cookieOf), warnings };
+  } finally {
+    console.warn = reported;
+  }
+}
