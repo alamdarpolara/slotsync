@@ -215,3 +215,67 @@ async function posted(form, options = {}) {
     console.warn = reported;
   }
 }
+
+// The refusal a response carries, or undefined when it carries only the deletion every response makes.
+function refusalOf(sent, holdId) {
+  const name = paySubmissionCookieName(holdId);
+
+  return sent.find((cookie) => cookie.name === name && cookie.value !== "");
+}
+
+// The deletion a response carries. Every path clears before it decides, so every response has one.
+function deletionOf(sent, holdId) {
+  const name = paySubmissionCookieName(holdId);
+
+  return sent.find((cookie) => cookie.name === name && cookie.value === "");
+}
+
+// Reads a refusal back the way the page will: a second request, arriving with the cookie the first one
+// set, on the path it was scoped to.
+async function readBack(sent, holdId) {
+  const refusal = refusalOf(sent, holdId);
+
+  assert.ok(refusal !== undefined, "the response carried no refusal");
+
+  const { result } = await inActionScope(
+    { path: holdPath(holdId), cookieHeader: replayOf(refusal.raw) },
+    async () => {
+      const { cookies } = require("next/headers");
+
+      return readPaySubmission(await cookies(), holdId);
+    },
+  );
+
+  return result;
+}
+
+// How many times one thing appears, for the cases that claim a module does something in exactly one
+// place: a second copy of a decision is a second way for two paths to disagree about it.
+const countOf = (source, needle) => source.split(needle).length - 1;
+
+// The body of one function, found by brace matching over the source with its comments taken out, so a
+// claim about a function is not a claim about a file. Comments are removed first because this
+// repository's comments contain braces; template placeholders are balanced, so the count survives them.
+function functionBody(source, marker) {
+  const code = stripComments(source);
+  const start = code.indexOf(marker);
+
+  assert.ok(start >= 0, `${marker} is not in the source`);
+
+  const opens = code.indexOf("{", start);
+  let depth = 0;
+
+  for (let index = opens; index < code.length; index += 1) {
+    if (code[index] === "{") {
+      depth += 1;
+    } else if (code[index] === "}") {
+      depth -= 1;
+
+      if (depth === 0) {
+        return code.slice(opens, index + 1);
+      }
+    }
+  }
+
+  assert.fail(`${marker} never closes`);
+}
