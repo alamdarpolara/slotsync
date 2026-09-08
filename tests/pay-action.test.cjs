@@ -956,3 +956,68 @@ describe("what the customer typed comes back to the field they typed it into", (
         cookieHeader: carried,
       });
 
+      assert.equal(ordered.location, holdHref(hold.id));
+      assert.ok(deletionOf(ordered.sent, hold.id) !== undefined);
+      assert.equal(refusalOf(ordered.sent, hold.id), undefined);
+      assert.equal((await paymentsOf(hold.id)).length, 1);
+    });
+
+    await reset();
+
+    // And a cookie this server cannot read is replaced without being reported, because the action never
+    // parses one — reading is the page's half, and a page is where a stale cookie gets noticed.
+    const fresh = await addHold(observed.haircut.id);
+    const junk = await posted(formFor(fresh, { customerPhone: "call me" }), {
+      path: holdPath(fresh.id),
+      cookieHeader: `${paySubmissionCookieName(fresh.id)}=not-json`,
+    });
+
+    assert.deepEqual(
+      junk.warnings.filter((line) => /could not be read/.test(line)),
+      [],
+    );
+    assert.equal(junk.location, holdHref(fresh.id));
+    assert.ok(refusalOf(junk.sent, fresh.id) !== undefined);
+    assert.deepEqual(await readBack(junk.sent, fresh.id), {
+      ...TYPED,
+      customerPhone: "call me",
+      issues: (await readBack(refused.sent, hold.id)).issues,
+    });
+  });
+});
+
+describe("what the action is not", () => {
+  it("returns nothing on any path", () => {
+    // Every case above proves this by behaviour: `posted` fails if the action resolves instead of
+    // throwing Next's redirect. This is the same claim read off the source, so a path added later that
+    // answers a form with a value is caught by a suite that never posts to it.
+    const body = functionBody(
+      readSource(ACTION_SOURCE),
+      "export async function pay",
+    );
+
+    assert.ok(!/\breturn\b/.test(body), body.slice(0, 200));
+    assert.ok(
+      readSource(ACTION_SOURCE).includes("): Promise<void> {"),
+      "the action's signature does not promise nothing",
+    );
+  });
+
+  it("cannot reach the database, and the rule that says so is the linter's", () => {
+    const source = readSource(ACTION_SOURCE);
+
+    assert.ok(
+      !source.includes("@/db"),
+      "the action imports the database layer",
+    );
+
+    const config = readSource(join(ROOT, "eslint.config.mjs"));
+
+    assert.ok(config.includes("slotsync/server-actions"));
+    assert.ok(config.includes("src/app/**/actions/*.ts"));
+    assert.ok(
+      config.includes(
+        "A server action reaches the database through the service layer",
+      ),
+    );
+
