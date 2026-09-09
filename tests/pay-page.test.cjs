@@ -85,3 +85,58 @@ const {
   LIMITED_VALUE,
   PAY_NOTICES,
 } = require("@/lib/links");
+const { paySubmissionCookieName } = require("@/lib/pay-submission");
+
+const KOLKATA = "Asia/Kolkata";
+const INTERVAL = 30;
+const DATE = "2027-06-22";
+const STARTS_AT = new Date("2027-06-22T05:00:00.000Z");
+const ENDS_AT = new Date("2027-06-22T06:00:00.000Z");
+const PRICE = 120000;
+
+// A phone number in the shape the schema refuses and a `tel` field accepts, and a name that is only
+// digits: the pair a browser would let through and this server would not, which is what makes the
+// re-render below a path a customer can actually walk rather than one only a hand-built cookie can.
+const REFUSED = {
+  customerName: "9876500011",
+  customerEmail: "zephyrine@example.com",
+  customerPhone: "call me",
+};
+
+const ACCEPTED = {
+  customerName: "Zephyrine Quorum",
+  customerEmail: "Zephyrine.Quorum@Example.COM",
+  customerPhone: "9876500022",
+};
+
+// The schema's own sentences for those two, pinned here as they are in the action's suite: a page
+// renders them beside their fields, so a paraphrase in either place is a paraphrase a customer reads.
+const NAME_ONLY_DIGITS = "Must be a name, not a string of digits";
+const PHONE_NOT_DIGITS =
+  "Must contain only digits, and the spaces, dashes and parentheses that group them";
+
+const observed = {};
+
+// An order reference, and an amount that is deliberately NOT the service's price. The two are the same
+// number in every row the order path writes, and a case that used equal values could not tell where a
+// control's amount came from: 99999 against a 120000 catalogue price makes the source the only thing
+// that can explain the value.
+const ORDER_ID = "order_paypage_one";
+const ORDER_AMOUNT = 99999;
+
+// A payment row beside a hold, in the state the order path leaves one: claimed, with a reference, and
+// no payment against it yet.
+function addPayment(bookingId, over = {}) {
+  return db
+    .insert(schema.payments)
+    .values({
+      bookingId,
+      provider: "razorpay",
+      providerOrderId: ORDER_ID,
+      amount: ORDER_AMOUNT,
+      currency: "INR",
+      status: "created",
+      ...over,
+    })
+    .returning();
+}
