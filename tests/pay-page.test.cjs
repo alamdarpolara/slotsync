@@ -745,3 +745,67 @@ describe("the six refusals a payment can be answered with", () => {
   });
 });
 
+describe("the contract between the step and the action it posts to", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  // Asserted from the markup on one side and the action's own reads on the other, because the pair is
+  // the contract and each half alone proves nothing: a field rendered that the action never reads is a
+  // value silently dropped, and a value the action reads that no field renders is a submission refused
+  // for something a customer cannot see or correct.
+  it("posts exactly the fields the action reads", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const markup = await markupFor(hold);
+
+    // The pay step's own half of the page, because the card above it holds a second form — the release —
+    // which posts three of the same names to a different action. Counting every input on the page would
+    // count both forms and prove nothing about either.
+    const at = markup.indexOf('aria-labelledby="the-pay-step"');
+
+    assert.ok(at !== -1, "the page rendered no pay step");
+
+    const posted = tagsOf(markup.slice(at), "input")
+      .map((tag) => attributeOf(tag, "name"))
+      .filter((name) => name !== null);
+
+    // Comments stripped, so a name mentioned in a sentence about the form is not counted as a read.
+    const action = stripComments(
+      readSource(join(ROOT, "src", "app", "book", "actions", "pay.ts")),
+    );
+    const read = [
+      ...new Set(
+        [...action.matchAll(/input\.get\("([^"]+)"\)/g)].map(
+          (match) => match[1],
+        ),
+      ),
+    ];
+
+    assert.deepEqual([...posted].sort(), [...read].sort());
+    assert.equal(read.length, 6, "three hidden and three typed");
+  });
+});
+
+// The pay control, as far as a page with no browser can be rendered: its first state, and the fact that
+// nothing it needs is anywhere a customer could edit. What it does in a browser is the decision
+// function's own suite and the checklist a person runs; what it renders before one is here.
+// The third word a hold address can carry. It is not a seventh `pay` word, because `PAY_NOTICES` is the
+// provider's six order-failure reasons verbatim and a case elsewhere asserts the two lists agree: a
+// refusal about how often an address was asked is not a payment outcome, so it travels in a channel of
+// its own and borrows the booking vocabulary's sentence.
+describe("the limiter's own channel", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  const panelOf = (markup) => insideOf(markup, "h2", "id", "the-refusal");
+
+  it("renders the seventh refusal in the same panel as a payment refusal", async () => {
+    const markup = await markupFor(await addHold(observed.haircut.id), {
+      query: "?limited=1",
+    });
+
+    const copy = noticeCopyFor("too_many_attempts");
+
