@@ -198,3 +198,79 @@ function formFor(hold, details) {
 
   return form;
 }
+
+// Posts the form through the real action and answers with the refusal it left in the jar, as a browser
+// would send it back. Warnings are captured rather than printed, because the action reports a refusal
+// and a suite that let it through would fill the run's output with sentences nobody asked to read.
+async function refusedSubmission(hold, details) {
+  const warnings = [];
+  const reported = console.warn;
+
+  console.warn = (...parts) => warnings.push(parts.join(" "));
+
+  try {
+    const { sent } = await inActionScope({ path: holdPath(hold.id) }, () =>
+      // The action answers every path with a redirect, which arrives as a thrown control-flow error
+      // rather than as a return: caught and dropped, because where it went is the action suite's
+      // business and what it left in the jar is this one's.
+      pay(formFor(hold, details)).then(
+        () => null,
+        () => null,
+      ),
+    );
+
+    const written = sent
+      .map(cookieOf)
+      .find(
+        (cookie) =>
+          cookie.name === paySubmissionCookieName(hold.id) &&
+          cookie.value !== "",
+      );
+
+    assert.ok(
+      written !== undefined,
+      `the action left no refusal in the jar; it sent ${sent.length} cookies and warned: ${warnings.join(" | ")}`,
+    );
+
+    return { cookieHeader: replayOf(written.raw), warnings };
+  } finally {
+    console.warn = reported;
+  }
+}
+
+// One field's control, out of the rendered markup.
+function inputFor(markup, name) {
+  const tags = tagsOf(markup, "input").filter(
+    (tag) => attributeOf(tag, "name") === name,
+  );
+
+  assert.equal(tags.length, 1, `${name}: ${tags.length} controls named it`);
+
+  return tags[0];
+}
+
+function labelFor(markup, name) {
+  const tags = tagsOf(markup, "label").filter(
+    (tag) => attributeOf(tag, "for") === `pay-${name}`,
+  );
+
+  assert.equal(tags.length, 1, `${name}: ${tags.length} labels named it`);
+
+  return tags[0];
+}
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(KOLKATA, INTERVAL);
+  observed.haircut = await addService({
+    name: "Page Haircut",
+    durationMinutes: 60,
+    price: PRICE,
+  });
+  // A name longer than a phone is wide, for the case that measures what can push a page sideways.
+  observed.long = await addService({
+    name: "Supercalifragilisticexpialidocious-and-then-some-without-a-single-space-to-break-on",
+    durationMinutes: 60,
+    price: PRICE,
+  });
+});
