@@ -405,3 +405,67 @@ describe("the pay step a live hold renders", () => {
       attributeOf(tag, "datetime"),
     );
 
+    assert.ok(instants.includes(DATE), "the date the slot is on");
+    assert.ok(
+      instants.includes(STARTS_AT.toISOString()),
+      "the instant the slot begins",
+    );
+    assert.ok(
+      instants.includes(ENDS_AT.toISOString()),
+      "the instant the slot ends",
+    );
+    assert.ok(
+      markup.includes("10:30"),
+      "the start as a wall clock where the business is",
+    );
+    assert.ok(markup.includes("11:30"), "the end as one too");
+    // The expiry is an element carrying the instant, not text on its own: a clock a browser cannot
+    // convert and a screen reader cannot read is decoration.
+    const expiry = tagsOf(markup, "time").filter(
+      (tag) =>
+        attributeOf(tag, "datetime") === hold.holdExpiresAt.toISOString(),
+    );
+
+    assert.equal(expiry.length, 1, `${hold.holdExpiresAt.toISOString()}`);
+  });
+
+  it("renders exactly one heading level one", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const markup = await markupFor(hold);
+
+    // One page, one h1: a second would be a second title for the same document, and the outline a
+    // screen reader moves through would start in two places.
+    assert.equal(tagsOf(markup, "h1").length, 1);
+    // And the step is a section of that page with its own heading, not a second page inside the first.
+    assert.equal(tagsOf(markup, "h2").length >= 2, true);
+  });
+
+  it("posts the hold, the service and the date back beside the three fields", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const markup = await markupFor(hold);
+
+    // The action refuses a submission whose own hidden fields are not ones this page could have sent,
+    // so the three are the contract between the render and the post: all of them, from the row.
+    const hidden = tagsOf(markup, "input")
+      .filter((tag) => attributeOf(tag, "type") === "hidden")
+      .map((tag) => [attributeOf(tag, "name"), attributeOf(tag, "value")]);
+
+    assert.deepEqual(Object.fromEntries(hidden), {
+      holdId: hold.id,
+      serviceId: hold.serviceId,
+      date: DATE,
+    });
+
+    // A form rather than a button with a handler, which is what makes the step work with JavaScript off:
+    // two forms on a live hold — the card's release and this one — each with one submit, and one link,
+    // because the way back to the picker is a navigation rather than a submission.
+    assert.equal(tagsOf(markup, "form").length, 2);
+    assert.deepEqual(
+      tagsOf(markup, "button").map((tag) => attributeOf(tag, "type")),
+      ["submit", "submit"],
+    );
+    assert.equal(tagsOf(markup, "a").length, 1);
+    assert.ok(markup.includes("Choose another time"));
+  });
+});
+
