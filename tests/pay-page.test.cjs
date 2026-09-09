@@ -682,3 +682,66 @@ describe("what the page shows back from the row", () => {
 
     // The refusal is the later fact and the one the visitor is looking at: a field showing a stored
     // value beside a sentence about what was just typed would be describing two different submissions.
+    for (const field of PAY_FIELDS) {
+      assert.equal(
+        attributeOf(inputFor(markup, field.name), "value"),
+        REFUSED[field.name],
+      );
+    }
+
+    assert.ok(!markup.includes("Stored Name"));
+    assert.ok(!markup.includes("stored@example.com"));
+  });
+});
+
+describe("the six refusals a payment can be answered with", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  it("renders the sentence for each word the address can carry", async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    assert.equal(PAY_NOTICES.length, 6, PAY_NOTICES.join(", "));
+
+    for (const notice of PAY_NOTICES) {
+      const copy = payNoticeCopyFor(notice);
+      const markup = await markupFor(hold, { query: `?pay=${notice}` });
+
+      assert.ok(markup.includes(copy.title), `${notice}: ${copy.title}`);
+      assert.ok(
+        markup.includes(copy.description),
+        `${notice}: ${copy.description}`,
+      );
+      // The step is still there: a refusal explains the form and does not replace it.
+      assert.equal(tagsOf(markup, "label").length, 3, notice);
+    }
+  });
+
+  it("renders no notice at all for an address that carries nothing", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const plain = await markupFor(hold);
+
+    for (const notice of PAY_NOTICES) {
+      assert.ok(
+        !plain.includes(payNoticeCopyFor(notice).title),
+        `${notice} was rendered unprompted`,
+      );
+    }
+  });
+
+  // A public address arrives from anywhere, and on this page the query is an annotation rather than the
+  // state: an unreadable word is no word, and the hold is still described. What it must not do is
+  // invent a seventh notice, render the six it knows in the wrong place, or refuse to describe a
+  // running hold because of a word it cannot read.
+  it("answers a word it cannot read by rendering the page it would have rendered anyway", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const plain = await markupFor(hold);
+
+    for (const query of ["?pay=banana", "?pay=", "?pay=timeout&pay=refused"]) {
+      assert.equal(await markupFor(hold, { query }), plain, query);
+    }
+  });
+});
+
