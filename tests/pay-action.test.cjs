@@ -1021,3 +1021,49 @@ describe("what the action is not", () => {
       ),
     );
 
+    // And the rule is not a sentence in a config file: it fails the file it names.
+    // Resolved by path rather than by require: eslint's own exports map does not offer its bin, and a
+    // case that could not find the linter would be a case that proved nothing.
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(ROOT, "node_modules", "eslint", "bin", "eslint.js"),
+        "src/app/book/actions/pay.ts",
+      ],
+      { cwd: ROOT, encoding: "utf8" },
+    );
+
+    assert.equal(run.status, 0, run.stdout || run.stderr);
+  });
+
+  it("knows no provider, no endpoint and no wire format", () => {
+    // Both halves of each provider relationship live in one module under src/services/payments, and an
+    // action that named either provider would be a third place a wire fact could drift.
+    const code = stripComments(readSource(ACTION_SOURCE));
+
+    for (const needle of [
+      "razorpay",
+      "stripe",
+      "https://",
+      "api.",
+      "Authorization",
+    ]) {
+      assert.ok(
+        !code.toLowerCase().includes(needle.toLowerCase()),
+        `the action names ${needle}`,
+      );
+    }
+  });
+
+  it("writes the refusal in exactly one place", () => {
+    // Two invalid paths — the action's own parse and the service's, which ran inside the transaction that
+    // wrote the claim — and one handler, so they cannot disagree about what a customer is sent back.
+    const code = stripComments(readSource(ACTION_SOURCE));
+
+    assert.equal(countOf(code, "writePaySubmission("), 1);
+    assert.equal(countOf(code, "clearPaySubmission("), 1);
+    // Declared once and called from the two invalid paths — the action's own parse and the service's,
+    // which ran inside the transaction that wrote the claim.
+    assert.equal(countOf(code, "backToPayStep("), 2);
+  });
+});
