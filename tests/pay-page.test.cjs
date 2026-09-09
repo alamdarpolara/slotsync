@@ -140,3 +140,61 @@ function addPayment(bookingId, over = {}) {
     })
     .returning();
 }
+
+// A hold that is still running, with no details on it — the state every hold the picker makes is in.
+function addHold(serviceId, over = {}) {
+  return addBooking({
+    serviceId,
+    startsAt: STARTS_AT,
+    endsAt: ENDS_AT,
+    status: "pending",
+    holdExpiresAt: new Date(Date.now() + 600_000),
+    customer: null,
+    ...over,
+  });
+}
+
+// The shape a route's searchParams has: one value as a string, a repeated parameter as an array of
+// them. Collapsing a repeated parameter to its last value would be a fixture deciding a question the
+// schema decides, and the case below is about exactly that — an address carrying the same word twice is
+// one this page cannot read.
+const searchParamsOf = (query) => {
+  const params = new URLSearchParams(query.replace(/^\?/, ""));
+  const searchParams = {};
+
+  for (const name of new Set([...params.keys()])) {
+    const all = params.getAll(name);
+
+    searchParams[name] = all.length === 1 ? all[0] : all;
+  }
+
+  return searchParams;
+};
+
+// One render of the hold page for one row, addressed the way a browser addresses it.
+function markupFor(hold, { query = "", cookieHeader } = {}) {
+  return renderedMarkup({
+    path: `${holdPath(hold.id)}${query}`,
+    cookieHeader,
+    render: () =>
+      HoldPage({
+        params: Promise.resolve({ id: hold.id }),
+        searchParams: Promise.resolve(searchParamsOf(query)),
+      }),
+  });
+}
+
+// The three fields of a posted form, plus the two the page fills in from the row.
+function formFor(hold, details) {
+  const form = new FormData();
+
+  form.set("holdId", hold.id);
+  form.set("serviceId", hold.serviceId);
+  form.set("date", DATE);
+
+  for (const field of PAY_FIELDS) {
+    form.set(field.name, details[field.name]);
+  }
+
+  return form;
+}
