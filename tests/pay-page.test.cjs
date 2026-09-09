@@ -343,3 +343,65 @@ describe("the pay step a live hold renders", () => {
         subject: "pay step",
         expectedCount: 6,
       }),
+      6,
+    );
+    assertKeyboardControls(withErrors, visualCss.text, {
+      subject: "pay step with associated errors",
+      expectedCount: 6,
+    });
+  });
+
+  it("labels three fields, and each label names the control it belongs to", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const markup = await markupFor(hold);
+
+    // Three labels and three controls, and the association is by id in both directions: a label whose
+    // `for` names nothing is a label a screen reader reads aloud to no field, and a field no label
+    // names is a field announced as an edit box with no name at all.
+    const labels = tagsOf(markup, "label");
+    const controls = tagsOf(markup, "input").filter(
+      (tag) => attributeOf(tag, "type") !== "hidden",
+    );
+
+    assert.equal(labels.length, 3, labels.join("\n"));
+    assert.equal(controls.length, 3, controls.join("\n"));
+    assert.deepEqual(
+      PAY_FIELDS.map((field) => field.name),
+      ["customerName", "customerEmail", "customerPhone"],
+      "the three fields are the three the action reads",
+    );
+
+    for (const field of PAY_FIELDS) {
+      const label = labelFor(markup, field.name);
+      const control = inputFor(markup, field.name);
+      const id = `pay-${field.name}`;
+
+      assert.equal(attributeOf(control, "id"), id);
+      assert.equal(attributeOf(label, "for"), id);
+      // The label's own text is the label, read out of what the element wraps rather than out of its
+      // opening tag. A placeholder is not one: it disappears the moment somebody types, and this form
+      // renders none at all.
+      const wrapped = insideOf(markup, "label", "for", id);
+
+      assert.ok(wrapped !== null, `${field.name}: the label wraps nothing`);
+      assert.ok(wrapped.includes(field.label), `${field.name}: ${wrapped}`);
+      assert.equal(attributeOf(control, "placeholder"), null);
+      assert.equal(attributeOf(control, "required"), "", "required");
+      assert.equal(attributeOf(control, "autocomplete"), field.autoComplete);
+    }
+  });
+
+  it("shows the price, the slot and the instant the hold ends", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const markup = await markupFor(hold);
+
+    // The price as the formatter renders it, so the step a customer pays at and the card above it
+    // cannot name one service at two prices.
+    assert.ok(markup.includes("₹1,200.00"), "the price");
+    assert.ok(markup.includes("Page Haircut"), "the service");
+    // The slot as a date and two wall clocks, each instant carried by the element that shows it: a time
+    // with no instant behind it is one a browser cannot convert and a screen reader cannot read.
+    const instants = tagsOf(markup, "time").map((tag) =>
+      attributeOf(tag, "datetime"),
+    );
+
