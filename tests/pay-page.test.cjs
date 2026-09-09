@@ -541,3 +541,73 @@ describe("the pay step a hold that has ended does not render", () => {
       captured();
     }
 
+    // Nothing typed reaches the page, and nothing about it is written down either: a cookie holding
+    // three contact details is not opened by a render that has no field to put them in.
+    assert.ok(!markup.includes(ACCEPTED.customerName));
+    assert.ok(!markup.includes(ACCEPTED.customerEmail));
+    assert.deepEqual(lines, []);
+  });
+});
+
+describe("a refused submission coming back", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  it("puts each sentence beside its own field, with the value the visitor typed in it", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const { cookieHeader } = await refusedSubmission(hold, REFUSED);
+    const markup = await markupFor(hold, { cookieHeader });
+
+    // Two of the three were refused, and each is marked two ways: the flag a screen reader announces,
+    // and a pointer at the element carrying the sentence. A summary at the top of the form would be
+    // neither, because it is reachable only by reading past it.
+    for (const [name, message] of [
+      ["customerName", NAME_ONLY_DIGITS],
+      ["customerPhone", PHONE_NOT_DIGITS],
+    ]) {
+      const control = inputFor(markup, name);
+      const describedBy = attributeOf(control, "aria-describedby");
+
+      assert.equal(attributeOf(control, "aria-invalid"), "true", name);
+      assert.equal(describedBy, `pay-${name}-message`, name);
+      // What was typed, verbatim: capitals, spaces and all, because a field that answered with a value
+      // the visitor never wrote would read as though the form had made up its own.
+      assert.equal(attributeOf(control, "value"), REFUSED[name], name);
+
+      // The element the pointer names is the element carrying the sentence, which is the whole of the
+      // association: an id that resolved to nothing would be a flag with no explanation behind it.
+      assert.equal(
+        insideOf(markup, "p", "id", describedBy),
+        message,
+        `${name}: the sentence the field points at`,
+      );
+    }
+
+    // The field nobody refused renders neither attribute, so nothing on the page points at an id that
+    // does not exist and no accepted field announces itself as wrong.
+    const accepted = inputFor(markup, "customerEmail");
+
+    assert.equal(attributeOf(accepted, "aria-invalid"), null);
+    assert.equal(attributeOf(accepted, "aria-describedby"), null);
+    assert.equal(attributeOf(accepted, "value"), REFUSED.customerEmail);
+  });
+
+  it("renders the schema's own sentence rather than one written for the page", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const { cookieHeader } = await refusedSubmission(hold, REFUSED);
+    const markup = await markupFor(hold, { cookieHeader });
+
+    // The paired fact: the sentence is on the page, and the page is not where it was written. A copy of
+    // it inside the component would be a second source for one sentence, and the two would drift the
+    // first time somebody reworded the schema.
+    const sources = [
+      "src/components/book/pay-step.tsx",
+      "src/app/book/hold/[id]/page.tsx",
+      "src/components/book/state-copy.ts",
+    ];
+
+    for (const message of [NAME_ONLY_DIGITS, PHONE_NOT_DIGITS]) {
+      assert.ok(markup.includes(message), message);
+
