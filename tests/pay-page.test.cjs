@@ -611,3 +611,74 @@ describe("a refused submission coming back", () => {
     for (const message of [NAME_ONLY_DIGITS, PHONE_NOT_DIGITS]) {
       assert.ok(markup.includes(message), message);
 
+      for (const relative of sources) {
+        assert.ok(
+          !readSource(join(ROOT, relative)).includes(message),
+          `${relative} holds a copy of the schema's sentence`,
+        );
+      }
+    }
+  });
+
+  it("renders empty fields for a hold nobody has typed into yet", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const markup = await markupFor(hold);
+
+    // The common case, and the one a fixture with a cookie in it would hide: a fresh hold has nothing
+    // stored and nothing refused, so there is nothing to show back and no value attribute at all.
+    for (const field of PAY_FIELDS) {
+      assert.equal(attributeOf(inputFor(markup, field.name), "value"), null);
+      assert.equal(
+        attributeOf(inputFor(markup, field.name), "aria-invalid"),
+        null,
+      );
+    }
+  });
+});
+
+describe("what the page shows back from the row", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  it("fills the three fields from the details a claim stored", async () => {
+    const hold = await addHold(observed.haircut.id, {
+      customer: {
+        name: ACCEPTED.customerName,
+        email: "zephyrine.quorum@example.com",
+        phone: "+919876500022",
+      },
+    });
+    const markup = await markupFor(hold);
+
+    // A visitor sent back to a hold whose order was already claimed finds what they gave rather than
+    // three empty fields asking again — and finds it as the row stores it, folded and normalised,
+    // because that is the value the booking carries.
+    assert.equal(
+      attributeOf(inputFor(markup, "customerName"), "value"),
+      ACCEPTED.customerName,
+    );
+    assert.equal(
+      attributeOf(inputFor(markup, "customerEmail"), "value"),
+      "zephyrine.quorum@example.com",
+    );
+    assert.equal(
+      attributeOf(inputFor(markup, "customerPhone"), "value"),
+      "+919876500022",
+    );
+  });
+
+  it("shows what was typed rather than what was stored, when both exist", async () => {
+    const hold = await addHold(observed.haircut.id, {
+      customer: {
+        name: "Stored Name",
+        email: "stored@example.com",
+        phone: "+919876500099",
+      },
+    });
+    const { cookieHeader } = await refusedSubmission(hold, REFUSED);
+    const markup = await markupFor(hold, { cookieHeader });
+
+    // The refusal is the later fact and the one the visitor is looking at: a field showing a stored
+    // value beside a sentence about what was just typed would be describing two different submissions.
