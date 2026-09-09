@@ -274,3 +274,72 @@ before(async () => {
     price: PRICE,
   });
 });
+
+after(close);
+
+describe("the pay step a live hold renders", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  it("meets built-CSS contrast and keyboard focus checks for every pay control", async () => {
+    const hold = await addHold(observed.haircut.id);
+    const plain = await markupFor(hold);
+    const refused = await refusedSubmission(hold, REFUSED);
+    const withErrors = await markupFor(hold, {
+      cookieHeader: refused.cookieHeader,
+    });
+    const textPairs = [
+      {
+        label: "page text",
+        foreground: "--foreground",
+        background: "--background",
+      },
+      {
+        label: "card title and values",
+        foreground: "--card-foreground",
+        background: "--card",
+      },
+      {
+        label: "helper text",
+        foreground: "--muted-foreground",
+        background: "--card",
+      },
+      {
+        label: "field labels",
+        foreground: "--foreground",
+        background: "--card",
+      },
+      {
+        label: "input values",
+        foreground: "--foreground",
+        background: "--card",
+      },
+      {
+        label: "error text",
+        foreground: "--destructive",
+        background: "--card",
+      },
+      {
+        label: "submit button",
+        foreground: "--primary-foreground",
+        background: "--primary",
+      },
+    ];
+    const nonTextPairs = [
+      { label: "input border", foreground: "--input", background: "--card" },
+      {
+        label: "focus ring on card",
+        foreground: "--ring",
+        background: "--card",
+      },
+    ];
+
+    assertTextPairs(visualCss.palettes, textPairs, "pay step");
+    assertNonTextPairs(visualCss.palettes, nonTextPairs, "pay step");
+    assert.equal(
+      assertKeyboardControls(plain, visualCss.text, {
+        subject: "pay step",
+        expectedCount: 6,
+      }),
