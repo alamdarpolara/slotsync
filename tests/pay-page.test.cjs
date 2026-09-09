@@ -469,3 +469,75 @@ describe("the pay step a live hold renders", () => {
   });
 });
 
+describe("the pay step a hold that has ended does not render", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  // The claim the expired state rests on: a hold that has ended has nothing to pay for, so the page
+  // renders no control at all — not a disabled one, not a hidden one, and not a form whose submit would
+  // be answered by a refusal the visitor had no way to foresee.
+  it("renders the ended state and zero form controls", async () => {
+    const hold = await addHold(observed.haircut.id, {
+      holdExpiresAt: new Date(Date.now() - 60_000),
+    });
+    const markup = await markupFor(hold);
+
+    assert.ok(
+      markup.includes("That hold has ended"),
+      "the sentence for the row",
+    );
+
+    for (const name of [
+      "form",
+      "input",
+      "button",
+      "select",
+      "textarea",
+      "label",
+    ]) {
+      assert.deepEqual(tagsOf(markup, name), [], `<${name}> on an ended hold`);
+    }
+
+    // And the way back is still a link, which is not a form control and survives a reload.
+    assert.ok(markup.includes("Choose another time"), "the way back");
+  });
+
+  it("renders no payment notice beside a hold that has ended", async () => {
+    const hold = await addHold(observed.haircut.id, {
+      holdExpiresAt: new Date(Date.now() - 60_000),
+    });
+
+    // An ended hold has one sentence and the row is its source. A payment word beside it would be a
+    // second answer to one question, from a source that cannot notice the hold coming back.
+    const plain = await markupFor(hold);
+    const annotated = await markupFor(hold, { query: "?pay=timeout" });
+
+    assert.equal(annotated, plain);
+    assert.ok(!annotated.includes(payNoticeCopyFor("timeout").title));
+  });
+
+  it("opens no cookie for a hold it renders no fields for", async () => {
+    const hold = await addHold(observed.haircut.id, {
+      holdExpiresAt: new Date(Date.now() - 60_000),
+    });
+    const submission = {
+      ...ACCEPTED,
+      issues: [{ field: "customerPhone", message: PHONE_NOT_DIGITS }],
+    };
+    const { encodePaySubmission } = require("@/lib/pay-submission");
+    const cookieHeader = `${paySubmissionCookieName(hold.id)}=${encodeURIComponent(encodePaySubmission(submission))}`;
+
+    const warnings = [];
+    const lines = [];
+    const captured = captureConsole(warnings, lines);
+
+    let markup;
+
+    try {
+      markup = await markupFor(hold, { cookieHeader });
+    } finally {
+      captured();
+    }
+
