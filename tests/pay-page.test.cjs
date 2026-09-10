@@ -1297,3 +1297,72 @@ describe("the page at 360px", () => {
     const tooWide = [];
     const examined = [];
 
+    for (const name of names) {
+      for (const block of declarationsFor(css, name)) {
+        for (const declaration of block.split(";")) {
+          const at = declaration.indexOf(":");
+
+          if (at === -1) {
+            continue;
+          }
+
+          const property = declaration.slice(0, at).trim();
+          const value = declaration.slice(at + 1).trim();
+
+          if (!FORCED.includes(property)) {
+            continue;
+          }
+
+          examined.push(`${name} → ${property}: ${value}`);
+
+          const px = pxOf(value, css);
+
+          if (px === null) {
+            unresolvable.push(`${name} → ${property}: ${value}`);
+          } else if (px > VIEWPORT_PX) {
+            tooWide.push(`${name} → ${property}: ${value} = ${px}px`);
+          }
+        }
+      }
+    }
+
+    // Non-vacuity first, because it is the one way a measurement like this fails silently: a lookup that
+    // matched nothing would report nothing too wide. So the case says what it looked at, and insists the
+    // width the three fields are given was among it — read out of the list rather than compared against a
+    // spelling of it, so that this assertion survives the class being renamed instead of being the thing
+    // that has to be updated when it is.
+    assert.ok(examined.length > 0, "no width declaration was examined at all");
+
+    const ownWidth = examined.filter((entry) => entry.startsWith("w-full"));
+
+    assert.deepEqual(
+      ownWidth,
+      ["w-full → width: 100%"],
+      `the fields' own width, among ${examined.length} examined`,
+    );
+
+    // A length utility resolves through this variable, so a stylesheet that never sets it would turn
+    // every one of them into an unresolvable width and the case would fail on a build nobody broke.
+    assert.equal(
+      customPropertyOf(css, "--spacing"),
+      ".25rem",
+      "the theme's spacing scale is not what a length utility is read against",
+    );
+
+    assert.deepEqual(unresolvable, [], "widths this case could not resolve");
+    assert.deepEqual(tooWide, [], `wider than ${VIEWPORT_PX}px`);
+  });
+
+  it("lets the values with no length limit shrink and break", async (t) => {
+    const paths = stylesheetsUnder(join(ROOT, ".next", "static"));
+
+    if (paths.length === 0) {
+      t.skip("no built CSS under .next/static — run npm run build first");
+
+      return;
+    }
+
+    const css = paths.map((path) => readFileSync(path, "utf8")).join("\n");
+    const hold = await addHold(observed.long.id);
+    const markup = await markupFor(hold);
+
