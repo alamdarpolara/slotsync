@@ -882,3 +882,74 @@ describe("the limiter's own channel", () => {
     assert.ok(markup.includes(holdCopyFor("lapsed").title));
   });
 });
+
+describe("the pay control a hold with an order renders", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  const heldWithAnOrder = async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    await addPayment(hold.id);
+
+    return hold;
+  };
+
+  it("renders one control, waiting on a script, and says so in words", async () => {
+    const markup = await markupFor(await heldWithAnOrder());
+
+    const buttons = tagsOf(markup, "button").filter((tag) =>
+      tag.includes("data-pay-control"),
+    );
+
+    assert.equal(buttons.length, 1, "the page rendered more than one control");
+
+    const [button] = buttons;
+
+    // Disabled rather than absent, and saying why: a control that appears once a script arrives moves
+    // everything under it, and one that is enabled before then is a button that does nothing when
+    // pressed. Both halves of that are the requirement, so both are asserted.
+    assert.ok(attributeOf(button, "disabled") !== null, "the control is live");
+    assert.equal(attributeOf(button, "type"), "button");
+    assert.equal(
+      insideOf(markup, "button", "data-pay-control", ""),
+      PAY_CONTROL.loading,
+    );
+    // No sentence yet, because nothing has failed: a page that announced a problem on arrival would be
+    // training a customer to ignore the one that matters.
+    assert.ok(
+      !markup.includes("data-pay-control-message"),
+      "the control rendered a message before anything happened",
+    );
+    assertKeyboardControls(markup, visualCss.text, {
+      subject: "pay step with disabled waiting control",
+      expectedCount: 7,
+    });
+  });
+
+  // The amount a customer is charged has to be the one the page rendered from the row, and the way a
+  // page could fail that is by taking it from somewhere a customer can reach: a field they typed into, a
+  // hidden input they could edit, a button's own value. Three assertions, and the fixture is built so
+  // that the first of them can only pass if the source is the payment row.
+  it("carries no amount a customer could change, and shows the catalogue price beside it", async () => {
+    const hold = await heldWithAnOrder();
+    const markup = await markupFor(hold);
+    const page = await readHoldPage(readHoldId(hold.id), {
+      now: new Date(),
+      onUnformattablePrice: () => {},
+    });
+
+    // The card still shows what the catalogue says, formatted the way the picker formats it.
+    assert.equal(page.checkout.amount, ORDER_AMOUNT);
+    assert.notEqual(
+      ORDER_AMOUNT,
+      page.hold.price,
+      "the fixture stopped being able to tell the two sources apart",
+    );
+    assert.ok(
+      markup.includes(formatPrice(page.hold.price, page.hold.currency)),
+      "the page rendered no price",
+    );
+
