@@ -160,3 +160,75 @@ describe("what a refused submission carries", () => {
     const { cookie: secured } = await written({ secure: true });
     const { cookie: plain } = await written({ secure: false });
 
+    for (const attribute of ["HttpOnly", "SameSite=strict"]) {
+      assert.ok(
+        secured.attributes.includes(attribute),
+        `${attribute} is missing: ${JSON.stringify(secured.attributes)}`,
+      );
+    }
+
+    assert.ok(secured.attributes.includes("Secure"));
+    // Asked for and not given, rather than always on: over plain http in development a secure cookie
+    // never arrives, and a form that forgets what was typed is a much harder fault to see than a flag.
+    assert.ok(!plain.attributes.includes("Secure"));
+  });
+
+  it("shortens a value longer than the limit and keeps the sentence", async () => {
+    // The schemas bound a value they accept and not one they refuse, and a refused value is what is
+    // stored here. A browser drops a cookie too big to store without saying so, and the customer would
+    // get an empty form with no message on it — so the values are shortened and the message is not.
+    const submission = {
+      ...SUBMISSION,
+      customerName: "n".repeat(PAY_SUBMISSION_VALUE_LIMIT + 400),
+    };
+    const { wire } = await written({ submission });
+    const read = await readBack(replayOf(wire));
+
+    assert.equal(read.customerName.length, PAY_SUBMISSION_VALUE_LIMIT);
+    assert.deepEqual(read.issues, SUBMISSION.issues);
+  });
+
+  it("deletes with the path it was set on", async () => {
+    const { sent } = await inActionScope({ path: holdPath(HOLD) }, async () => {
+      const { cookies } = require("next/headers");
+
+      clearPaySubmission(await cookies(), HOLD);
+    });
+
+    assert.equal(sent.length, 1, JSON.stringify(sent));
+
+    const deleted = cookieOf(sent[0]);
+
+    assert.equal(deleted.name, paySubmissionCookieName(HOLD));
+    assert.equal(deleted.value, "");
+    // Without the path a browser matches the deletion against the request's own path and the cookie
+    // survives the call that was meant to remove it.
+    assert.ok(
+      deleted.attributes.includes(`Path=${holdPath(HOLD)}`),
+      JSON.stringify(deleted.attributes),
+    );
+    assert.ok(
+      deleted.attributes.some((attribute) =>
+        attribute.startsWith("Expires=Thu, 01 Jan 1970"),
+      ),
+      JSON.stringify(deleted.attributes),
+    );
+  });
+});
+
+describe("a cookie this server did not write", () => {
+  it("is dropped rather than rendered, and reported once", async () => {
+    for (const value of [
+      "not json at all",
+      "%7B%22customerName%22",
+      JSON.stringify([]),
+      JSON.stringify(null),
+      JSON.stringify({ customerName: "a", customerEmail: "b" }),
+      JSON.stringify({ ...SUBMISSION, issues: [{ field: "customerPhone" }] }),
+      JSON.stringify({ ...SUBMISSION, issues: ["customerPhone"] }),
+    ]) {
+      const warnings = [];
+      const reported = console.warn;
+
+      console.warn = (...parts) => warnings.push(parts.join(" "));
+
