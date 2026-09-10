@@ -1157,3 +1157,75 @@ function declarationsFor(css, name) {
     "g",
   );
   const blocks = [];
+
+  for (
+    let match = pattern.exec(css);
+    match !== null;
+    match = pattern.exec(css)
+  ) {
+    blocks.push(match[1]);
+  }
+
+  return blocks;
+}
+
+// What a custom property is set to in the stylesheet, read from it rather than assumed: `--spacing` is
+// the number every Tailwind length utility is built on, and a case that invented it would be measuring
+// against a theme this build does not have.
+function customPropertyOf(css, name) {
+  const found = new RegExp(
+    `(^|[{;\\s])${name.replace(/-/g, "\\-")}:([^;]*);`,
+  ).exec(css);
+
+  return found === null ? null : found[2].trim();
+}
+
+// What a value means in pixels at this viewport, or null for one this case cannot resolve — which is a
+// failure rather than a pass, because an unresolvable width is a width nobody has looked at.
+function pxOf(value, css) {
+  const relative =
+    /^(?:auto|none|inherit|initial|unset|min-content|max-content|fit-content)$/;
+
+  if (relative.test(value)) {
+    return 0;
+  }
+
+  // `calc(var(--spacing) * 4)` is how a length utility arrives in built CSS rather than as a literal,
+  // so the variable has to be read before the arithmetic means anything. A variable the stylesheet does
+  // not set resolves to null and fails, which is the point: guessing a theme value here would be the
+  // same mistake as guessing a width.
+  const multiplied = /^calc\(var\((--[\w-]+)\)\s*\*\s*(-?[\d.]+)\)$/.exec(
+    value,
+  );
+
+  if (multiplied !== null) {
+    const setTo = customPropertyOf(css, multiplied[1]);
+    const px = setTo === null ? null : pxOf(setTo, css);
+
+    return px === null ? null : px * Number(multiplied[2]);
+  }
+
+  const variable = /^var\((--[\w-]+)\)$/.exec(value);
+
+  if (variable !== null) {
+    const setTo = customPropertyOf(css, variable[1]);
+
+    return setTo === null ? null : pxOf(setTo, css);
+  }
+
+  const percentage = /^(-?[\d.]+)%$/.exec(value);
+
+  if (percentage !== null) {
+    const amount = Number(percentage[1]);
+
+    return amount <= 100 ? 0 : null;
+  }
+
+  const length = /^(-?[\d.]+)(px|rem|vw|vh)?$/.exec(value);
+
+  if (length === null) {
+    return null;
+  }
+
+  const amount = Number(length[1]);
+
