@@ -1229,3 +1229,71 @@ function pxOf(value, css) {
 
   const amount = Number(length[1]);
 
+  switch (length[2]) {
+    case "rem":
+      return amount * REM_PX;
+    case "vw":
+      return (amount / 100) * VIEWPORT_PX;
+    case "vh":
+      // A height unit in a width declaration is a mistake worth failing on rather than resolving.
+      return null;
+    default:
+      return amount;
+  }
+}
+
+describe("the page at 360px", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  // No browser exists in the suite, so this is what can be measured without one: every utility the
+  // markup actually uses, looked up in the CSS the build actually produced, and asked what width it
+  // forces. The claim is the one a visitor makes by turning their phone sideways and back: nothing on
+  // this page is wider than the page.
+  it("forces no box wider than the viewport, measured from the built CSS", async (t) => {
+    const paths = stylesheetsUnder(join(ROOT, ".next", "static"));
+
+    if (paths.length === 0) {
+      // `npm run ci` builds before it tests, so the stylesheet is there in a gate; a suite run on its
+      // own against a checkout that has never been built has nothing to measure against, and saying so
+      // is honest where inventing a width would not be.
+      t.skip("no built CSS under .next/static — run npm run build first");
+
+      return;
+    }
+
+    const css = paths.map((path) => readFileSync(path, "utf8")).join("\n");
+
+    // One fact about how this measurement was built, because it cost a phantom rule to learn it: the
+    // build's content scan reads `tests/` as well as `src/`, so a utility class spelled out in a
+    // comment or an assertion down here arrives as a rule in the stylesheet this case then measures.
+    // That cannot flatter the verdict — the list of utilities comes from the rendered markup, never
+    // from the sheet, so a rule no element carries is never asked what it forces — but it does add
+    // noise to the thing being read, and an arbitrary-value width written in prose here would show up
+    // as a rule nobody can account for. Hence: no utility is spelled out in this file except the one
+    // the source itself uses and the case has to name.
+
+    // The adversarial page: the longest service name in the catalogue, three fields filled from a
+    // refusal, and a sentence beside two of them.
+    const hold = await addHold(observed.long.id);
+    const { cookieHeader } = await refusedSubmission(hold, REFUSED);
+    const markup = await markupFor(hold, { cookieHeader });
+
+    const names = new Set();
+
+    for (const tag of markup.match(/<[a-z][^>]*>/g) ?? []) {
+      const classes = attributeOf(tag, "class");
+
+      for (const name of decodedClassesOf(classes ?? "")) {
+        if (name !== "" && !ABOVE_THE_VIEWPORT.test(name)) {
+          names.add(name);
+        }
+      }
+    }
+
+    const unresolvable = [];
+    const tooWide = [];
+    const examined = [];
+
