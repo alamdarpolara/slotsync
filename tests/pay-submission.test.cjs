@@ -90,3 +90,73 @@ async function readBack(setCookie, holdId = HOLD) {
 
   return result;
 }
+
+describe("what a refused submission carries", () => {
+  it("comes back out of a response as the three values that went in", async () => {
+    const { wire } = await written();
+
+    assert.deepEqual(await readBack(replayOf(wire)), SUBMISSION);
+  });
+
+  it("carries the values as typed, not as parsed", async () => {
+    // The parse lowercases an address and turns a bare national number into E.164. A field that showed
+    // a customer either of those would be showing them something they never wrote — and for the refusal
+    // this cookie carries, the parse produced no value at all.
+    const submission = {
+      ...SUBMISSION,
+      customerEmail: "Asha@Example.COM",
+      customerPhone: "98765 43210",
+    };
+    const { wire } = await written({ submission });
+
+    assert.deepEqual(await readBack(replayOf(wire)), {
+      ...submission,
+      issues: SUBMISSION.issues,
+    });
+  });
+
+  it("is addressed to one hold and read by no other", async () => {
+    // Two tabs on two holds are two refusals, and one overwriting the other would leave a customer
+    // looking at a name they typed into a different form.
+    const mine = await written();
+    const theirs = await written({ holdId: OTHER_HOLD });
+
+    assert.equal(mine.cookie.name, paySubmissionCookieName(HOLD));
+    assert.equal(theirs.cookie.name, paySubmissionCookieName(OTHER_HOLD));
+    assert.notEqual(mine.cookie.name, theirs.cookie.name);
+
+    // Arriving with one hold's cookie and asking for another's is what a second tab does.
+    assert.equal(await readBack(replayOf(mine.wire), OTHER_HOLD), null);
+  });
+
+  it("is scoped to the hold's own path", async () => {
+    const { cookie } = await written();
+
+    assert.ok(
+      cookie.attributes.includes(`Path=${holdPath(HOLD)}`),
+      JSON.stringify(cookie.attributes),
+    );
+    assert.ok(
+      !cookie.attributes.some((attribute) => attribute === "Path=/book"),
+      "the cookie rides along with every request the booking surface makes",
+    );
+  });
+
+  it("expires within five minutes, and sooner than the hold it belongs to", async () => {
+    const { cookie } = await written();
+
+    assert.equal(PAY_SUBMISSION_MAX_AGE_SECONDS, 300);
+    assert.ok(
+      cookie.attributes.includes(`Max-Age=${PAY_SUBMISSION_MAX_AGE_SECONDS}`),
+      JSON.stringify(cookie.attributes),
+    );
+    assert.ok(
+      cookie.attributes.some((attribute) => attribute.startsWith("Expires=")),
+      "a cookie with no absolute expiry is a session cookie, and a session outlives a hold",
+    );
+  });
+
+  it("is protected by every attribute that protects a cookie holding contact details", async () => {
+    const { cookie: secured } = await written({ secure: true });
+    const { cookie: plain } = await written({ secure: false });
+
