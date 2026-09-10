@@ -1366,3 +1366,75 @@ describe("the page at 360px", () => {
     const hold = await addHold(observed.long.id);
     const markup = await markupFor(hold);
 
+    // The two utilities the argument rests on have to mean what it says they mean, in the CSS the build
+    // produced: a class that stopped being generated would otherwise pass every assertion below while
+    // the page scrolled sideways.
+    for (const [name, declaration] of [
+      ["min-w-0", "min-width:0"],
+      ["break-words", "overflow-wrap:break-word"],
+      ["w-full", "width:100%"],
+    ]) {
+      const blocks = declarationsFor(css, name);
+
+      assert.ok(blocks.length > 0, `${name} is not in the built CSS`);
+      assert.ok(
+        blocks.some((block) => block.replace(/\s/g, "").includes(declaration)),
+        `${name} does not declare ${declaration}`,
+      );
+    }
+
+    // A grid column's minimum is its content unless something says otherwise, so the one value on this
+    // page with no length limit — a service name, which an owner writes — has to be allowed to shrink
+    // and given somewhere to break.
+    const name = tagsOf(markup, "dd").find((tag) =>
+      tag.includes("font-medium"),
+    );
+
+    assert.ok(name !== undefined, "the service name is not in a dd");
+
+    for (const utility of ["min-w-0", "break-words"]) {
+      assert.ok(
+        (attributeOf(name, "class") ?? "").split(/\s+/).includes(utility),
+        `the service name cannot ${utility}`,
+      );
+    }
+
+    // And each field is as wide as its column and no wider, which is the primitive's own doing: a
+    // control that kept its intrinsic size would be the one thing on this page a browser cannot shrink.
+    for (const field of PAY_FIELDS) {
+      const classes = (
+        attributeOf(inputFor(markup, field.name), "class") ?? ""
+      ).split(/\s+/);
+
+      assert.ok(classes.includes("w-full"), `${field.name} is not w-full`);
+      assert.ok(classes.includes("min-w-0"), `${field.name} has no min-w-0`);
+    }
+
+    // No inline style anywhere on the page, because a width written into the markup would be a width
+    // this case had not measured.
+    assert.ok(!markup.includes('style="'), "an inline style reached the page");
+  });
+});
+
+// Every line the page could write while it renders, captured so a case can assert on the silence.
+// Warnings are kept apart from the rest because the action's suite counts them, and a render that
+// warned is a render that said something.
+function captureConsole(warnings, lines) {
+  const reported = {
+    warn: console.warn,
+    error: console.error,
+    log: console.log,
+    info: console.info,
+  };
+
+  console.warn = (...parts) => warnings.push(parts.join(" "));
+  console.error = (...parts) => lines.push(parts.join(" "));
+  console.log = (...parts) => lines.push(parts.join(" "));
+  console.info = (...parts) => lines.push(parts.join(" "));
+
+  return () => {
+    for (const [name, original] of Object.entries(reported)) {
+      console[name] = original;
+    }
+  };
+}
