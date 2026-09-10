@@ -953,3 +953,66 @@ describe("the pay control a hold with an order renders", () => {
       "the page rendered no price",
     );
 
+    // And the chargeable amount is in no control at all: not a value, not text, not a hidden field.
+    for (const tag of [
+      ...tagsOf(markup, "input"),
+      ...tagsOf(markup, "button"),
+    ]) {
+      assert.notEqual(
+        attributeOf(tag, "value"),
+        String(ORDER_AMOUNT),
+        `${tag.slice(0, 80)} carries the amount`,
+      );
+      assert.ok(
+        !tag.includes(String(ORDER_AMOUNT)),
+        `${tag.slice(0, 80)} names the amount`,
+      );
+    }
+
+    // The half a render cannot show: what the component hands the provider's constructor. Asserted over
+    // the source, with comments stripped so a sentence mentioning a property is not read as one using
+    // it, and against the prop the server gave it rather than anything read back in the browser.
+    const control = stripComments(
+      readSource(join(ROOT, "src", "components", "book", "pay-control.tsx")),
+    );
+
+    assert.match(control, /amount: checkout\.amount,/);
+    assert.match(control, /currency: checkout\.currency,/);
+    assert.match(control, /order_id: checkout\.orderId,/);
+    assert.match(control, /key: checkout\.keyId,/);
+    // One object literal handed to a constructor, so there is no second place an amount could come from.
+    assert.equal(control.match(/new Razorpay\(/g).length, 1);
+  });
+
+  // What the control can say, read off the page it is on. The component renders two things — a sentence
+  // and a button label — and both come from a table `tests/checkout-script.test.cjs` reads word by word.
+  // So the card holding the control should carry exactly one piece of copy and no prose of its own, and
+  // a sentence written into the component instead of the table would arrive here as a word no case read.
+  it("puts no prose in its own card that the copy table does not hold", async () => {
+    const markup = await markupFor(await heldWithAnOrder());
+
+    assert.ok(
+      markup.includes(PAY_CONTROL.loading),
+      "the control rendered no label from the table",
+    );
+
+    // The control's own card, found by its anchor and the card that opens before it. Two guards make the
+    // slice honest: the card has to open before the control's own tag, so this cannot pick up a card that
+    // starts further down the page, and the slice runs to the end of the markup because the control is
+    // the last thing this page renders — which keeps its own opening tag inside the slice, where a
+    // half-read tag would survive the strip below as prose.
+    const at = markup.indexOf("data-pay-control");
+
+    assert.ok(at !== -1, "the page rendered no control");
+
+    // Matched as an opening tag rather than found by searching backwards for a `<`, because a card's own
+    // class list is full of Tailwind arbitrary values and a backwards search lands inside one of them.
+    const controlTag = markup.lastIndexOf("<", at);
+    const cardStart = markup.lastIndexOf('<div data-slot="card"', controlTag);
+
+    assert.ok(cardStart !== -1, "the control is not inside a card");
+    assert.ok(
+      cardStart < controlTag,
+      "the card this found opens after the control it is supposed to hold",
+    );
+
