@@ -232,3 +232,67 @@ describe("a cookie this server did not write", () => {
 
       console.warn = (...parts) => warnings.push(parts.join(" "));
 
+      let read;
+
+      try {
+        read = await readBack(onTheWire(paySubmissionCookieName(HOLD), value));
+      } finally {
+        console.warn = reported;
+      }
+
+      assert.equal(read, null, value);
+      assert.equal(warnings.length, 1, value);
+      assert.match(warnings[0], /could not be read/, value);
+      assert.ok(
+        warnings[0].includes(HOLD),
+        "the report does not name the hold",
+      );
+      // The report names the hold and nothing else: a cookie this server cannot read is a cookie whose
+      // contents it has not parsed, so there is no value it could name even by accident.
+      assert.ok(!warnings[0].includes("आशा"), value);
+    }
+  });
+
+  it("says nothing at all when there is no cookie", async () => {
+    const warnings = [];
+    const reported = console.warn;
+
+    console.warn = (...parts) => warnings.push(parts.join(" "));
+
+    let read;
+
+    try {
+      read = await inActionScope({ path: holdPath(HOLD) }, async () => {
+        const { cookies } = require("next/headers");
+
+        return readPaySubmission(await cookies(), HOLD);
+      });
+    } finally {
+      console.warn = reported;
+    }
+
+    assert.equal(read.result, null);
+    assert.deepEqual(warnings, []);
+  });
+
+  it("keeps a key nobody wrote out of the page", async () => {
+    // A cookie is a value a client sends, so the shape that reaches a page is the shape this module
+    // rebuilds rather than the shape that arrived.
+    const withExtras = JSON.stringify({
+      ...SUBMISSION,
+      issues: [{ ...SUBMISSION.issues[0], severity: "critical" }],
+      admin: true,
+    });
+
+    assert.deepEqual(decodePaySubmission(withExtras), SUBMISSION);
+  });
+
+  it("round-trips through the codec without a request in front of it", async () => {
+    // The codec is a pure function so that this much can be proved without a scope, a database or a
+    // framework: everything above is about the wire, and this is about the shape.
+    assert.deepEqual(decodePaySubmission(encodePaySubmission(SUBMISSION)), {
+      ...SUBMISSION,
+    });
+    assert.equal(decodePaySubmission(""), null);
+  });
+});
