@@ -1016,3 +1016,70 @@ describe("the pay control a hold with an order renders", () => {
       "the card this found opens after the control it is supposed to hold",
     );
 
+    // Every word the card can put in front of a customer, with the table's own words removed. What is
+    // left has to be nothing: no sentence, no label, no stray text node. Inline scripts go first — the
+    // control is the last element on the page, so the slice to the end also takes Next's form-replay
+    // script, which is code a customer never reads and would otherwise arrive here as prose.
+    const text = markup
+      .slice(cardStart)
+      .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&[a-z#0-9]+;/gi, " ");
+    const table = Object.values(PAY_CONTROL).join(" ");
+    const left = text
+      .split(/\s+/)
+      .filter((word) => word !== "" && !table.includes(word));
+
+    assert.deepEqual(
+      left,
+      [],
+      "the control's card carries words no table holds",
+    );
+  });
+});
+
+describe("what the page writes down while it renders", () => {
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  it("puts no stored contact value into a log line", async () => {
+    const hold = await addHold(observed.haircut.id, {
+      customer: {
+        name: "Zephyrine Quorum",
+        email: "zephyrine.quorum@example.com",
+        phone: "+919876500022",
+      },
+    });
+
+    const warnings = [];
+    const lines = [];
+    const stop = captureConsole(warnings, lines);
+
+    try {
+      // Both renders: one showing the stored values back in its fields, and one carrying a refusal with
+      // three typed values in a cookie.
+      await markupFor(hold);
+      await markupFor(hold, {
+        cookieHeader: await refusedSubmission(hold, REFUSED).then(
+          (refusal) => refusal.cookieHeader,
+        ),
+      });
+    } finally {
+      stop();
+    }
+
+    const written = [...warnings, ...lines].join("\n");
+
+    for (const value of [
+      "Zephyrine Quorum",
+      "zephyrine.quorum@example.com",
+      "+919876500022",
+      ...Object.values(REFUSED),
+    ]) {
+      assert.ok(!written.includes(value), `${value} reached a log line`);
+    }
+  });
+});
+
