@@ -1083,3 +1083,77 @@ describe("what the page writes down while it renders", () => {
   });
 });
 
+// The width a phone has, and the size a rem is in a browser that has not been told otherwise.
+const VIEWPORT_PX = 360;
+const REM_PX = 16;
+
+// The declarations that can force a box wider than the viewport it is in. A maximum is not among them:
+// `max-width` can only make a box narrower, which is why `max-w-md` is the card's cap and not a risk.
+const FORCED = ["width", "min-width", "flex-basis"];
+
+// Variants that cannot apply at this viewport, because every one of them is a minimum width above it.
+// Skipping them is not a simplification that flatters the markup: at 360px a browser does not apply
+// them either, and reading `sm:w-auto` as a width would be reading a rule that is not in effect.
+const ABOVE_THE_VIEWPORT = /^(?:sm|md|lg|xl|2xl):/;
+
+function stylesheetsUnder(directory) {
+  const found = [];
+
+  if (!existsSync(directory)) {
+    return found;
+  }
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const at = join(directory, entry.name);
+
+    if (entry.isDirectory()) {
+      found.push(...stylesheetsUnder(at));
+    } else if (entry.name.endsWith(".css")) {
+      found.push(at);
+    }
+  }
+
+  return found;
+}
+
+// The characters a regular expression reads as itself rather than as a literal.
+const REGEX_SPECIAL = /[.*+?^${}()|[\]\\]/g;
+
+// The selector a class arrives as in built CSS: Tailwind escapes every character that is not part of a
+// plain name, so an arbitrary-value class — the family a hard-coded width arrives in, brackets around a
+// length — is written with a backslash before each of those brackets.
+//
+// Two escapes and both are needed — Tailwind's backslash, then the regular expression's — and getting
+// only the first right is the bug this function was written against: the pattern then matches nothing at
+// all for that family, so a case escaping once reported no box too wide on a page whose form was forced
+// 500 pixels wide. The negative control below is why that was found rather than shipped.
+//
+// No utility is spelled out in this comment, or anywhere in this file. Tailwind's content scan reads
+// `tests/` as well as `src/`, so a class named in a sentence arrives as a rule in the stylesheet this
+// case then measures — harmless to the verdict, because the utilities are listed from the rendered
+// markup and not from the sheet, but noise in the thing being read.
+const escapedSelectorOf = (name) =>
+  name.replace(
+    /[^A-Za-z0-9_-]/g,
+    (character) => `\\\\${character.replace(REGEX_SPECIAL, "\\$&")}`,
+  );
+
+// The class names as the renderer wrote them, which is not quite as the browser reads them: an
+// attribute value is HTML, so a `>` inside an arbitrary variant arrives as `&gt;` and a lookup built
+// from it would be looking for a class that does not exist.
+const decodedClassesOf = (value) =>
+  value
+    .replace(/&gt;/g, ">")
+    .replace(/&lt;/g, "<")
+    .replace(/&#x27;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .split(/\s+/);
+
+// Every declaration block the built CSS gives one class.
+function declarationsFor(css, name) {
+  const pattern = new RegExp(
+    `\\.${escapedSelectorOf(name)}(?![A-Za-z0-9_-])[^{}]*\\{([^{}]*)\\}`,
+    "g",
+  );
+  const blocks = [];
