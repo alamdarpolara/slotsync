@@ -809,3 +809,76 @@ describe("the limiter's own channel", () => {
 
     const copy = noticeCopyFor("too_many_attempts");
 
+    assert.equal(panelOf(markup), copy.title);
+    assert.ok(markup.includes(copy.description));
+    // One panel, one heading, one live region: two of them would be two announcements of one event and
+    // two elements claiming one heading id.
+    assert.equal(
+      tagsOf(markup, "h2").filter((t) => t.includes("the-refusal")).length,
+      1,
+    );
+    assert.equal(markup.match(/aria-labelledby="the-refusal"/g).length, 1);
+  });
+
+  it("reads one spelling and nothing else, and logs nothing about an address", async () => {
+    const hold = await addHold(observed.haircut.id);
+
+    for (const query of [
+      "?limited=banana",
+      "?limited=0",
+      "?limited=",
+      "?limited",
+      "?limited=1&limited=1",
+      "",
+    ]) {
+      const warnings = [];
+      const lines = [];
+      const restore = captureConsole(warnings, lines);
+      const markup = await markupFor(hold, { query });
+
+      restore();
+
+      assert.equal(
+        markup.includes("the-refusal"),
+        false,
+        `${query || "(no query)"} rendered a refusal`,
+      );
+      assert.deepEqual(
+        [...warnings, ...lines],
+        [],
+        `${query} was written down`,
+      );
+    }
+
+    // And the one spelling that is readable is the one the builder writes, so a link this repository
+    // makes and a link this page reads cannot disagree about what a legible address looks like.
+    assert.match(holdHref(hold.id, { limited: true }), /\?limited=1$/);
+    assert.equal(readLimitedFlag(LIMITED_VALUE), true);
+    assert.equal(readLimitedFlag(["1"]), false);
+  });
+
+  // A payment refusal is an answer about the thing the customer asked for and the limiter's is an answer
+  // about the asking, so when an address somehow carries both the first is the one rendered: a customer
+  // who was refused a payment and then hit a limit is told about the payment.
+  it("renders the payment refusal when an address carries both", async () => {
+    const markup = await markupFor(await addHold(observed.haircut.id), {
+      query: "?pay=timeout&limited=1",
+    });
+
+    assert.equal(panelOf(markup), payNoticeCopyFor("timeout").title);
+    assert.ok(!markup.includes(noticeCopyFor("too_many_attempts").title));
+  });
+
+  it("renders nothing for a hold that has ended, which has no panel to put it in", async () => {
+    const ended = await addHold(observed.haircut.id, {
+      status: "expired",
+      holdExpiresAt: null,
+    });
+
+    const markup = await markupFor(ended, { query: "?limited=1" });
+
+    assert.equal(markup.includes("the-refusal"), false);
+    assert.equal(markup.includes("data-pay-control"), false);
+    assert.ok(markup.includes(holdCopyFor("lapsed").title));
+  });
+});
