@@ -225,3 +225,36 @@ describe("the provider return page", () => {
       ["expired", "captured", true, true],
       ["confirmed", "captured", false, false],
       ["pending", "created", false, false],
+      ["pending", null, false, false],
+    ]) {
+      const booking = await makeRow({
+        bookingStatus,
+        paymentStatus,
+        refundRequired,
+      });
+      const markup = await markupFor(booking.id, {});
+      assert.equal(markup.toLowerCase().includes("refund"), expected);
+    }
+  });
+
+  it("renders byte-identical status markup for three different query strings", async () => {
+    const booking = await makeRow({
+      bookingStatus: "pending",
+      paymentStatus: "created",
+    });
+    const variants = [
+      {},
+      { session_id: "cs_attacker_selected", payment_intent: "pi_not_verified" },
+      { status: "success", paid: "true", arbitrary: ["one", "two"] },
+    ];
+    const pages = [];
+
+    for (const searchParams of variants) {
+      pages.push(await markupFor(booking.id, searchParams));
+    }
+
+    assert.equal(pages[0], pages[1]);
+    assert.equal(pages[1], pages[2]);
+    assert.equal(stateOf(pages[0]), "confirming");
+  });
+});
