@@ -86,3 +86,72 @@ async function makeRow({
 
   return booking;
 }
+
+async function markupFor(id, searchParams) {
+  return renderedMarkup({
+    path: `/book/return/${id}`,
+    render: () =>
+      PaymentReturnPage({
+        params: Promise.resolve({ id }),
+        // The page accepts no searchParams prop. Passing adversarial callback-shaped values here proves
+        // the server component does not consult any of them.
+        searchParams: Promise.resolve(searchParams),
+      }),
+  });
+}
+
+function stateOf(markup) {
+  const card = tagsOf(markup, "div").find((tag) =>
+    /data-return-state=/.test(tag),
+  );
+  return card?.match(/data-return-state="([^"]+)"/)?.[1] ?? null;
+}
+
+describe("the provider return page", () => {
+  it("renders the five states from the stored booking and payment rows", async () => {
+    const fixtures = [
+      {
+        label: "confirmed",
+        row: { bookingStatus: "confirmed", paymentStatus: "captured" },
+        expected: "confirmed",
+        sentence: "Payment confirmed",
+      },
+      {
+        label: "waiting for a delivery",
+        row: { bookingStatus: "pending", paymentStatus: "created" },
+        expected: "confirming",
+        sentence: "Confirming your payment",
+      },
+      {
+        label: "settled refund on a cancelled booking",
+        row: {
+          bookingStatus: "cancelled",
+          paymentStatus: "refunded",
+          refundRequired: false,
+        },
+        expected: "refunded",
+        sentence: "Your payment has been refunded",
+      },
+      {
+        label: "late capture awaiting refund",
+        row: {
+          bookingStatus: "expired",
+          paymentStatus: "captured",
+          refundRequired: true,
+        },
+        expected: "refund_required",
+        sentence: "Your payment will be refunded",
+      },
+      {
+        label: "no payment row",
+        row: { bookingStatus: "pending", paymentStatus: null },
+        expected: "unpaid",
+        sentence: "No payment recorded",
+      },
+    ];
+
+    for (const fixture of fixtures) {
+      const booking = await makeRow(fixture.row);
+      const result = await readPaymentReturn(booking.id);
+      const markup = await markupFor(booking.id, {});
+
