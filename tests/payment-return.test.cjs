@@ -155,3 +155,73 @@ describe("the provider return page", () => {
       const result = await readPaymentReturn(booking.id);
       const markup = await markupFor(booking.id, {});
 
+      assert.deepEqual(result, { state: fixture.expected }, fixture.label);
+      assert.equal(stateOf(markup), fixture.expected, fixture.label);
+      assert.ok(markup.includes(fixture.sentence), fixture.label);
+      assert.equal(tagsOf(markup, "h1").length, 1);
+      // This status page has no form fields or validation errors, so label-error association is n/a.
+      assert.equal(tagsOf(markup, "label").length, 0);
+      assert.doesNotMatch(markup, /aria-describedby=|aria-invalid=/);
+      assertTextPairs(
+        visualCss.palettes,
+        [
+          {
+            label: "page text",
+            foreground: "--foreground",
+            background: "--background",
+          },
+          {
+            label: "return title and description",
+            foreground: "--card-foreground",
+            background: "--card",
+          },
+          {
+            label: "unpaid booking link",
+            foreground: "--primary",
+            background: "--card",
+          },
+        ],
+        `return page ${fixture.expected}`,
+      );
+      assertNonTextPairs(
+        visualCss.palettes,
+        [{ label: "focus ring", foreground: "--ring", background: "--card" }],
+        `return page ${fixture.expected}`,
+      );
+      assertKeyboardControls(markup, visualCss.text, {
+        subject: `return page ${fixture.expected}`,
+        expectedCount: fixture.expected === "unpaid" ? 1 : 0,
+      });
+    }
+  });
+
+  it("uses the word confirmed only for a confirmed booking", async () => {
+    for (const [bookingStatus, paymentStatus, refundRequired, expected] of [
+      ["confirmed", "captured", false, true],
+      ["pending", "created", false, false],
+      ["cancelled", "refunded", false, false],
+      ["expired", "refunded", false, false],
+      ["expired", "captured", true, false],
+      ["pending", null, false, false],
+    ]) {
+      const booking = await makeRow({
+        bookingStatus,
+        paymentStatus,
+        refundRequired,
+      });
+      const markup = await markupFor(booking.id, {});
+      assert.equal(
+        markup.includes("confirmed"),
+        expected,
+        `${bookingStatus}/${paymentStatus}`,
+      );
+    }
+  });
+
+  it("shows a refund sentence only when refunded or awaiting a refund", async () => {
+    for (const [bookingStatus, paymentStatus, refundRequired, expected] of [
+      ["cancelled", "refunded", false, true],
+      ["expired", "refunded", false, true],
+      ["expired", "captured", true, true],
+      ["confirmed", "captured", false, false],
+      ["pending", "created", false, false],
