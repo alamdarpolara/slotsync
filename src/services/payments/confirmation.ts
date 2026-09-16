@@ -90,3 +90,73 @@ export async function confirmPayment(
   const now = options.now ?? new Date();
   const db = getDb();
 
+  try {
+    return await db.transaction(async (tx) => {
+      // The idempotency row is always first. A duplicate aborts the transaction before the payment
+      // lock or any state change can happen.
+      const recorded = await insertWebhookEvent(event, tx);
+      if (!recorded) throw new Error("Webhook event insert returned no row");
+
+      // Lock order is event key, payment row, booking row. Different event ids serialize here.
+      const payment = await lockPaymentByOrder(
+        event.provider,
+        event.orderId,
+        tx,
+      );
+      if (!payment) throw new UnknownOrder();
+
+      if (event.amount !== payment.amount) {
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "refused",
+            refusal: "amount_mismatch",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        return { status: "refused", reason: "amount_mismatch" };
+      }
+
+      if (
+        normalizedCurrency(event.currency) !==
+        normalizedCurrency(payment.currency)
+      ) {
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "refused",
+            refusal: "currency_mismatch",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        return { status: "refused", reason: "currency_mismatch" };
+      }
+
+      const confirmed = await confirmPendingBooking(payment.bookingId, tx);
+      if (confirmed) {
+        await capturePayment(payment.id, event.paymentId, false, tx);
+        await scheduleBookingReminders(
+          {
+            bookingId: payment.bookingId,
+            startsAt: confirmed.startsAt,
+            confirmedAt: now,
+          },
+          tx,
+        );
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "confirmed",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        options.beforeCommit?.();
+        return { status: "confirmed" };
+      }
+
