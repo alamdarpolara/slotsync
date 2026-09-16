@@ -292,3 +292,61 @@ export async function reconcileRefundWebhook(
               tx,
             );
             return { status: "ignored", reason: "already_refunded" };
+          }
+
+          await updateWebhookEvent(
+            recorded.id,
+            {
+              outcome: "refused",
+              refusal: "refund_id_mismatch",
+              bookingId: payment.bookingId,
+              processedAt: now,
+            },
+            tx,
+          );
+          return { status: "refused", reason: "refund_id_mismatch" };
+        }
+
+        if (payment.status !== "captured") {
+          await updateWebhookEvent(
+            recorded.id,
+            {
+              outcome: "ignored",
+              bookingId: payment.bookingId,
+              processedAt: now,
+            },
+            tx,
+          );
+          return { status: "ignored", reason: "stale_refund" };
+        }
+
+        if (
+          payment.providerRefundId !== null &&
+          payment.providerRefundId !== event.refundId
+        ) {
+          await updateWebhookEvent(
+            recorded.id,
+            {
+              outcome: "refused",
+              refusal: "refund_id_mismatch",
+              bookingId: payment.bookingId,
+              processedAt: now,
+            },
+            tx,
+          );
+          return { status: "refused", reason: "refund_id_mismatch" };
+        }
+
+        await settlePaymentFromWebhook(payment.id, event.refundId, now, tx);
+        await cancelBookingIfConfirmed(payment.bookingId, now, tx);
+        await deleteUnsentRemindersForBooking(payment.bookingId, tx);
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "refunded",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        options.beforeCommit?.();
