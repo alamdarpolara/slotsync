@@ -228,3 +228,67 @@ export async function confirmPayment(
   }
 }
 
+export async function reconcileRefundWebhook(
+  event: RefundWebhookEvent,
+  options: { now?: Date; beforeCommit?: () => void } = {},
+): Promise<RefundReconciliationResult> {
+  const now = options.now ?? new Date();
+  const db = getDb();
+
+  try {
+    return await db.transaction(async (tx) => {
+      const recorded = await insertWebhookEvent(event, tx);
+      if (!recorded) throw new Error("Webhook event insert returned no row");
+
+      // Lock payments before bookings so concurrent webhook and owner actions never deadlock.
+      const payment = await lockPaymentByPaymentId(
+        event.provider,
+        event.paymentId,
+        tx,
+      );
+      if (!payment) throw new UnknownPayment();
+
+      if (event.amount !== payment.amount) {
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "refused",
+            refusal: "amount_mismatch",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        return { status: "refused", reason: "amount_mismatch" };
+      }
+
+      if (
+        normalizedCurrency(event.currency) !==
+        normalizedCurrency(payment.currency)
+      ) {
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "refused",
+            refusal: "currency_mismatch",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        return { status: "refused", reason: "currency_mismatch" };
+      }
+
+      if (event.kind === "refunded") {
+        if (payment.status === "refunded") {
+          if (payment.providerRefundId === event.refundId) {
+            await updateWebhookEvent(
+              recorded.id,
+              {
+                outcome: "ignored",
+                bookingId: payment.bookingId,
+                processedAt: now,
+              },
+              tx,
+            );
+            return { status: "ignored", reason: "already_refunded" };
