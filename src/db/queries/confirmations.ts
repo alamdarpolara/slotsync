@@ -85,3 +85,74 @@ export async function lockPaymentByOrder(
 
   return row;
 }
+
+export async function lockPaymentByPaymentId(
+  provider: RefundWebhookEvent["provider"],
+  providerPaymentId: string,
+  executor: DbExecutor = getDb(),
+): Promise<LockedPayment | undefined> {
+  const [row] = await executor
+    .select({
+      id: payments.id,
+      bookingId: payments.bookingId,
+      provider: payments.provider,
+      providerOrderId: payments.providerOrderId,
+      providerPaymentId: payments.providerPaymentId,
+      providerRefundId: payments.providerRefundId,
+      refundRequired: payments.refundRequired,
+      amount: payments.amount,
+      currency: payments.currency,
+      status: payments.status,
+    })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.provider, provider),
+        eq(payments.providerPaymentId, providerPaymentId),
+      ),
+    )
+    .for("update", { of: payments });
+
+  return row;
+}
+
+export async function updateWebhookEvent(
+  eventId: string,
+  values: {
+    outcome: string;
+    refusal?: string | null;
+    bookingId?: string | null;
+    processedAt: Date;
+  },
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor
+    .update(webhookEvents)
+    .set(values)
+    .where(eq(webhookEvents.id, eventId));
+}
+
+export async function confirmPendingBooking(
+  bookingId: string,
+  executor: DbExecutor = getDb(),
+): Promise<{ id: string; startsAt: Date } | undefined> {
+  const [row] = await executor
+    .update(bookings)
+    .set({ status: "confirmed", holdExpiresAt: null })
+    .where(and(eq(bookings.id, bookingId), eq(bookings.status, "pending")))
+    .returning({ id: bookings.id, startsAt: bookings.startsAt });
+
+  return row;
+}
+
+export async function readBookingStatus(
+  bookingId: string,
+  executor: DbExecutor = getDb(),
+): Promise<(typeof bookings.$inferSelect)["status"] | undefined> {
+  const [row] = await executor
+    .select({ status: bookings.status })
+    .from(bookings)
+    .where(eq(bookings.id, bookingId));
+
+  return row?.status;
+}
