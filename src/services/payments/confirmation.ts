@@ -350,3 +350,61 @@ export async function reconcileRefundWebhook(
           tx,
         );
         options.beforeCommit?.();
+        return { status: "refunded" };
+      }
+
+      if (
+        payment.providerRefundId !== null &&
+        payment.providerRefundId !== event.refundId
+      ) {
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "ignored",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        return { status: "ignored", reason: "stale_refund" };
+      }
+
+      if (
+        payment.status !== "refunded" &&
+        !(payment.status === "captured" && payment.refundRequired)
+      ) {
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "ignored",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        return { status: "ignored", reason: "stale_refund" };
+      }
+
+      await rearmRefundAfterWebhookFailure(payment.id, now, tx);
+      await updateWebhookEvent(
+        recorded.id,
+        {
+          outcome: "refund_failed",
+          bookingId: payment.bookingId,
+          processedAt: now,
+        },
+        tx,
+      );
+      options.beforeCommit?.();
+      return { status: "refund_failed" };
+    });
+  } catch (error) {
+    if (isEventReplay(error)) return { status: "replay" };
+
+    if (error instanceof UnknownPayment) {
+      return { status: "ignored", reason: "unknown_payment" };
+    }
+
+    throw error;
+  }
+}
