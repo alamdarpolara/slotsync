@@ -156,3 +156,72 @@ export async function readBookingStatus(
 
   return row?.status;
 }
+
+export async function capturePayment(
+  paymentId: string,
+  providerPaymentId: string,
+  refundRequired: boolean,
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor
+    .update(payments)
+    .set({
+      status: "captured",
+      providerPaymentId,
+      refundRequired,
+      attentionFlaggedAt: null,
+      attentionReason: null,
+    })
+    .where(eq(payments.id, paymentId));
+}
+
+export async function cancelBookingIfConfirmed(
+  bookingId: string,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor
+    .update(bookings)
+    .set({ status: "cancelled", holdExpiresAt: null, updatedAt: now })
+    .where(and(eq(bookings.id, bookingId), eq(bookings.status, "confirmed")));
+}
+
+export async function settlePaymentFromWebhook(
+  paymentId: string,
+  providerRefundId: string,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  try {
+    await executor
+      .update(payments)
+      .set({
+        status: "refunded",
+        refundRequired: false,
+        providerRefundId,
+        refundClaimedAt: null,
+        updatedAt: now,
+      })
+      .where(eq(payments.id, paymentId));
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
+
+export async function rearmRefundAfterWebhookFailure(
+  paymentId: string,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor
+    .update(payments)
+    .set({
+      status: "captured",
+      refundRequired: true,
+      providerRefundId: null,
+      refundClaimedAt: null,
+      refundAttempt: sql`${payments.refundAttempt} + 1`,
+      updatedAt: now,
+    })
+    .where(eq(payments.id, paymentId));
+}
