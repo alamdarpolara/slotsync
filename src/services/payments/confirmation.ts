@@ -160,3 +160,71 @@ export async function confirmPayment(
         return { status: "confirmed" };
       }
 
+      const status = await readBookingStatus(payment.bookingId, tx);
+      if (status === "confirmed") {
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "ignored",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        return { status: "ignored", reason: "already_confirmed" };
+      }
+
+      if (payment.status === "captured" || payment.status === "refunded") {
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "ignored",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        return { status: "ignored", reason: "booking_ended" };
+      }
+
+      if (status === "expired" || status === "cancelled") {
+        await capturePayment(payment.id, event.paymentId, true, tx);
+        await updateWebhookEvent(
+          recorded.id,
+          {
+            outcome: "refused",
+            refusal: "booking_ended",
+            bookingId: payment.bookingId,
+            processedAt: now,
+          },
+          tx,
+        );
+        options.beforeCommit?.();
+        return { status: "refund_required" };
+      }
+
+      await updateWebhookEvent(
+        recorded.id,
+        {
+          outcome: "refused",
+          refusal: "booking_ended",
+          bookingId: payment.bookingId,
+          processedAt: now,
+        },
+        tx,
+      );
+      return { status: "ignored", reason: "booking_ended" };
+    });
+  } catch (error) {
+    if (isEventReplay(error)) return { status: "replay" };
+
+    // An unknown provider order is acknowledged without retaining an event row or creating anything
+    // else. Throwing through the transaction rolls the first insert back with no partial record.
+    if (error instanceof UnknownOrder) {
+      return { status: "ignored", reason: "unknown_order" };
+    }
+
+    throw error;
+  }
+}
+
