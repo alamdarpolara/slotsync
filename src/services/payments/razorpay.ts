@@ -219,3 +219,70 @@ export function createRazorpayProvider(transport: Transport): PaymentProvider {
         read(rawBody) {
           const fields = readJson(rawBody);
 
+          if (fields === undefined) {
+            return undefined;
+          }
+
+          const providerOrderId = readString(fields.id);
+
+          if (providerOrderId === undefined) {
+            return undefined;
+          }
+
+          // A new order is `created`. Anything else is not an order a checkout can be opened against,
+          // and reading it as one would hand a customer a payment page for a charge that already
+          // happened or already failed.
+          if (fields.status !== "created") {
+            return undefined;
+          }
+
+          const amount = readInteger(fields.amount);
+
+          if (amount === undefined || amount !== order.amount) {
+            return undefined;
+          }
+
+          const answered = readString(fields.currency);
+
+          if (
+            answered === undefined ||
+            answered.trim().toUpperCase() !== currency
+          ) {
+            return undefined;
+          }
+
+          return { providerOrderId, amount, currency };
+        },
+        isDuplicate(status, rawBody) {
+          if (status < 400 || status >= 500) {
+            return false;
+          }
+
+          const description = readJson(rawBody)?.error;
+
+          return (
+            isRecord(description) &&
+            DUPLICATE_DESCRIPTION.test(
+              readString(description.description) ?? "",
+            )
+          );
+        },
+        refusalMessage(_status, rawBody) {
+          const error = readJson(rawBody)?.error;
+
+          // Razorpay's own description of what was wrong with the request, which is safe to show because
+          // it describes the request — "The amount must be at least INR 1.00" — and never the customer.
+          return isRecord(error) ? readString(error.description) : undefined;
+        },
+      },
+    );
+
+    return call.ok
+      ? {
+          ok: true,
+          // Razorpay serves no page to redirect to: its own script opens the checkout in place over the
+          // pay step, so there is nowhere to send a browser and a URL here would be a lie.
+          order: { ...call.value, redirectUrl: null },
+        }
+      : { ok: false, failure: call.failure };
+  }
