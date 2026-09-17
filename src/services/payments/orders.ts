@@ -287,3 +287,68 @@ export async function placeOrder(
 
   const result = await decision.provider.createOrder(decision.request);
 
+  if (!result.ok) {
+    // The hold stays alive, its expiry is untouched, and the three details stay stored. The claim is
+    // marked `failed`, which is what frees the retry: `payments_booking_live_unique` excludes failed rows
+    // by name, so **a retry is one click down the same path** and nothing has to delete the record of the
+    // attempt that was refused. The row keeps the amount and currency it was claimed with, so an owner
+    // asking what happened later gets an answer out of the ledger rather than out of a log.
+    await getDb().transaction(async (executor) => {
+      await failPaymentClaim(decision.row.id, executor);
+    });
+
+    return refused(result.failure.reason, result.failure.message);
+  }
+
+  // The amount and the currency are the ones read from the service row and never the provider's echo,
+  // even though the provider echoes them: an echo is the one value in this exchange that a compromised
+  // or confused provider could change, and the contract already asserts every implementation answers
+  // with the amount it was given.
+  const written = await getDb().transaction(async (executor) =>
+    recordProviderOrder(
+      decision.row.id,
+      result.order.providerOrderId,
+      executor,
+    ),
+  );
+
+  if (written === undefined) {
+    // The provider has an order and the ledger could not record its reference. Left loud rather than
+    // recovered, and the claim deliberately stays live: marking it failed would free the way for a second
+    // order at a provider that already holds one, which is a double charge, and deleting it would lose
+    // the only record that the first one happened. A stuck claim blocks a retry and is a fault somebody
+    // has to look at, which is the safe direction to fail with money. A delivery about that order will
+    // arrive unmatched, and an unmatched delivery is recorded and confirms nothing.
+    throw new Error(
+      `The provider answered with an order this ledger could not record: booking ${decision.row.bookingId}, provider ${decision.row.provider}`,
+    );
+  }
+
+  return {
+    status: "ordered",
+    order: {
+      paymentId: written.id,
+      provider: written.provider,
+      providerOrderId: written.providerOrderId ?? result.order.providerOrderId,
+      amount: written.amount,
+      currency: written.currency,
+      redirectUrl: result.order.redirectUrl,
+    },
+  };
+}
+
+// The claim, taken inside a savepoint, with the collision answered by reading the row that won.
+//
+// Two attempts rather than one because the row that caused the first collision can be marked `failed`
+// and committed between the collision and the read that follows it — the winner's provider call failed
+// while this request was waiting on the index. At that moment the claim is free again, and the honest
+// answer is to take it rather than to tell a customer something that is not true. A third collision is
+// not a race anybody can describe, so it is a fault.
+async function claimPayment(
+  executor: DbExecutor,
+  request: OrderRequestForProvider,
+  provider: ProviderName,
+): Promise<
+  | { row: PaymentRow }
+  | { winner: PaymentRow }
+  | { kind: "outcome"; outcome: OrderOutcome }
