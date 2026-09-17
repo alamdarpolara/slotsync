@@ -221,3 +221,69 @@ export async function placeOrder(
         options.transport,
       );
 
+      if (!selection.ok) {
+        // Refused before any order exists, so no provider is left holding an order for a charge that
+        // could never have been made. `not_configured` arrives here too: this is the one place that
+        // constructs a provider, so it is the one place that catches the throw.
+        return {
+          kind: "outcome",
+          outcome: refused(selection.failure.reason, selection.failure.message),
+        };
+      }
+
+      const request = {
+        bookingId: booking.bookingId,
+        amount: booking.servicePrice,
+        currency: booking.serviceCurrency,
+        description: booking.serviceName,
+      };
+      const claim = await claimPayment(executor, request, selection.name);
+
+      if ("winner" in claim) {
+        return { kind: "winner", row: claim.winner };
+      }
+
+      if ("outcome" in claim) {
+        return claim;
+      }
+
+      // Written after the claim and not before it, so that the request which holds the claim is the
+      // request whose details are stored. The other order is the one the plan describes and it has a
+      // consequence worth more than the ordering: two concurrent requests each write all three columns
+      // before either reaches the insert, so the loser's details would be committed over the winner's,
+      // and "which one won and why" would have no answer. Here the loser never writes at all, the
+      // triple on the row is the claim holder's, and it is still written before the provider is called
+      // — which is what leaves it stored when the provider fails, so a retry is one click down the
+      // same path rather than a form to fill in again.
+      await storeCustomerDetails(booking.bookingId, details.data, executor);
+
+      return {
+        kind: "claimed",
+        row: claim.row,
+        provider: selection.provider,
+        request,
+      };
+    },
+  );
+
+  if (decision.kind === "outcome") {
+    return decision.outcome;
+  }
+
+  // The loser of a double click is answered with the order the winner made, which is the same recovery
+  // `holdSlot` already uses for a replayed hold token: the second request gets what it meant to get
+  // rather than an error about having been second.
+  if (decision.kind === "winner") {
+    return {
+      status: "already_ordered",
+      payment: existingOrderOf(decision.row),
+    };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // After the commit. Nothing below holds a row lock, and everything below can fail without losing the
+  // claim — which is the point of having committed it.
+  // ---------------------------------------------------------------------------------------------
+
+  const result = await decision.provider.createOrder(decision.request);
+
