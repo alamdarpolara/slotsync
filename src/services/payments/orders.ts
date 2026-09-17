@@ -417,3 +417,74 @@ export async function resumeOrderRedirect(
       return { kind: "refused" as const, reason: "hold_not_found" as const };
     }
 
+    if (
+      booking.status !== "pending" ||
+      booking.holdExpiresAt === null ||
+      booking.holdExpiresAt.getTime() <= now.getTime()
+    ) {
+      return { kind: "refused" as const, reason: "hold_ended" as const };
+    }
+
+    const live = await findLivePaymentByBooking(holdId, executor);
+
+    if (
+      live === undefined ||
+      live.status !== "created" ||
+      live.providerOrderId === null
+    ) {
+      return { kind: "no_redirect" as const };
+    }
+
+    const selection = providerForName(live.provider, options.transport);
+
+    if (!selection.ok) {
+      return {
+        kind: "refused" as const,
+        reason: selection.failure.reason,
+        message: selection.failure.message,
+      };
+    }
+
+    return {
+      kind: "lookup" as const,
+      provider: selection.provider,
+      providerOrderId: live.providerOrderId,
+    };
+  });
+
+  if (decision.kind === "no_redirect") {
+    return { status: "no_redirect" };
+  }
+
+  if (decision.kind === "refused") {
+    return {
+      status: "refused",
+      reason: decision.reason,
+      ...(decision.message === undefined ? {} : { message: decision.message }),
+    };
+  }
+
+  if (decision.provider.retrieveOrderRedirectUrl === undefined) {
+    return { status: "no_redirect" };
+  }
+
+  const lookup = await decision.provider.retrieveOrderRedirectUrl(
+    decision.providerOrderId,
+  );
+
+  if (!lookup.ok) {
+    return {
+      status: "refused",
+      reason: lookup.failure.reason,
+      ...(lookup.failure.message === undefined
+        ? {}
+        : { message: lookup.failure.message }),
+    };
+  }
+
+  if (lookup.redirectUrl === null) {
+    return { status: "no_redirect" };
+  }
+
+  return { status: "redirect", redirectUrl: lookup.redirectUrl };
+}
