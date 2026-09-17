@@ -286,3 +286,78 @@ export function createRazorpayProvider(transport: Transport): PaymentProvider {
         }
       : { ok: false, failure: call.failure };
   }
+
+  async function createRefund(refund: RefundRequest): Promise<RefundResult> {
+    const paymentId = refund.providerPaymentId.trim();
+
+    if (paymentId.length === 0) {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message:
+            "A provider payment reference is required to issue a refund.",
+        },
+      };
+    }
+
+    const currency = refund.currency.trim().toUpperCase();
+
+    const call = await callProvider<RefundResult>(
+      transport,
+      jsonRequest({
+        url: refundUrl(paymentId),
+        headers: { authorization },
+        value: {
+          amount: refund.amount,
+          receipt: refund.idempotencyKey,
+          notes: { booking_id: refund.bookingId },
+        },
+      }),
+      {
+        read(rawBody) {
+          const fields = readJson(rawBody);
+
+          if (fields === undefined || fields.entity !== "refund") {
+            return undefined;
+          }
+
+          const providerRefundId = readString(fields.id);
+          const answeredPaymentId = readString(fields.payment_id);
+
+          if (
+            providerRefundId === undefined ||
+            answeredPaymentId !== paymentId
+          ) {
+            return undefined;
+          }
+
+          const amount = readInteger(fields.amount);
+
+          if (amount === undefined || amount !== refund.amount) {
+            return undefined;
+          }
+
+          const answered = readString(fields.currency);
+
+          if (
+            answered === undefined ||
+            answered.trim().toUpperCase() !== currency
+          ) {
+            return undefined;
+          }
+
+          if (fields.status === "failed") {
+            return {
+              ok: false,
+              failure: {
+                reason: "refused",
+                message: "Razorpay reported the refund as failed.",
+              },
+            };
+          }
+
+          if (fields.status !== "processed" && fields.status !== "pending") {
+            return undefined;
+          }
+
