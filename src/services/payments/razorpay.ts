@@ -85,3 +85,62 @@ const DUPLICATE_DESCRIPTION =
 //
 // One variable is named per sentence rather than all three at once, unlike `readEnv()`. That is a
 // deliberate difference: `readEnv()` runs once at startup over a schema, where an operator reads a list;
+// this runs at construction, where the operator is already looking at the failure and the second missing
+// variable costs one more run to discover.
+function readCredentials(): {
+  keyId: string;
+  keySecret: string;
+  webhookSecret: string;
+} {
+  const keyId = env.RAZORPAY_KEY_ID;
+  const keySecret = env.RAZORPAY_KEY_SECRET;
+  const webhookSecret = env.RAZORPAY_WEBHOOK_SECRET;
+
+  if (keyId === undefined || keyId.length === 0) {
+    throw new ProviderConfigurationError(MISSING_KEY_ID);
+  }
+
+  if (keySecret === undefined || keySecret.length === 0) {
+    throw new ProviderConfigurationError(MISSING_KEY_SECRET);
+  }
+
+  if (webhookSecret === undefined || webhookSecret.length === 0) {
+    throw new ProviderConfigurationError(MISSING_WEBHOOK_SECRET);
+  }
+
+  return { keyId, keySecret, webhookSecret };
+}
+
+// Each names its variable and nothing else. A value in a message is a value in a log, an error report and
+// a screenshot.
+const MISSING_KEY_ID =
+  "The Razorpay provider cannot be constructed because RAZORPAY_KEY_ID is not set.";
+const MISSING_KEY_SECRET =
+  "The Razorpay provider cannot be constructed because RAZORPAY_KEY_SECRET is not set.";
+const MISSING_WEBHOOK_SECRET =
+  "The Razorpay provider cannot be constructed because RAZORPAY_WEBHOOK_SECRET is not set.";
+
+// Hex digests, compared in constant time and with a length guard first, because `timingSafeEqual` throws
+// on unequal lengths and a throw here would be a fault where the interface promises an answer.
+function sameHex(expected: string, actual: string): boolean {
+  if (expected.length !== actual.length) {
+    return false;
+  }
+
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function readInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value)
+    ? value
+    : undefined;
+}
+
