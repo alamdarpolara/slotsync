@@ -352,3 +352,68 @@ async function claimPayment(
   | { row: PaymentRow }
   | { winner: PaymentRow }
   | { kind: "outcome"; outcome: OrderOutcome }
+> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await beginPaymentInsert(executor);
+
+    try {
+      return {
+        row: await insertPaymentClaim(
+          {
+            bookingId: request.bookingId,
+            provider,
+            amount: request.amount,
+            currency: request.currency,
+          },
+          executor,
+        ),
+      };
+    } catch (error) {
+      await undoPaymentInsert(executor);
+
+      if (
+        !(error instanceof DbConflictError) ||
+        error.constraint !== "payments_booking_live_unique"
+      ) {
+        // Anything else is a fault, and a fault is not a refusal.
+        throw error;
+      }
+
+      const winner = await findLivePaymentByBooking(
+        request.bookingId,
+        executor,
+      );
+
+      if (winner !== undefined) {
+        return { winner };
+      }
+    }
+  }
+
+  throw new Error(
+    `Two payment claims collided for one booking and neither left a row to read: ${request.bookingId}`,
+  );
+}
+
+export type ResumeOrderOutcome =
+  | { status: "redirect"; redirectUrl: string }
+  | { status: "no_redirect" }
+  | { status: "refused"; reason: OrderRefusal; message?: string };
+
+// Re-fetches the live hosted Checkout redirect URL for an existing `created` payment row on a live hold
+// without persisting the provider URL in PostgreSQL or rendering it into HTML.
+export async function resumeOrderRedirect(
+  holdId: string,
+  options: OrderOptions = {},
+): Promise<ResumeOrderOutcome> {
+  const now = options.now ?? new Date();
+
+  const decision = await getDb().transaction(async (executor) => {
+    await expireStaleHolds(now, executor);
+
+    const booking = await getPayableBooking(holdId, executor);
+
+    if (booking === undefined) {
+      return { kind: "refused" as const, reason: "hold_not_found" as const };
+    }
+
