@@ -149,3 +149,75 @@ const existingOrderOf = (row: PaymentRow): ExistingOrder => ({
   currency: row.currency,
 });
 
+export async function placeOrder(
+  input: OrderInput,
+  options: OrderOptions = {},
+): Promise<OrderOutcome> {
+  const now = options.now ?? new Date();
+
+  const decision = await getDb().transaction(
+    async (executor): Promise<ClaimDecision> => {
+      // The sweep first, in the transaction that owns the work that follows, so everything below
+      // describes this instant: a hold that lapsed a moment ago is already `expired` and its slot is back
+      // in the day rather than being held by a row that is about to be charged for.
+      await expireStaleHolds(now, executor);
+
+      const booking = await getPayableBooking(input.holdId, executor);
+
+      if (booking === undefined) {
+        return { kind: "outcome", outcome: refused("hold_not_found") };
+      }
+
+      if (booking.status !== "pending") {
+        return { kind: "outcome", outcome: refused("hold_ended") };
+      }
+
+      // `bookings_hold_invariant` ties the status to the expiry, so a pending row without one is a fault
+      // rather than a hold — and a fault is the one thing this function is allowed to throw.
+      if (booking.holdExpiresAt === null) {
+        throw new Error(
+          `The database returned a pending booking with no hold expiry: ${booking.bookingId}`,
+        );
+      }
+
+      // Strictly ahead of the same `now` the sweep used. A hold expiring exactly at this instant has
+      // already been swept, and one that survives the sweep but expires before the charge would be a
+      // charge against a slot the day has taken back.
+      if (booking.holdExpiresAt.getTime() <= now.getTime()) {
+        return { kind: "outcome", outcome: refused("hold_ended") };
+      }
+
+      // Before the details are validated or stored, because there is no point holding either for a
+      // service that cannot be charged for. `services_price_non_negative` allows a zero price and
+      // `payments_amount_positive` refuses one, so a free service can be held and cannot be paid for:
+      // a check violation would arrive as a fault, and this is not a fault but a catalogue that offers
+      // something the payment path cannot honour.
+      if (booking.servicePrice <= 0) {
+        return { kind: "outcome", outcome: refused("price_unavailable") };
+      }
+
+      // The phone half of the details cannot be decided without the business's own timezone, which is
+      // read inside this transaction so it is the row this transaction can see.
+      const context = await readBusinessContext(executor);
+
+      if (!context.ok) {
+        return { kind: "outcome", outcome: invalid(context.issues) };
+      }
+
+      const details = customerDetailsSchema(
+        context.settings.timezone,
+      ).safeParse({
+        customerName: input.customerName,
+        customerEmail: input.customerEmail,
+        customerPhone: input.customerPhone,
+      });
+
+      if (!details.success) {
+        return { kind: "outcome", outcome: invalid(toIssues(details.error)) };
+      }
+
+      const selection = providerForCurrency(
+        booking.serviceCurrency,
+        options.transport,
+      );
+
