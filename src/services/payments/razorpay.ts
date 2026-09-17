@@ -361,3 +361,77 @@ export function createRazorpayProvider(transport: Transport): PaymentProvider {
             return undefined;
           }
 
+          return {
+            ok: true,
+            refund: {
+              providerRefundId,
+              status: fields.status === "processed" ? "settled" : "pending",
+              amount,
+              currency,
+            },
+          };
+        },
+        isDuplicate(status, rawBody) {
+          if (status < 400 || status >= 500) {
+            return false;
+          }
+
+          const error = readJson(rawBody)?.error;
+
+          return (
+            isRecord(error) &&
+            DUPLICATE_DESCRIPTION.test(readString(error.description) ?? "")
+          );
+        },
+        refusalMessage(_status, rawBody) {
+          const error = readJson(rawBody)?.error;
+
+          return isRecord(error) ? readString(error.description) : undefined;
+        },
+      },
+    );
+
+    return call.ok ? call.value : { ok: false, failure: call.failure };
+  }
+
+  function verifyDelivery(delivery: WebhookDelivery): VerificationResult {
+    if (delivery.signature === undefined) {
+      return { ok: false, reason: "unsigned" };
+    }
+
+    // Over the raw bytes, keyed with the webhook secret, hex — and checked before anything is parsed,
+    // because a body that has been parsed and re-serialised never reproduces the bytes that were signed.
+    const expected = createHmac("sha256", webhookSecret)
+      .update(delivery.rawBody, "utf8")
+      .digest("hex");
+
+    if (!sameHex(expected, delivery.signature)) {
+      return { ok: false, reason: "signature" };
+    }
+
+    let parsed: unknown;
+
+    try {
+      parsed = JSON.parse(delivery.rawBody);
+    } catch {
+      return { ok: false, reason: "malformed" };
+    }
+
+    if (!isRecord(parsed)) {
+      return { ok: false, reason: "malformed" };
+    }
+
+    const createdAt = readInteger(parsed.created_at);
+
+    if (createdAt === undefined) {
+      return { ok: false, reason: "malformed" };
+    }
+
+    // Razorpay's scheme signs the body alone, with no timestamp in the signature at all, so the only age
+    // available is the event's own `created_at` — read from a body whose signature has just been
+    // checked, which is the only reason reading it is legitimate. This is a *day*-wide window over the
+    // age of the event and it is **not** the replay defence; the unique constraint on
+    // (provider, provider_event_id) is. Stripe's 300 seconds is a different measurement of a different
+    // thing, and the two constants are named differently on purpose.
+    const ageSeconds = delivery.receivedAt.getTime() / 1000 - createdAt;
+
