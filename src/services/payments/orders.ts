@@ -76,3 +76,76 @@ export type OrderRefusal =
   // be used, reused rather than renamed so that one notice has one sentence waiting for it.
   | "price_unavailable"
   | OrderFailureReason;
+
+// What a successful order is. The redirect URL is here and only here: it is used once, in the response
+// that created it, and never persisted, because a stored provider URL is one an email prefetcher can
+// consume before the customer clicks it.
+export type PlacedOrder = {
+  paymentId: string;
+  provider: ProviderName;
+  providerOrderId: string;
+  amount: number;
+  currency: string;
+  redirectUrl: string | null;
+};
+
+// What a second request is answered with: the order the first one made.
+export type ExistingOrder = {
+  paymentId: string;
+  provider: ProviderName;
+  // Null when the winner is still inside the window between its claim and its write-back — the second of
+  // two concurrent requests can collide on a row that has no reference yet. It is reported as null rather
+  // than waited for, because waiting would mean holding a request open on another request's network call.
+  providerOrderId: string | null;
+  amount: number;
+  currency: string;
+};
+
+export type OrderOutcome =
+  | { status: "ordered"; order: PlacedOrder }
+  // Not a refusal and not a failure: somebody already did this, and here is what they made.
+  | { status: "already_ordered"; payment: ExistingOrder }
+  | { status: "refused"; reason: OrderRefusal; message?: string }
+  | { status: "invalid"; issues: ValidationIssue[] };
+
+const refused = (reason: OrderRefusal, message?: string): OrderOutcome => ({
+  status: "refused",
+  reason,
+  ...(message === undefined ? {} : { message }),
+});
+
+const invalid = (issues: ValidationIssue[]): OrderOutcome => ({
+  status: "invalid",
+  issues,
+});
+
+// What the first transaction decided, and therefore what the part after the commit has to do.
+type ClaimDecision =
+  | {
+      kind: "claimed";
+      row: PaymentRow;
+      // The provider constructed inside the transaction, carried out of it. Constructing it again after
+      // the commit would re-derive a decision that has already been made and already been paid for with
+      // a read of the environment, and the two constructions could disagree about nothing at all — which
+      // is exactly the kind of second source of truth this feature keeps removing.
+      provider: PaymentProvider;
+      request: OrderRequestForProvider;
+    }
+  | { kind: "winner"; row: PaymentRow }
+  | { kind: "outcome"; outcome: OrderOutcome };
+
+type OrderRequestForProvider = {
+  bookingId: string;
+  amount: number;
+  currency: string;
+  description: string;
+};
+
+const existingOrderOf = (row: PaymentRow): ExistingOrder => ({
+  paymentId: row.id,
+  provider: row.provider,
+  providerOrderId: row.providerOrderId,
+  amount: row.amount,
+  currency: row.currency,
+});
+
