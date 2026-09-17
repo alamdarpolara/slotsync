@@ -144,3 +144,78 @@ function readInteger(value: unknown): number | undefined {
     : undefined;
 }
 
+// `payload.payment.entity`, or undefined. Every step is a shape check rather than a cast, because these
+// are somebody else's bytes and the alternative is a `TypeError` from a delivery that verified correctly.
+function readPaymentEntity(
+  body: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const payload = body.payload;
+
+  if (!isRecord(payload)) {
+    return undefined;
+  }
+
+  const payment = payload.payment;
+
+  if (!isRecord(payment)) {
+    return undefined;
+  }
+
+  return isRecord(payment.entity) ? payment.entity : undefined;
+}
+
+function readRefundEntity(
+  body: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const payload = body.payload;
+
+  if (!isRecord(payload)) {
+    return undefined;
+  }
+
+  const refund = payload.refund;
+
+  if (!isRecord(refund)) {
+    return undefined;
+  }
+
+  return isRecord(refund.entity) ? refund.entity : undefined;
+}
+
+export function createRazorpayProvider(transport: Transport): PaymentProvider {
+  const { keyId, keySecret, webhookSecret } = readCredentials();
+
+  // Computed once. HTTP Basic with the key id as the username and the key secret as the password, which
+  // is what `curl -u KEY_ID:KEY_SECRET` in Razorpay's own documentation sends.
+  const authorization = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
+
+  async function createOrder(order: OrderRequest): Promise<OrderResult> {
+    const currency = order.currency.trim().toUpperCase();
+
+    const call = await callProvider(
+      transport,
+      jsonRequest({
+        url: ORDERS_URL,
+        headers: { authorization },
+        value: {
+          amount: order.amount,
+          currency,
+          // The booking's own identifier: under Razorpay's forty-character cap at thirty-six, and unique
+          // per merchant, which is what makes a retried order for one booking collide instead of
+          // silently minting a second one.
+          receipt: order.bookingId,
+          // One key and nothing else. Notes travel to the dashboard and to every delivery about this
+          // order, so they are the wrong place for a customer's name, email address or phone number.
+          notes: { booking_id: order.bookingId },
+          // Stated rather than left to the default, because the default changing under a deployment
+          // would leave money authorised and never captured — a payment taken and a booking unconfirmed.
+          payment_capture: true,
+        },
+      }),
+      {
+        // Closes over the request, so an answer that disagrees with what was asked for is refused rather
+        // than recorded. A provider module is the one place an amount could quietly change, and this is
+        // what stops it changing here.
+        read(rawBody) {
+          const fields = readJson(rawBody);
+
