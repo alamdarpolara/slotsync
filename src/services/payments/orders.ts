@@ -14,3 +14,65 @@ import {
 } from "@/db/queries/payments";
 import { customerDetailsSchema } from "@/validation/customer";
 import { toIssues, type ValidationIssue } from "@/validation/result";
+
+import { readBusinessContext } from "../business";
+import type {
+  OrderFailureReason,
+  PaymentProvider,
+  ProviderName,
+} from "./provider";
+import { providerForCurrency, providerForName } from "./routing";
+import type { Transport } from "./transport";
+
+// Making an order: one transaction that claims the booking, one provider call after it commits, and one
+// short transaction that records what the provider answered.
+//
+// The split is the whole design. A network call held inside a row lock is how a connection pool gets
+// exhausted by one slow provider — ten customers paying at once against a provider that takes four
+// seconds is ten connections held for four seconds each, and the eleventh request cannot reach the
+// database to find out whether it is even allowed to try. So the claim is committed first, which is also
+// what makes the claim worth having: `payments_booking_live_unique` decides the winner of a double click
+// before either request has spoken to a provider, and the loser never makes an order that would have to
+// be abandoned at somebody else's API.
+//
+// The price of the split is a window in which the ledger has claimed a booking and no order exists yet.
+// That window is why `provider_order_id` is nullable, and every path through it is written down below
+// rather than left to be discovered by whoever reads the row.
+
+// What the pay step hands over. Three details and the booking they are for — and no amount, no currency
+// and no service id, because those come from the rows the booking already points at. A caller that
+// supplies an amount is not overridden or corrected; there is nowhere to put one.
+export type OrderInput = {
+  // The booking's own identifier. The hold link carries it as a path segment and the pay form carries it
+  // back, and it is the same value the provider is given as its reference.
+  holdId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+};
+
+export type OrderOptions = {
+  // One read of the clock for the whole decision, so the sweep and the expiry check answer to the same
+  // instant and a caller that pins it gets a repeatable decision.
+  now?: Date;
+  // Injectable, so a case can hand the providers a script instead of a network. Defaults to the real
+  // transport inside `providerForCurrency`.
+  transport?: Transport;
+};
+
+// Why an order did not happen. The first three are about the booking and the catalogue; the rest are the
+// provider's own six, which arrive unchanged so that a refusal carries the same reason whether it was
+// decided here or answered by a provider.
+export type OrderRefusal =
+  // No booking with that identifier. Not distinguished from one that was never there, because the answer
+  // to a stranger's guess and to a stale link is the same sentence and neither gets a row.
+  | "hold_not_found"
+  // The hold lapsed, was released, or has already become something else. Which of those it was is not
+  // carried here: the hold page reads the row again when it renders and says the state that is true at
+  // the moment it was asked, which is a better source than a reason copied out of a transaction that has
+  // since committed.
+  | "hold_ended"
+  // The catalogue cannot be charged for this service. The booking page's own word for a price that cannot
+  // be used, reused rather than renamed so that one notice has one sentence waiting for it.
+  | "price_unavailable"
+  | OrderFailureReason;
