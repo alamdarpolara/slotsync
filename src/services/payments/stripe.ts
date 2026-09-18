@@ -231,3 +231,64 @@ export function createStripeProvider(
     const expiresAt =
       Math.floor(now().getTime() / 1000) + STRIPE_SESSION_EXPIRY_SECONDS;
 
+    const call = await callProvider(
+      transport,
+      formRequest({
+        url: CHECKOUT_SESSIONS_URL,
+        headers: {
+          authorization,
+          // Pinned, so the rules a charge is judged by are a constant in this repository rather than a
+          // dashboard setting on the account.
+          "stripe-version": STRIPE_API_VERSION,
+        },
+        fields: {
+          mode: "payment",
+          // One line item, one unit, and the price built inline rather than looked up: a Price object
+          // would have to exist in the Stripe account first, and a catalogue kept in two places is a
+          // catalogue that drifts.
+          "line_items[0][quantity]": 1,
+          // Lowercase, because Stripe wants the code in lowercase while `services.currency` is `char(3)`
+          // and stores it uppercase. The fold happens here and here only, so the ledger never sees it.
+          "line_items[0][price_data][currency]": currency.toLowerCase(),
+          "line_items[0][price_data][unit_amount]": order.amount,
+          // The service's name, which is what the customer sees on Stripe's page. Not the customer's own
+          // name, and not their email: Stripe's hosted page collects what it needs directly, so this
+          // application sends no personal data to be stored on its behalf.
+          "line_items[0][price_data][product_data][name]": order.description,
+          // Absolute, because Stripe's page has to send a browser somewhere and cannot infer the origin
+          // from a request that created the session. The return page carries the booking identifier in its
+          // path and no session id in a query, so nothing Stripe appends can change what it says.
+          success_url: absoluteHref(appUrl, paymentReturnHref(order.bookingId)),
+          cancel_url: absoluteHref(appUrl, holdHref(order.bookingId)),
+          // The booking id twice, in the two places Stripe keeps it: `client_reference_id` is the field
+          // meant for it and appears on the session, and `metadata` is the one a webhook reader is in the
+          // habit of looking in. One key in metadata and nothing else, for the same reason as Razorpay's
+          // notes.
+          client_reference_id: order.bookingId,
+          "metadata[booking_id]": order.bookingId,
+          // The thirty-minute floor, because the default is twenty-four hours and an abandoned session
+          // would stay open all day.
+          expires_at: expiresAt,
+        },
+      }),
+      {
+        // Closes over the request, so an answer that disagrees with what was asked for is refused rather
+        // than recorded.
+        read(rawBody) {
+          const fields = readJson(rawBody);
+
+          if (fields === undefined) {
+            return undefined;
+          }
+
+          const providerOrderId = readString(fields.id);
+
+          if (providerOrderId === undefined) {
+            return undefined;
+          }
+
+          // A session with no URL is a session nobody can pay: Stripe omits it once a session is complete
+          // or expired. Redirecting a browser to nothing would leave a customer on a page that says pay
+          // with no way to.
+          const redirectUrl = readString(fields.url);
+
