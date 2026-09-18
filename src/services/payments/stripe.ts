@@ -693,3 +693,20 @@ export function createStripeProvider(
     };
   }
 
+  function supportsCurrency(currency: string): boolean {
+    // Every code this runtime's `Intl` knows, and no list kept here. Stripe's own supported set is over a
+    // hundred currencies and changes without this repository changing, so a catalogue beside the provider
+    // would be a second source of truth that drifts; Stripe's own refusal is the final word and
+    // `callProvider` maps it to a typed answer.
+    return isKnownCurrency(currency.trim().toUpperCase());
+  }
+
+  return {
+    name: "stripe",
+    verifyDelivery,
+    createOrder,
+    retrieveOrderRedirectUrl,
+    createRefund,
+    supportsCurrency,
+  };
+}
