@@ -627,3 +627,69 @@ export function createStripeProvider(
       const currency =
         session === undefined ? undefined : readString(session.currency);
 
+      const event: ProviderEvent = {
+        providerEventId,
+        eventType,
+        kind: sessionKind,
+        providerOrderId:
+          session === undefined ? undefined : readString(session.id),
+        providerPaymentId:
+          session === undefined
+            ? undefined
+            : readString(session.payment_intent),
+        amount,
+        currency: currency === undefined ? undefined : currency.toUpperCase(),
+      };
+
+      return { ok: true, event };
+    }
+
+    if (
+      eventType === "refund.created" ||
+      eventType === "refund.updated" ||
+      eventType === "refund.failed"
+    ) {
+      const refund = readDataObject(parsed);
+      const kind = classifyRefundEvent(eventType, refund);
+      const terminal = kind === "refunded" || kind === "refund_failed";
+      const amount =
+        !terminal || refund === undefined
+          ? undefined
+          : readInteger(refund.amount);
+      const currency =
+        !terminal || refund === undefined
+          ? undefined
+          : readString(refund.currency);
+
+      const event: ProviderEvent = {
+        providerEventId,
+        eventType,
+        kind,
+        providerOrderId: undefined,
+        providerPaymentId:
+          !terminal || refund === undefined
+            ? undefined
+            : readString(refund.payment_intent),
+        providerRefundId:
+          !terminal || refund === undefined ? undefined : readString(refund.id),
+        amount,
+        currency: currency === undefined ? undefined : currency.toUpperCase(),
+      };
+
+      return { ok: true, event };
+    }
+
+    return {
+      ok: true,
+      event: {
+        providerEventId,
+        eventType,
+        kind: "unrecognised",
+        providerOrderId: undefined,
+        providerPaymentId: undefined,
+        amount: undefined,
+        currency: undefined,
+      },
+    };
+  }
+
