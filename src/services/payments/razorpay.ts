@@ -502,3 +502,12 @@ export function createRazorpayProvider(transport: Transport): PaymentProvider {
     return { ok: true, redirectUrl: null };
   }
 
+  return {
+    name: "razorpay",
+    verifyDelivery,
+    createOrder,
+    retrieveOrderRedirectUrl,
+    createRefund,
+    supportsCurrency,
+  };
+}
