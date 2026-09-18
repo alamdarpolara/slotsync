@@ -166,3 +166,68 @@ function parseSignatureHeader(header: string): SignatureHeader | undefined {
   // No timestamp or no `v1` is not a header this scheme can verify. Answered as a signature failure
   // rather than a malformed one, because `malformed` means the body was not what it claimed to be and
   // this is about the header.
+  if (timestamp === undefined || signatures.length === 0) {
+    return undefined;
+  }
+
+  return { timestamp, signatures };
+}
+
+function readDataObject(
+  body: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const data = body.data;
+
+  if (!isRecord(data)) {
+    return undefined;
+  }
+
+  return isRecord(data.object) ? data.object : undefined;
+}
+
+function classifyRefundEvent(
+  eventType: string,
+  refund: Record<string, unknown> | undefined,
+): ProviderEventKind {
+  if (eventType === "refund.failed") {
+    return "refund_failed";
+  }
+
+  const status = refund === undefined ? undefined : readString(refund.status);
+
+  if (status === "succeeded") {
+    return "refunded";
+  }
+
+  if (
+    eventType === "refund.updated" &&
+    (status === "failed" || status === "canceled")
+  ) {
+    return "refund_failed";
+  }
+
+  return "unrecognised";
+}
+
+export type StripeProviderOptions = {
+  // The clock, injectable so a case can assert that `expires_at` is exactly the floor above a known
+  // instant rather than approximately it. Defaults to the real one.
+  now?: () => Date;
+};
+
+export function createStripeProvider(
+  transport: Transport,
+  options: StripeProviderOptions = {},
+): PaymentProvider {
+  const { secretKey, webhookSecret, appUrl } = readCredentials();
+  const now = options.now ?? ((): Date => new Date());
+
+  // HTTP Basic with the secret key as the username and an empty password, which is what Stripe's own
+  // `curl -u sk_test_...:` examples send.
+  const authorization = `Basic ${Buffer.from(`${secretKey}:`).toString("base64")}`;
+
+  async function createOrder(order: OrderRequest): Promise<OrderResult> {
+    const currency = order.currency.trim().toUpperCase();
+    const expiresAt =
+      Math.floor(now().getTime() / 1000) + STRIPE_SESSION_EXPIRY_SECONDS;
+
