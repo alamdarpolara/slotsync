@@ -562,3 +562,68 @@ export function createStripeProvider(
     return call.ok ? call.value : { ok: false, failure: call.failure };
   }
 
+  function verifyDelivery(delivery: WebhookDelivery): VerificationResult {
+    if (delivery.signature === undefined) {
+      return { ok: false, reason: "unsigned" };
+    }
+
+    const header = parseSignatureHeader(delivery.signature);
+
+    if (header === undefined) {
+      return { ok: false, reason: "signature" };
+    }
+
+    // The signed payload is the timestamp, a full stop and the raw body — so the timestamp is covered by
+    // the signature and cannot be moved without invalidating it. Checked before anything is parsed.
+    const expected = createHmac("sha256", webhookSecret)
+      .update(`${header.timestamp}.${delivery.rawBody}`, "utf8")
+      .digest("hex");
+
+    if (!header.signatures.some((signature) => sameHex(expected, signature))) {
+      return { ok: false, reason: "signature" };
+    }
+
+    // Stripe restamps `t` on every attempt, so this is the age of the *delivery* and not of the event: a
+    // retry of something that happened yesterday arrives newly stamped and is accepted, and what this
+    // window refuses is a captured payload replayed later. Three hundred seconds is Stripe's own
+    // documented default tolerance and it is never zero, because one second of clock skew would refuse
+    // every real delivery.
+    const ageSeconds = Math.abs(
+      delivery.receivedAt.getTime() / 1000 - header.timestamp,
+    );
+
+    if (ageSeconds > STRIPE_SIGNATURE_TOLERANCE_SECONDS) {
+      return { ok: false, reason: "stale" };
+    }
+
+    let parsed: unknown;
+
+    try {
+      parsed = JSON.parse(delivery.rawBody);
+    } catch {
+      return { ok: false, reason: "malformed" };
+    }
+
+    if (!isRecord(parsed)) {
+      return { ok: false, reason: "malformed" };
+    }
+
+    // Stripe sends no event-identifier header, so the body's own `id` is the normal source; the header
+    // wins when something supplies one, which keeps this module honest to the interface rather than to
+    // one provider's habit.
+    const providerEventId = delivery.eventIdHeader ?? readString(parsed.id);
+
+    if (providerEventId === undefined) {
+      return { ok: false, reason: "malformed" };
+    }
+
+    const eventType = readString(parsed.type) ?? "";
+    const sessionKind = SESSION_KIND_FOR_EVENT_TYPE[eventType];
+
+    if (sessionKind !== undefined) {
+      const session = readDataObject(parsed);
+      const amount =
+        session === undefined ? undefined : readInteger(session.amount_total);
+      const currency =
+        session === undefined ? undefined : readString(session.currency);
+
