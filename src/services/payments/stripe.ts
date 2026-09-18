@@ -92,3 +92,77 @@ function readCredentials(): {
 
   return { secretKey, webhookSecret, appUrl };
 }
+
+// Each names its variable and nothing else: a value in a message is a value in a log, an error report and
+// a screenshot.
+const MISSING_SECRET_KEY =
+  "The Stripe provider cannot be constructed because STRIPE_SECRET_KEY is not set.";
+const MISSING_WEBHOOK_SECRET =
+  "The Stripe provider cannot be constructed because STRIPE_WEBHOOK_SECRET is not set.";
+const MISSING_APP_URL =
+  "The Stripe provider cannot be constructed because APP_URL is not set.";
+
+// Hex digests, compared in constant time and with a length guard first, because `timingSafeEqual` throws
+// on unequal lengths and a throw here would be a fault where the interface promises an answer.
+function sameHex(expected: string, actual: string): boolean {
+  if (expected.length !== actual.length) {
+    return false;
+  }
+
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function readInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value)
+    ? value
+    : undefined;
+}
+
+// `Stripe-Signature` is `t=<unix seconds>,v1=<hex>` and can carry more than one `v1`.
+//
+// More than one is not a curiosity: when a webhook secret is rolled Stripe signs each delivery with both
+// the old and the new secret for about twenty-four hours, so a verifier that read only the first `v1`
+// would drop every delivery for a day. Any one matching is a match.
+//
+// `v0` is ignored on purpose. It is a scheme Stripe uses for test events and not one to accept in
+// production, and treating it as a fallback would mean a signature this application cannot otherwise
+// verify becomes one it does.
+type SignatureHeader = { timestamp: number; signatures: string[] };
+
+function parseSignatureHeader(header: string): SignatureHeader | undefined {
+  let timestamp: number | undefined;
+  const signatures: string[] = [];
+
+  for (const part of header.split(",")) {
+    // Partitioned at the first `=` rather than split on it, so a value that contains one survives.
+    const separator = part.indexOf("=");
+
+    if (separator < 0) {
+      continue;
+    }
+
+    const key = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+
+    if (key === "t") {
+      const seconds = Number(value);
+
+      if (Number.isInteger(seconds)) {
+        timestamp = seconds;
+      }
+    } else if (key === "v1" && value.length > 0) {
+      signatures.push(value);
+    }
+  }
+
+  // No timestamp or no `v1` is not a header this scheme can verify. Answered as a signature failure
+  // rather than a malformed one, because `malformed` means the body was not what it claimed to be and
+  // this is about the header.
