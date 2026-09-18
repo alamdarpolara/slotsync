@@ -435,3 +435,70 @@ export function createRazorpayProvider(transport: Transport): PaymentProvider {
     // thing, and the two constants are named differently on purpose.
     const ageSeconds = delivery.receivedAt.getTime() / 1000 - createdAt;
 
+    if (
+      ageSeconds > RAZORPAY_EVENT_MAX_AGE_SECONDS ||
+      ageSeconds < -RAZORPAY_EVENT_MAX_AGE_SECONDS
+    ) {
+      return { ok: false, reason: "stale" };
+    }
+
+    // The header is the reliable source: Razorpay sends the event identifier there, and a body's own `id`
+    // is the fallback for a delivery that arrived without one. Reading only the body would mean a
+    // delivery with no `id` could not be deduplicated at all.
+    const providerEventId = delivery.eventIdHeader ?? readString(parsed.id);
+
+    if (providerEventId === undefined) {
+      return { ok: false, reason: "malformed" };
+    }
+
+    const eventType = readString(parsed.event) ?? "";
+    const kind = KIND_FOR_EVENT_TYPE[eventType] ?? "unrecognised";
+    const isRefundEvent = kind === "refunded" || kind === "refund_failed";
+    // Read refund facts from payload.refund.entity so partial dashboard refunds cannot match full-charge amounts.
+    const entity = isRefundEvent
+      ? readRefundEntity(parsed)
+      : readPaymentEntity(parsed);
+    const amount =
+      entity === undefined ? undefined : readInteger(entity.amount);
+    const currency =
+      entity === undefined ? undefined : readString(entity.currency);
+
+    const event: ProviderEvent = {
+      providerEventId,
+      eventType,
+      kind,
+      providerOrderId:
+        isRefundEvent || entity === undefined
+          ? undefined
+          : readString(entity.order_id),
+      providerPaymentId:
+        entity === undefined
+          ? undefined
+          : readString(isRefundEvent ? entity.payment_id : entity.id),
+      providerRefundId:
+        !isRefundEvent || entity === undefined
+          ? undefined
+          : readString(entity.id),
+      amount,
+      // Uppercase, so a comparison with `payments.currency` is between two shapes that are both
+      // uppercase — `char(3)` stores what was written and Razorpay answers uppercase already.
+      currency: currency === undefined ? undefined : currency.toUpperCase(),
+    };
+
+    return { ok: true, event };
+  }
+
+  function supportsCurrency(currency: string): boolean {
+    if (!isKnownCurrency(currency.trim().toUpperCase())) {
+      return false;
+    }
+
+    return (SUPPORTED_CURRENCIES as readonly string[]).includes(
+      currency.trim().toUpperCase(),
+    );
+  }
+
+  async function retrieveOrderRedirectUrl(): Promise<OrderRedirectResult> {
+    return { ok: true, redirectUrl: null };
+  }
+
