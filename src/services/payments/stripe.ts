@@ -352,3 +352,74 @@ export function createStripeProvider(
       : { ok: false, failure: call.failure };
   }
 
+  async function retrieveOrderRedirectUrl(
+    providerOrderId: string,
+  ): Promise<OrderRedirectResult> {
+    const trimmedId = providerOrderId.trim();
+
+    if (trimmedId.length === 0) {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message: "A Stripe Checkout Session identifier is required.",
+        },
+      };
+    }
+
+    const call = await callProvider<
+      { state: "open"; redirectUrl: string } | { state: "closed" }
+    >(
+      transport,
+      {
+        method: "GET",
+        url: `${CHECKOUT_SESSIONS_URL}/${encodeURIComponent(trimmedId)}`,
+        headers: {
+          authorization,
+          "stripe-version": STRIPE_API_VERSION,
+          accept: "application/json",
+        },
+        body: undefined,
+      },
+      {
+        read(rawBody) {
+          const fields = readJson(rawBody);
+
+          if (fields === undefined) {
+            return undefined;
+          }
+
+          const id = readString(fields.id);
+          const status = readString(fields.status);
+
+          if (id === undefined || status === undefined) {
+            return undefined;
+          }
+
+          if (status !== "open") {
+            return { state: "closed" };
+          }
+
+          const redirectUrl = readString(fields.url);
+
+          if (
+            redirectUrl === undefined ||
+            !redirectUrl.startsWith("https://")
+          ) {
+            return undefined;
+          }
+
+          return { state: "open", redirectUrl };
+        },
+        refusalMessage(_status, rawBody) {
+          const error = readJson(rawBody)?.error;
+
+          return isRecord(error) ? readString(error.message) : undefined;
+        },
+      },
+    );
+
+    if (!call.ok) {
+      return { ok: false, failure: call.failure };
+    }
+
