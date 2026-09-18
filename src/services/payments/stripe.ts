@@ -423,3 +423,73 @@ export function createStripeProvider(
       return { ok: false, failure: call.failure };
     }
 
+    if (call.value.state === "closed") {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message: "That Checkout Session is no longer open.",
+        },
+      };
+    }
+
+    return { ok: true, redirectUrl: call.value.redirectUrl };
+  }
+
+  async function createRefund(refund: RefundRequest): Promise<RefundResult> {
+    const paymentIntent = refund.providerPaymentId.trim();
+
+    if (paymentIntent.length === 0) {
+      return {
+        ok: false,
+        failure: {
+          reason: "refused",
+          message:
+            "A provider payment reference is required to issue a refund.",
+        },
+      };
+    }
+
+    const currency = refund.currency.trim().toUpperCase();
+
+    const call = await callProvider<RefundResult>(
+      transport,
+      formRequest({
+        url: REFUNDS_URL,
+        headers: {
+          authorization,
+          "stripe-version": STRIPE_API_VERSION,
+          "idempotency-key": refund.idempotencyKey,
+        },
+        fields: {
+          payment_intent: paymentIntent,
+          amount: refund.amount,
+          "metadata[booking_id]": refund.bookingId,
+        },
+      }),
+      {
+        read(rawBody) {
+          const fields = readJson(rawBody);
+
+          if (fields === undefined || fields.object !== "refund") {
+            return undefined;
+          }
+
+          const providerRefundId = readString(fields.id);
+          const answeredPaymentIntent = readString(fields.payment_intent);
+
+          if (
+            providerRefundId === undefined ||
+            answeredPaymentIntent !== paymentIntent
+          ) {
+            return undefined;
+          }
+
+          const amount = readInteger(fields.amount);
+
+          if (amount === undefined || amount !== refund.amount) {
+            return undefined;
+          }
+
+          const answered = readString(fields.currency);
+
