@@ -493,3 +493,72 @@ export function createStripeProvider(
 
           const answered = readString(fields.currency);
 
+          if (
+            answered === undefined ||
+            answered.trim().toUpperCase() !== currency
+          ) {
+            return undefined;
+          }
+
+          if (fields.status === "failed" || fields.status === "canceled") {
+            return {
+              ok: false,
+              failure: {
+                reason: "refused",
+                message: "Stripe reported the refund as failed.",
+              },
+            };
+          }
+
+          if (fields.status === "succeeded") {
+            return {
+              ok: true,
+              refund: {
+                providerRefundId,
+                status: "settled",
+                amount,
+                currency,
+              },
+            };
+          }
+
+          if (
+            fields.status === "pending" ||
+            fields.status === "requires_action"
+          ) {
+            return {
+              ok: true,
+              refund: {
+                providerRefundId,
+                status: "pending",
+                amount,
+                currency,
+              },
+            };
+          }
+
+          return undefined;
+        },
+        isDuplicate(status, rawBody) {
+          if (status < 400 || status >= 500) {
+            return false;
+          }
+
+          const error = readJson(rawBody)?.error;
+
+          return (
+            isRecord(error) &&
+            DUPLICATE_ERROR_CODE.test(readString(error.code) ?? "")
+          );
+        },
+        refusalMessage(_status, rawBody) {
+          const error = readJson(rawBody)?.error;
+
+          return isRecord(error) ? readString(error.message) : undefined;
+        },
+      },
+    );
+
+    return call.ok ? call.value : { ok: false, failure: call.failure };
+  }
+
