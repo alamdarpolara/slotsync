@@ -292,3 +292,63 @@ export function createStripeProvider(
           // with no way to.
           const redirectUrl = readString(fields.url);
 
+          if (redirectUrl === undefined) {
+            return undefined;
+          }
+
+          if (fields.status !== "open") {
+            return undefined;
+          }
+
+          const amount = readInteger(fields.amount_total);
+
+          if (amount === undefined || amount !== order.amount) {
+            return undefined;
+          }
+
+          const answered = readString(fields.currency);
+
+          if (
+            answered === undefined ||
+            answered.trim().toUpperCase() !== currency
+          ) {
+            return undefined;
+          }
+
+          return { providerOrderId, amount, currency, redirectUrl };
+        },
+        // Stripe does **not** refuse a second Checkout Session for one `client_reference_id` — it creates
+        // both — so there is no provider-side duplicate refusal on this path and
+        // `payments_booking_live_unique` is the only thing standing between a retry and two open sessions.
+        // What Stripe does refuse is an `Idempotency-Key` reused with different parameters, and that is
+        // the duplicate shape this maps. No key is sent today, and that is a decision rather than an
+        // omission: the correct key identifies one *attempt*, which `OrderRequest` deliberately does not
+        // carry, and the booking id would be wrong because a declined card has to produce a new session
+        // rather than be handed the old one.
+        isDuplicate(status, rawBody) {
+          if (status < 400 || status >= 500) {
+            return false;
+          }
+
+          const code = readJson(rawBody)?.error;
+
+          return (
+            isRecord(code) &&
+            DUPLICATE_ERROR_CODE.test(readString(code.code) ?? "")
+          );
+        },
+        refusalMessage(_status, rawBody) {
+          const error = readJson(rawBody)?.error;
+
+          // Stripe's own sentence about the request. Safe to carry because the request has no customer
+          // detail in it to echo back, which is asserted rather than assumed.
+          return isRecord(error) ? readString(error.message) : undefined;
+        },
+      },
+    );
+
+    return call.ok
+      ? { ok: true, order: call.value }
+      : { ok: false, failure: call.failure };
+  }
+
