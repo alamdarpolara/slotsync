@@ -93,3 +93,63 @@ function event(payment, overrides = {}) {
 async function rows(table, id, column) {
   return db.select().from(table).where(eq(column, id));
 }
+
+async function warmPool() {
+  await Promise.all([
+    db.transaction((tx) => tx.execute(sql`select 1 as confirmation_warm_a`)),
+    db.transaction((tx) => tx.execute(sql`select 1 as confirmation_warm_b`)),
+  ]);
+}
+
+describe("payment confirmation transaction", () => {
+  it("records a replay once and leaves the booking timestamp untouched", async () => {
+    const { booking, payment } = await fixture();
+    const delivery = event(payment, { eventId: "evt_replay_once" });
+
+    assert.deepEqual(await confirmPayment(delivery, { now: NOW }), {
+      status: "confirmed",
+    });
+    const [afterFirst] = await rows(
+      schema.bookings,
+      booking.id,
+      schema.bookings.id,
+    );
+    const replay = await confirmPayment(delivery, {
+      now: new Date(NOW.getTime() + 60_000),
+    });
+    const [afterReplay] = await rows(
+      schema.bookings,
+      booking.id,
+      schema.bookings.id,
+    );
+
+    assert.deepEqual(replay, { status: "replay" });
+    assert.equal(
+      afterReplay.updatedAt.getTime(),
+      afterFirst.updatedAt.getTime(),
+    );
+    assert.equal(
+      (
+        await rows(
+          schema.webhookEvents,
+          booking.id,
+          schema.webhookEvents.bookingId,
+        )
+      ).length,
+      1,
+    );
+    assert.equal(
+      (await rows(schema.payments, booking.id, schema.payments.bookingId))
+        .length,
+      1,
+    );
+    assert.equal(afterReplay.status, "confirmed");
+  });
+
+  it("folds a lowercase provider currency against the stored char code", async () => {
+    const { booking, payment } = await fixture({
+      currency: "USD",
+      provider: "stripe",
+      amount: 4500,
+    });
+
