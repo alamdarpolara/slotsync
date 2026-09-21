@@ -475,3 +475,50 @@ describe("refund webhook reconciliation", () => {
       { now: NOW },
     );
 
+    assert.deepEqual(dashboardSettled, { status: "refunded" });
+    const [cancelledBooking] = await rows(
+      schema.bookings,
+      confirmedBooking.id,
+      schema.bookings.id,
+    );
+    const [dashboardRow] = await rows(
+      schema.payments,
+      confirmedBooking.id,
+      schema.payments.bookingId,
+    );
+    assert.equal(cancelledBooking.status, "cancelled");
+    assert.equal(dashboardRow.status, "refunded");
+    assert.equal(dashboardRow.refundRequired, false);
+    assert.equal(dashboardRow.providerRefundId, "re_dashboard_one");
+  });
+
+  it("refuses partial-amount, wrong-currency, or mismatched-refund-id deliveries and drops unknown payments", async () => {
+    const unknown = await reconcileRefundWebhook(
+      {
+        provider: "razorpay",
+        eventId: "evt_unknown_pay",
+        eventType: "refund.processed",
+        kind: "refunded",
+        paymentId: "pay_never_recorded",
+        refundId: "rfnd_never_recorded",
+        amount: 120000,
+        currency: "INR",
+      },
+      { now: NOW },
+    );
+
+    assert.deepEqual(unknown, { status: "ignored", reason: "unknown_payment" });
+    assert.equal((await db.select().from(schema.webhookEvents)).length, 0);
+
+    const { booking, payment } = await fixture({ status: "cancelled" });
+
+    await db
+      .update(schema.payments)
+      .set({
+        status: "captured",
+        providerPaymentId: "pay_guard_one",
+        providerRefundId: "rfnd_expected_one",
+        refundRequired: true,
+      })
+      .where(eq(schema.payments.id, payment.id));
+
