@@ -590,3 +590,33 @@ describe("refund webhook reconciliation", () => {
       { now: NOW },
     );
 
+    assert.deepEqual(stale, { status: "ignored", reason: "stale_refund" });
+
+    // Matching `re_ach_first` bounce reverts to captured + refund_required = true and increments attempt.
+    const bounced = await reconcileRefundWebhook(
+      {
+        provider: "stripe",
+        eventId: "evt_ach_bounced",
+        eventType: "refund.failed",
+        kind: "refund_failed",
+        paymentId: "pi_ach_bounce",
+        refundId: "re_ach_first",
+        amount: 7500,
+        currency: "USD",
+      },
+      { now: NOW },
+    );
+
+    assert.deepEqual(bounced, { status: "refund_failed" });
+    const [rearmed] = await rows(
+      schema.payments,
+      booking.id,
+      schema.payments.bookingId,
+    );
+    assert.equal(rearmed.status, "captured");
+    assert.equal(rearmed.refundRequired, true);
+    assert.equal(rearmed.providerRefundId, null);
+    assert.equal(rearmed.refundClaimedAt, null);
+    assert.equal(rearmed.refundAttempt, 2);
+  });
+});
