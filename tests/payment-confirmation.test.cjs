@@ -219,3 +219,69 @@ describe("payment confirmation transaction", () => {
     );
   });
 
+  it("records amount and currency mismatches without confirming", async () => {
+    for (const [reason, overrides] of [
+      ["amount_mismatch", { amount: 119999 }],
+      // XYZ is a well-formed three-letter code but is not in the currency catalogue. It must be
+      // rejected here because it differs from the stored service currency, not because it is unknown.
+      ["currency_mismatch", { currency: "XYZ" }],
+    ]) {
+      await emptyEveryTable();
+      await seedBusiness("Asia/Kolkata");
+      service = await addService({
+        name: "Mismatch fixture",
+        durationMinutes: 60,
+        price: 120000,
+        currency: "INR",
+      });
+      const { booking, payment } = await fixture();
+      const delivery = event(payment, {
+        eventId: `evt_${reason}`,
+        ...overrides,
+      });
+
+      assert.deepEqual(await confirmPayment(delivery, { now: NOW }), {
+        status: "refused",
+        reason,
+      });
+      const [stillPending] = await rows(
+        schema.bookings,
+        booking.id,
+        schema.bookings.id,
+      );
+      const [unchanged] = await rows(
+        schema.payments,
+        booking.id,
+        schema.payments.bookingId,
+      );
+      const [recorded] = await rows(
+        schema.webhookEvents,
+        booking.id,
+        schema.webhookEvents.bookingId,
+      );
+      assert.equal(stillPending.status, "pending");
+      assert.equal(unchanged.status, "created");
+      assert.equal(recorded.outcome, "refused");
+      assert.equal(recorded.refusal, reason);
+    }
+  });
+
+  it("drops an unknown order without retaining a row in any table", async () => {
+    const before = {
+      bookings: (await db.select().from(schema.bookings)).length,
+      payments: (await db.select().from(schema.payments)).length,
+      events: (await db.select().from(schema.webhookEvents)).length,
+    };
+    const result = await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_unknown_order",
+        eventType: "payment.captured",
+        orderId: "order_not_ours",
+        paymentId: "pay_not_ours",
+        amount: 1,
+        currency: "INR",
+      },
+      { now: NOW },
+    );
+
