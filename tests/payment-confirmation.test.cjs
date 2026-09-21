@@ -412,3 +412,66 @@ describe("refund webhook reconciliation", () => {
 
     assert.deepEqual(settled, { status: "refunded" });
 
+    const [settledRow] = await rows(
+      schema.payments,
+      expiredBooking.id,
+      schema.payments.bookingId,
+    );
+    const [stillExpired] = await rows(
+      schema.bookings,
+      expiredBooking.id,
+      schema.bookings.id,
+    );
+    assert.equal(settledRow.status, "refunded");
+    assert.equal(settledRow.refundRequired, false);
+    assert.equal(settledRow.providerRefundId, "rfnd_pending_one");
+    assert.equal(stillExpired.status, "expired");
+
+    const replay = await reconcileRefundWebhook(
+      {
+        provider: "razorpay",
+        eventId: "evt_refund_settled_one",
+        eventType: "refund.processed",
+        kind: "refunded",
+        paymentId: "pay_pending_refund",
+        refundId: "rfnd_pending_one",
+        amount: pendingPayment.amount,
+        currency: "INR",
+      },
+      { now: NOW },
+    );
+
+    assert.deepEqual(replay, { status: "replay" });
+
+    // Out-of-band full refund from the Stripe Dashboard on a confirmed booking.
+    const { booking: confirmedBooking, payment: confirmedPayment } =
+      await fixture({
+        status: "confirmed",
+        provider: "stripe",
+        currency: "USD",
+        amount: 5000,
+      });
+
+    await db
+      .update(schema.payments)
+      .set({
+        status: "captured",
+        providerPaymentId: "pi_dashboard_one",
+        refundRequired: false,
+      })
+      .where(eq(schema.payments.id, confirmedPayment.id));
+
+    const dashboardSettled = await reconcileRefundWebhook(
+      {
+        provider: "stripe",
+        eventId: "evt_stripe_dashboard_refund",
+        eventType: "refund.created",
+        kind: "refunded",
+        paymentId: "pi_dashboard_one",
+        refundId: "re_dashboard_one",
+        amount: 5000,
+        currency: "usd",
+      },
+      { now: NOW },
+    );
+
