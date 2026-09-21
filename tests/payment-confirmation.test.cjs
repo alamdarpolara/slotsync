@@ -285,3 +285,68 @@ describe("payment confirmation transaction", () => {
       { now: NOW },
     );
 
+    assert.deepEqual(result, { status: "ignored", reason: "unknown_order" });
+    assert.deepEqual(
+      {
+        bookings: (await db.select().from(schema.bookings)).length,
+        payments: (await db.select().from(schema.payments)).length,
+        events: (await db.select().from(schema.webhookEvents)).length,
+      },
+      before,
+    );
+  });
+
+  it("captures a late payment on expired or cancelled bookings, leaves the slot free, and flags a refund", async () => {
+    for (const endedStatus of ["expired", "cancelled"]) {
+      const { booking, payment } = await fixture({ status: endedStatus });
+      const firstEvent = event(payment, {
+        eventId: `evt_late_${endedStatus}`,
+        paymentId: `pay_late_${endedStatus}`,
+      });
+
+      assert.deepEqual(await confirmPayment(firstEvent, { now: NOW }), {
+        status: "refund_required",
+      });
+      const [unchanged] = await rows(
+        schema.bookings,
+        booking.id,
+        schema.bookings.id,
+      );
+      const [captured] = await rows(
+        schema.payments,
+        booking.id,
+        schema.payments.bookingId,
+      );
+      const [recorded] = await rows(
+        schema.webhookEvents,
+        booking.id,
+        schema.webhookEvents.bookingId,
+      );
+
+      assert.equal(unchanged.status, endedStatus);
+      assert.equal(unchanged.holdExpiresAt, null);
+      assert.equal(captured.status, "captured");
+      assert.equal(captured.providerPaymentId, `pay_late_${endedStatus}`);
+      assert.equal(captured.refundRequired, true);
+      assert.equal(recorded.outcome, "refused");
+      assert.equal(recorded.refusal, "booking_ended");
+
+      // A second distinct capture event must not overwrite an already-captured or refunded row.
+      const second = await confirmPayment(
+        event(payment, {
+          eventId: `evt_late_${endedStatus}_second`,
+          paymentId: "pay_other_should_not_overwrite",
+        }),
+        { now: NOW },
+      );
+
+      assert.deepEqual(second, { status: "ignored", reason: "booking_ended" });
+      const [stillCaptured] = await rows(
+        schema.payments,
+        booking.id,
+        schema.payments.bookingId,
+      );
+      assert.equal(stillCaptured.providerPaymentId, `pay_late_${endedStatus}`);
+    }
+  });
+
