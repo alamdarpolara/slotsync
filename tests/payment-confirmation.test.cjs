@@ -350,3 +350,65 @@ describe("payment confirmation transaction", () => {
     }
   });
 
+  it("rolls back the event and all writes when a sentinel throws before commit", async () => {
+    const { booking, payment } = await fixture();
+    const sentinel = new Error("sentinel after event insert");
+
+    await assert.rejects(
+      confirmPayment(event(payment, { eventId: "evt_rollback" }), {
+        now: NOW,
+        beforeCommit() {
+          throw sentinel;
+        },
+      }),
+      (error) => error === sentinel,
+    );
+    const [unchanged] = await rows(
+      schema.bookings,
+      booking.id,
+      schema.bookings.id,
+    );
+    const [unpaid] = await rows(
+      schema.payments,
+      booking.id,
+      schema.payments.bookingId,
+    );
+
+    assert.equal(unchanged.status, "pending");
+    assert.equal(unpaid.status, "created");
+    assert.equal((await db.select().from(schema.webhookEvents)).length, 0);
+  });
+});
+
+describe("refund webhook reconciliation", () => {
+  it("settles pending and out-of-band dashboard refunds, cancels confirmed bookings, and ignores replays", async () => {
+    const { booking: expiredBooking, payment: pendingPayment } = await fixture({
+      status: "expired",
+    });
+
+    await db
+      .update(schema.payments)
+      .set({
+        status: "captured",
+        providerPaymentId: "pay_pending_refund",
+        providerRefundId: "rfnd_pending_one",
+        refundRequired: true,
+      })
+      .where(eq(schema.payments.id, pendingPayment.id));
+
+    const settled = await reconcileRefundWebhook(
+      {
+        provider: "razorpay",
+        eventId: "evt_refund_settled_one",
+        eventType: "refund.processed",
+        kind: "refunded",
+        paymentId: "pay_pending_refund",
+        refundId: "rfnd_pending_one",
+        amount: pendingPayment.amount,
+        currency: "INR",
+      },
+      { now: NOW },
+    );
+
+    assert.deepEqual(settled, { status: "refunded" });
+
