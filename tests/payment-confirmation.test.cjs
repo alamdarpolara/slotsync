@@ -522,3 +522,71 @@ describe("refund webhook reconciliation", () => {
       })
       .where(eq(schema.payments.id, payment.id));
 
+    for (const [reason, overrides] of [
+      ["amount_mismatch", { amount: 50000 }],
+      ["currency_mismatch", { currency: "USD" }],
+      ["refund_id_mismatch", { refundId: "rfnd_unexpected_two" }],
+    ]) {
+      const refused = await reconcileRefundWebhook(
+        {
+          provider: "razorpay",
+          eventId: `evt_refused_${reason}`,
+          eventType: "refund.processed",
+          kind: "refunded",
+          paymentId: "pay_guard_one",
+          refundId: "rfnd_expected_one",
+          amount: payment.amount,
+          currency: "INR",
+          ...overrides,
+        },
+        { now: NOW },
+      );
+
+      assert.deepEqual(refused, { status: "refused", reason });
+    }
+
+    const [unchanged] = await rows(
+      schema.payments,
+      booking.id,
+      schema.payments.bookingId,
+    );
+    assert.equal(unchanged.status, "captured");
+    assert.equal(unchanged.refundRequired, true);
+    assert.equal(unchanged.providerRefundId, "rfnd_expected_one");
+  });
+
+  it("re-arms refund_required with incremented attempt on pending or bounced failures and ignores stale refund IDs", async () => {
+    const { booking, payment } = await fixture({
+      status: "cancelled",
+      provider: "stripe",
+      currency: "USD",
+      amount: 7500,
+    });
+
+    // Settled ACH refund that bounces days later (`refund.failed`).
+    await db
+      .update(schema.payments)
+      .set({
+        status: "refunded",
+        providerPaymentId: "pi_ach_bounce",
+        providerRefundId: "re_ach_first",
+        refundRequired: false,
+        refundAttempt: 1,
+      })
+      .where(eq(schema.payments.id, payment.id));
+
+    // A delayed failure for a different refund id must not revert `re_ach_first`.
+    const stale = await reconcileRefundWebhook(
+      {
+        provider: "stripe",
+        eventId: "evt_stale_other_refund",
+        eventType: "refund.failed",
+        kind: "refund_failed",
+        paymentId: "pi_ach_bounce",
+        refundId: "re_older_attempt",
+        amount: 7500,
+        currency: "USD",
+      },
+      { now: NOW },
+    );
+
