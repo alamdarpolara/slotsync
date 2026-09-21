@@ -80,3 +80,61 @@ async function addHold(serviceId, overrides = {}) {
 
   return row;
 }
+
+// A bare national number, which is what the pay step collects and what the business's own region makes
+// meaningful. The stored value is E.164 and the two are not the same string, so a case that compared
+// them would be testing the harness.
+const detailsOf = (marker) => ({
+  customerName: `Customer ${marker}`,
+  customerEmail: `${marker}@Example.COM`,
+  customerPhone: "9876543210",
+});
+
+// The transport is an option and never an input field, so a case cannot smuggle one into the request
+// the service is handed.
+const pay = (holdId, { transport, ...overrides } = {}) =>
+  placeOrder(
+    { holdId, ...detailsOf("one"), ...overrides },
+    { now: NOW, transport: transport ?? razorpay().transport },
+  );
+
+const razorpay = () => createRazorpayScript();
+const stripe = () => createStripeScript();
+
+const paymentsOf = async (bookingId) => {
+  const rows = await db
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.bookingId, bookingId));
+
+  return rows;
+};
+
+const bookingOf = async (bookingId) => {
+  const [row] = await db
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.id, bookingId));
+
+  return row;
+};
+
+async function reset() {
+  await db.delete(schema.payments);
+  await db.delete(schema.bookings);
+}
+
+// Two connections, established before the race rather than during it.
+//
+// Without this the race is real in the ledger and invisible to the measurement: the pool is warm with
+// one client, so the first task runs to completion while the second is still connecting, and a
+// connection is not a statement — the second task's span therefore starts after the first one's ends
+// and `peakInFlight` reads one. The outcomes are still correct, which is exactly why the peak is
+// asserted before anything about them: a race that passes its assertions without ever having been a
+// race is the failure this helper prevents.
+async function warmPool() {
+  await Promise.all([
+    db.transaction((tx) => tx.execute(sql`select 1 as warm_a`)),
+    db.transaction((tx) => tx.execute(sql`select 1 as warm_b`)),
+  ]);
+}
