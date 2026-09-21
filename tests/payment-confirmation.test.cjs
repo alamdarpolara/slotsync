@@ -153,3 +153,69 @@ describe("payment confirmation transaction", () => {
       amount: 4500,
     });
 
+    assert.deepEqual(
+      await confirmPayment(
+        event(payment, { eventId: "evt_lowercase_usd", currency: "usd" }),
+        { now: NOW },
+      ),
+      { status: "confirmed" },
+    );
+    const [confirmed] = await rows(
+      schema.bookings,
+      booking.id,
+      schema.bookings.id,
+    );
+    assert.equal(confirmed.status, "confirmed");
+  });
+
+  it("serializes two different events on the payment row", async () => {
+    const { booking, payment } = await fixture();
+    const deliveries = [
+      event(payment, { eventId: "evt_race_a", paymentId: "pay_race_a" }),
+      event(payment, { eventId: "evt_race_b", paymentId: "pay_race_b" }),
+    ];
+    await warmPool();
+    const race = await inFlight(
+      deliveries.map(
+        (delivery) => () => confirmPayment(delivery, { now: NOW }),
+      ),
+      { matching: /FOR UPDATE/i },
+    );
+
+    assert.equal(
+      race.peakInFlight,
+      2,
+      "both transactions overlapped in PostgreSQL",
+    );
+    assert.equal(race.unattributed, 0);
+    assert.deepEqual(race.results.map((result) => result.status).sort(), [
+      "confirmed",
+      "ignored",
+    ]);
+    const [confirmed] = await rows(
+      schema.bookings,
+      booking.id,
+      schema.bookings.id,
+    );
+    const [captured] = await rows(
+      schema.payments,
+      booking.id,
+      schema.payments.bookingId,
+    );
+    const events = await rows(
+      schema.webhookEvents,
+      booking.id,
+      schema.webhookEvents.bookingId,
+    );
+
+    assert.equal(confirmed.status, "confirmed");
+    assert.equal(captured.status, "captured");
+    assert.equal(captured.refundRequired, false);
+    assert.equal(events.length, 2);
+    assert.equal(events.filter((row) => row.outcome === "confirmed").length, 1);
+    assert.equal(
+      race.results.filter((result) => result.status === "confirmed").length,
+      1,
+    );
+  });
+
