@@ -713,3 +713,64 @@ describe("a provider that fails", () => {
 
       const ledger = await paymentsOf(hold.id);
 
+      assert.equal(
+        ledger.length,
+        2,
+        "the refused attempt stays as a record beside the one that worked",
+      );
+      assert.equal(
+        ledger.filter((payment) => payment.status !== "failed").length,
+        1,
+        "and exactly one of them is live",
+      );
+    }
+  });
+
+  it("keeps a provider's own sentence, and never a value from the response body", async () => {
+    await reset();
+
+    const hold = await addHold(observed.haircut.id);
+    const script = razorpay();
+
+    script.script("refused");
+
+    const result = await placeOrder(
+      { holdId: hold.id, ...detailsOf("message") },
+      { now: NOW, transport: script.transport },
+    );
+
+    assert.equal(result.status, "refused");
+    assert.equal(result.reason, "refused");
+    assert.equal(result.message, "The amount must be at least INR 1.00");
+  });
+
+  it("refuses a currency the chosen provider will not charge, and writes no claim", async () => {
+    await reset();
+
+    // A code that is shaped like a currency and means nothing, inserted straight into the catalogue
+    // because the service form's own validation would refuse it. This is the branch of the transaction
+    // that a held booking cannot normally reach — `holdSlot` refuses `price_unavailable` for a currency
+    // `Intl` does not know, so nothing gets held with one — and it is here because the branch exists and
+    // a hand-built request or a row written before that rule can reach it.
+    const odd = await addService({
+      name: "Mystery",
+      durationMinutes: 30,
+      price: 5000,
+      currency: "XYZ",
+    });
+    const hold = await addHold(odd.id);
+    const script = stripe();
+
+    const result = await placeOrder(
+      { holdId: hold.id, ...detailsOf("odd") },
+      { now: NOW, transport: script.transport },
+    );
+
+    assert.equal(result.status, "refused", JSON.stringify(result));
+    assert.equal(result.reason, "refused");
+    assert.equal(
+      result.message,
+      "Stripe cannot charge XYZ.",
+      "the routing decision's own sentence, passed through unchanged rather than reworded here",
+    );
+    assert.deepEqual(script.requests, [], "no provider was asked");
