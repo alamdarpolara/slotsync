@@ -185,3 +185,73 @@ describe("the refusals that write nothing", () => {
 
     const ledger = await db.select().from(schema.payments);
 
+    assert.equal(ledger.length, 0, "a refused order writes no payment row");
+  });
+
+  it("refuses a hold that lapsed, one that was released and one already booked", async () => {
+    for (const [label, overrides] of [
+      // The sweep inside the transaction expires this one before the re-read, so the refusal is about
+      // the row's own state and not about a sweep that happened to run earlier.
+      ["lapsed", { holdExpiresAt: new Date(NOW.getTime() - 1) }],
+      ["released", { status: "cancelled", holdExpiresAt: null }],
+      ["expired", { status: "expired", holdExpiresAt: null }],
+      // `bookings_confirmed_has_customer` requires all three details on a confirmed row, so this one
+      // cannot be built the way a hold is: a booking that became a booking has a customer.
+      [
+        "booked",
+        {
+          status: "confirmed",
+          holdExpiresAt: null,
+          customerName: "Already Booked",
+          customerEmail: "booked@example.com",
+          customerPhone: "+919876543210",
+        },
+      ],
+    ]) {
+      await reset();
+
+      const hold = await addHold(observed.haircut.id, overrides);
+      const script = razorpay();
+      const result = await placeOrder(
+        { holdId: hold.id, ...detailsOf(label) },
+        { now: NOW, transport: script.transport },
+      );
+
+      assert.equal(result.status, "refused", label);
+      assert.equal(
+        result.reason,
+        "hold_ended",
+        `${label}: which of the ended states it was is the hold page's answer, read off the row at the moment it is asked`,
+      );
+      assert.deepEqual(script.requests, [], label);
+      assert.deepEqual(await paymentsOf(hold.id), [], `${label} wrote a row`);
+
+      // And the sweep really did run for the lapsed one, rather than the refusal having been reached
+      // without it.
+      const row = await bookingOf(hold.id);
+
+      assert.equal(
+        row.status,
+        label === "lapsed" ? "expired" : overrides.status,
+        label,
+      );
+    }
+  });
+
+  it("refuses a hold expiring exactly at this instant, because strictly ahead is the rule", async () => {
+    await reset();
+
+    const hold = await addHold(observed.haircut.id, {
+      holdExpiresAt: new Date(NOW),
+    });
+    const script = razorpay();
+    const result = await placeOrder(
+      { holdId: hold.id, ...detailsOf("edge") },
+      { now: NOW, transport: script.transport },
+    );
+
+    assert.equal(result.status, "refused");
+    assert.equal(result.reason, "hold_ended");
+    assert.deepEqual(script.requests, []);
+  });
+
