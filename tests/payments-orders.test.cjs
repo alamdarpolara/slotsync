@@ -513,3 +513,72 @@ describe("two requests arriving together", () => {
     const script = razorpay();
     await warmPool();
 
+    const raced = await inFlight([
+      // No outer transaction: placeOrder opens its own, and that is the span this measurement needs.
+      // Wrapping it would hold a second connection for the whole race and say nothing about the one that
+      // matters.
+      () =>
+        placeOrder(
+          { holdId: hold.id, ...detailsOf("raced") },
+          { now: NOW, transport: script.transport },
+        ),
+      () =>
+        placeOrder(
+          { holdId: hold.id, ...detailsOf("raced") },
+          { now: NOW, transport: script.transport },
+        ),
+    ]);
+
+    // Concurrency measured before anything is claimed about it, because a race driven as two awaits in a
+    // row proves nothing about a race and would still pass if this were rewritten as a loop.
+    assert.ok(
+      raced.peakInFlight > 1,
+      `the two were never in the database at the same instant: peak ${raced.peakInFlight}`,
+    );
+    assert.equal(
+      raced.unattributed,
+      0,
+      "a statement no task was credited with",
+    );
+
+    const outcomes = raced.results;
+
+    assert.equal(outcomes.length, 2);
+
+    const ordered = outcomes.filter((outcome) => outcome.status === "ordered");
+    const already = outcomes.filter(
+      (outcome) => outcome.status === "already_ordered",
+    );
+
+    assert.equal(ordered.length, 1, JSON.stringify(outcomes));
+    assert.equal(already.length, 1, JSON.stringify(outcomes));
+
+    const rows = await paymentsOf(hold.id);
+
+    assert.equal(rows.length, 1, "one row, not one per request");
+    assert.equal(already[0].payment.paymentId, rows[0].id);
+    assert.equal(
+      script.requests.length,
+      1,
+      "one provider call: the loser was stopped by the ledger before it could ask anybody for an order",
+    );
+  });
+
+  it("stores one request's details and never a mixture of two", async () => {
+    await reset();
+
+    const hold = await addHold(observed.haircut.id);
+    const script = razorpay();
+    const first = {
+      customerName: "First Customer",
+      customerEmail: "first@example.com",
+      customerPhone: "9876543210",
+    };
+    const second = {
+      customerName: "Second Customer",
+      customerEmail: "second@example.com",
+      customerPhone: "9876543211",
+    };
+
+    await warmPool();
+
