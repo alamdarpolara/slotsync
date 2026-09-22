@@ -255,3 +255,56 @@ describe("the refusals that write nothing", () => {
     assert.deepEqual(script.requests, []);
   });
 
+  it("refuses a service whose price cannot be charged, before any details are stored", async () => {
+    await reset();
+
+    const hold = await addHold(observed.intro.id);
+    const script = razorpay();
+    const result = await placeOrder(
+      { holdId: hold.id, ...detailsOf("free") },
+      { now: NOW, transport: script.transport },
+    );
+
+    assert.equal(result.status, "refused");
+    assert.equal(
+      result.reason,
+      "price_unavailable",
+      "the booking page's own word for a price that cannot be used, reused rather than renamed",
+    );
+    assert.deepEqual(script.requests, []);
+    assert.deepEqual(await paymentsOf(hold.id), []);
+
+    const row = await bookingOf(hold.id);
+
+    assert.equal(
+      row.customerName,
+      null,
+      "nothing was stored for a charge that cannot happen",
+    );
+    assert.equal(row.status, "pending", "and the hold is untouched");
+  });
+
+  it("refuses details that do not validate, and stores none of them", async () => {
+    for (const [label, overrides] of [
+      ["an empty name", { customerName: "   " }],
+      ["a name that is only digits", { customerName: "9876543210" }],
+      ["an address with no domain", { customerEmail: "customer@" }],
+      // Not "a number from the wrong region", which is not a refusal this validation makes: a bare
+      // number is read in the business's own region with its trunk prefix stripped, so `02071234567` is
+      // a valid Indian number, and a full E.164 number from anywhere is accepted as given. What is
+      // refused is a number too short to be one, and a value that is not a number at all.
+      ["a phone number too short to be one", { customerPhone: "987654321" }],
+      ["a value that is not a phone number", { customerPhone: "call me" }],
+    ]) {
+      await reset();
+
+      const hold = await addHold(observed.haircut.id);
+      const script = razorpay();
+      const result = await placeOrder(
+        { holdId: hold.id, ...detailsOf("bad"), ...overrides },
+        { now: NOW, transport: script.transport },
+      );
+
+      assert.equal(result.status, "invalid", label);
+      assert.ok(result.issues.length > 0, label);
+
