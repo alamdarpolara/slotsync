@@ -836,3 +836,65 @@ describe("how the transaction runs", () => {
     // expired and its slot is back in the day. The booking and its service are read next, in one join, so
     // the amount and the status come from the same instant. The claim is inserted inside a savepoint, so
     // a collision leaves the transaction alive enough to read the row that won. The details are written
+    // after the claim, so the request that holds the claim is the request whose details are stored. And
+    // the provider is called after the commit, which is the whole reason the transaction ends here.
+    assert.ok(
+      found.firstBegin < found.sweep &&
+        found.sweep < found.bookingRead &&
+        found.bookingRead < found.settings &&
+        found.settings < found.savepoint &&
+        found.savepoint < found.claim &&
+        found.claim < found.details &&
+        found.details < found.firstCommit &&
+        found.firstCommit < found.writeBack,
+      `out of order: ${JSON.stringify(found)}`,
+    );
+
+    // The provider call is not a statement, so what proves it happened after the commit is the shape of
+    // the run: two transactions, and nothing between them but the call. Eight statements in the first
+    // transaction and three in the second — begin, the update, commit — with the provider's answer
+    // already in hand when the second one starts.
+    const begins = texts.filter((text) => /^begin/i.test(text)).length;
+    const commits = texts.filter((text) => /^commit/i.test(text)).length;
+
+    assert.equal(
+      begins,
+      2,
+      "one transaction to claim, one to record the answer",
+    );
+    assert.equal(commits, 2);
+    assert.equal(
+      found.writeBack - found.firstCommit,
+      2,
+      `statements: ${texts.join(" | ")}`,
+    );
+    assert.equal(script.requests.length, 1);
+
+    // The cost of the first transaction, recorded rather than described.
+    assert.equal(
+      found.firstCommit - found.firstBegin + 1,
+      8,
+      `statements in the claiming transaction: ${texts.slice(found.firstBegin, found.firstCommit + 1).join(" | ")}`,
+    );
+  });
+
+  it("cannot be reached, because the database refuses to hold the row it throws for", async () => {
+    // The service throws for a pending booking with no expiry, and treats it as a fault rather than a
+    // refusal: a refusal would tell a customer something untrue about a database that is broken. What is
+    // proved here is that the state cannot be written in the first place, so the throw is the second
+    // defence behind `bookings_hold_invariant` and not the only one. A case that built the row by
+    // dropping the constraint would be proving something about a database this application does not run
+    // against.
+    await reset();
+
+    const insert = db
+      .insert(schema.bookings)
+      .values({
+        serviceId: observed.haircut.id,
+        startsAt: STARTS_AT,
+        endsAt: ENDS_AT,
+        status: "pending",
+        holdExpiresAt: null,
+      })
+      .returning();
+
