@@ -308,3 +308,70 @@ describe("the refusals that write nothing", () => {
       assert.equal(result.status, "invalid", label);
       assert.ok(result.issues.length > 0, label);
 
+      // No value in an issue: a refusal that carried the digits it was given would put a phone number in
+      // a log, which is the one place this feature promises not to.
+      for (const issue of result.issues) {
+        assert.deepEqual(
+          Object.keys(issue).sort(),
+          ["code", "message", "path"],
+          label,
+        );
+        assert.ok(
+          !issue.message.includes("9876543210"),
+          `${label}: ${issue.message}`,
+        );
+        assert.ok(
+          !issue.message.includes("987654321"),
+          `${label}: ${issue.message}`,
+        );
+      }
+
+      assert.deepEqual(script.requests, [], label);
+      assert.deepEqual(await paymentsOf(hold.id), [], label);
+
+      const row = await bookingOf(hold.id);
+
+      assert.equal(row.customerEmail, null, `${label} stored something`);
+      assert.equal(row.customerPhone, null, `${label} stored something`);
+    }
+  });
+});
+
+describe("the row a successful order writes", () => {
+  it("takes the amount and the currency from the service row, and ignores one the caller supplies", async () => {
+    await reset();
+
+    const hold = await addHold(observed.haircut.id);
+    const script = razorpay();
+    const result = await placeOrder(
+      {
+        holdId: hold.id,
+        ...detailsOf("payer"),
+        // Not a field this service reads. Passing it is the point: a caller that supplies an amount is
+        // not overridden or corrected, because there is nowhere to put one.
+        amount: 1,
+        currency: "USD",
+        serviceId: observed.consult.id,
+      },
+      { now: NOW, transport: script.transport },
+    );
+
+    assert.equal(result.status, "ordered", JSON.stringify(result));
+    assert.equal(result.order.amount, 120000, "the service row's price");
+    assert.equal(
+      result.order.currency,
+      "INR",
+      "and its currency, not the caller's",
+    );
+    assert.equal(result.order.provider, "razorpay");
+    assert.ok(result.order.providerOrderId.startsWith("order_scripted_"));
+    assert.equal(
+      result.order.redirectUrl,
+      null,
+      "Razorpay's own script opens the checkout in place",
+    );
+
+    // What was actually sent, read off the wire rather than off the answer.
+    assert.equal(script.requests.length, 1);
+    const sent = JSON.parse(script.requests[0].body);
+
