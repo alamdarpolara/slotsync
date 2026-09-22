@@ -774,3 +774,65 @@ describe("a provider that fails", () => {
       "the routing decision's own sentence, passed through unchanged rather than reworded here",
     );
     assert.deepEqual(script.requests, [], "no provider was asked");
+    assert.deepEqual(
+      await paymentsOf(hold.id),
+      [],
+      "no claim was written, so nothing has to be unwound and no provider holds an order for a charge that could never have been made",
+    );
+
+    const row = await bookingOf(hold.id);
+
+    assert.equal(row.status, "pending", "the hold is untouched");
+    assert.equal(
+      row.customerName,
+      null,
+      "and the details belong to the request that holds the claim",
+    );
+  });
+});
+
+describe("how the transaction runs", () => {
+  it("claims in one transaction and calls the provider after it commits", async () => {
+    await reset();
+
+    const hold = await addHold(observed.haircut.id);
+    const script = razorpay();
+    const { result, statements } = await countedStatements(() =>
+      placeOrder(
+        { holdId: hold.id, ...detailsOf("counted") },
+        { now: NOW, transport: script.transport },
+      ),
+    );
+
+    assert.equal(result.status, "ordered", JSON.stringify(result));
+
+    const texts = textsOf(statements);
+    const positionOf = (pattern) =>
+      texts.findIndex((text) => pattern.test(text));
+    const found = {
+      firstBegin: positionOf(/^begin/i),
+      // Parameterised, because the sweep sets the status through a bind parameter and a pattern that
+      // looked for the literal 'expired' would never match the statement that actually ran.
+      sweep: positionOf(/^update "bookings" set "status" = \$1/i),
+      bookingRead: positionOf(
+        /^select .* from "bookings" inner join "services"/i,
+      ),
+      settings: positionOf(/from "business_settings"/),
+      savepoint: positionOf(/^savepoint/i),
+      claim: positionOf(/^insert into "payments"/i),
+      details: positionOf(/^update "bookings" set "customer_name"/i),
+      firstCommit: positionOf(/^commit/i),
+      writeBack: texts.findIndex(
+        (text, index) =>
+          index > positionOf(/^commit/i) && /^update "payments"/i.test(text),
+      ),
+    };
+
+    for (const [name, index] of Object.entries(found)) {
+      assert.ok(index >= 0, `${name} never ran: ${texts.join(" | ")}`);
+    }
+
+    // The order the soundness rests on. The sweep is first, so a hold that lapsed a moment ago is already
+    // expired and its slot is back in the day. The booking and its service are read next, in one join, so
+    // the amount and the status come from the same instant. The claim is inserted inside a savepoint, so
+    // a collision leaves the transaction alive enough to read the row that won. The details are written
