@@ -138,3 +138,50 @@ async function warmPool() {
     db.transaction((tx) => tx.execute(sql`select 1 as warm_b`)),
   ]);
 }
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(KOLKATA);
+
+  observed.haircut = await addService({
+    name: "Haircut",
+    durationMinutes: 60,
+    price: 120000,
+    currency: "INR",
+  });
+  // A second currency, because a suite that only ever charges rupees proves one branch of the routing
+  // rule and calls it a proof of routing.
+  observed.consult = await addService({
+    name: "Consultation",
+    durationMinutes: 30,
+    price: 4500,
+    currency: "USD",
+  });
+  // `services_price_non_negative` allows this and `payments_amount_positive` refuses it, so a free
+  // service can be held and cannot be paid for. That is a catalogue offering the payment path cannot
+  // honour, and the pay step says so with the booking page's own word rather than with a fault.
+  observed.intro = await addService({
+    name: "Introduction",
+    durationMinutes: 15,
+    price: 0,
+    currency: "INR",
+  });
+});
+
+after(close);
+
+describe("the refusals that write nothing", () => {
+  it("refuses a hold that is not there, and creates no row", async () => {
+    await reset();
+
+    const script = razorpay();
+    const result = await placeOrder(
+      { holdId: "11111111-2222-3333-4444-555555555555", ...detailsOf("ghost") },
+      { now: NOW, transport: script.transport },
+    );
+
+    assert.deepEqual(result, { status: "refused", reason: "hold_not_found" });
+    assert.deepEqual(script.requests, [], "no provider was asked");
+
+    const ledger = await db.select().from(schema.payments);
+
