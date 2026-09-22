@@ -441,3 +441,75 @@ describe("the row a successful order writes", () => {
     const script = stripe();
     const result = await placeOrder(
       { holdId: hold.id, ...detailsOf("dollar") },
+      { now: NOW, transport: script.transport },
+    );
+
+    assert.equal(result.status, "ordered", JSON.stringify(result));
+    assert.equal(result.order.provider, "stripe");
+    assert.equal(result.order.amount, 4500);
+    assert.equal(
+      result.order.currency,
+      "USD",
+      "the ledger keeps the stored shape",
+    );
+    assert.ok(
+      result.order.redirectUrl.startsWith("https://checkout.stripe.com/c/pay/"),
+    );
+
+    const [row] = await paymentsOf(hold.id);
+
+    assert.equal(row.provider, "stripe");
+    assert.equal(row.currency, "USD");
+
+    // The wire is where the fold is visible: lowercase out, uppercase stored.
+    const sent = new URLSearchParams(script.requests[0].body);
+
+    assert.equal(sent.get("line_items[0][price_data][currency]"), "usd");
+    assert.equal(sent.get("client_reference_id"), hold.id);
+  });
+
+  it("answers a second request with the order the first one made, and calls no provider again", async () => {
+    await reset();
+
+    const hold = await addHold(observed.haircut.id);
+    const first = razorpay();
+    const done = await pay(hold.id, { transport: first.transport });
+
+    assert.equal(done.status, "ordered");
+
+    const second = razorpay();
+    const again = await pay(hold.id, { transport: second.transport });
+
+    assert.equal(again.status, "already_ordered", JSON.stringify(again));
+    assert.equal(again.payment.paymentId, done.order.paymentId);
+    assert.equal(again.payment.providerOrderId, done.order.providerOrderId);
+    assert.equal(again.payment.amount, done.order.amount);
+    assert.deepEqual(
+      second.requests,
+      [],
+      "the second request never reached a provider",
+    );
+
+    const rows = await paymentsOf(hold.id);
+
+    assert.equal(
+      rows.length,
+      1,
+      "one booking, one live payment row, however many times it is asked",
+    );
+    assert.equal(
+      again.payment.redirectUrl,
+      undefined,
+      "a URL is used once and never persisted, so a second request cannot be handed one",
+    );
+  });
+});
+
+describe("two requests arriving together", () => {
+  it("produces one payment row and one provider call, measured as concurrent", async () => {
+    await reset();
+
+    const hold = await addHold(observed.haircut.id);
+    const script = razorpay();
+    await warmPool();
+
