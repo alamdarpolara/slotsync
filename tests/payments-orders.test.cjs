@@ -375,3 +375,69 @@ describe("the row a successful order writes", () => {
     assert.equal(script.requests.length, 1);
     const sent = JSON.parse(script.requests[0].body);
 
+    assert.equal(sent.amount, 120000);
+    assert.equal(sent.currency, "INR");
+    assert.equal(
+      sent.receipt,
+      hold.id,
+      "the booking id, which is the provider's reference",
+    );
+    assert.deepEqual(sent.notes, { booking_id: hold.id });
+
+    const [row] = await paymentsOf(hold.id);
+
+    assert.equal(row.amount, observed.haircut.price);
+    assert.equal(row.currency, observed.haircut.currency);
+    assert.equal(row.provider, "razorpay");
+    assert.equal(row.status, "created");
+    assert.equal(row.providerOrderId, result.order.providerOrderId);
+    assert.equal(
+      row.providerPaymentId,
+      null,
+      "nothing identifies a payment until somebody pays",
+    );
+    assert.equal(row.refundRequired, false);
+    assert.equal(row.bookingId, hold.id);
+    assert.equal(result.order.paymentId, row.id);
+  });
+
+  it("writes the three details, folded and canonicalised, on the row that already held the hold", async () => {
+    await reset();
+
+    const hold = await addHold(observed.haircut.id);
+    const result = await pay(hold.id);
+
+    assert.equal(result.status, "ordered", JSON.stringify(result));
+
+    const row = await bookingOf(hold.id);
+
+    assert.equal(row.customerName, "Customer one");
+    assert.equal(
+      row.customerEmail,
+      "one@example.com",
+      "lowercased, because one address is one row and the index cannot fold it",
+    );
+    assert.equal(
+      row.customerPhone,
+      "+919876543210",
+      "E.164 in the business's own region, which is not the string the form carried",
+    );
+    assert.equal(
+      row.status,
+      "pending",
+      "an order is not a confirmation: only a verified webhook does that",
+    );
+    assert.equal(
+      row.holdExpiresAt.getTime(),
+      LIVE_EXPIRY.getTime(),
+      "and the hold's own expiry is untouched, so the customer still has the minutes they were given",
+    );
+  });
+
+  it("routes a second currency to the other provider, and the row says which", async () => {
+    await reset();
+
+    const hold = await addHold(observed.consult.id);
+    const script = stripe();
+    const result = await placeOrder(
+      { holdId: hold.id, ...detailsOf("dollar") },
