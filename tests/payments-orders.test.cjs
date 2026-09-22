@@ -653,3 +653,63 @@ describe("a provider that fails", () => {
         { now: NOW, transport: script.transport },
       );
 
+      assert.equal(
+        result.status,
+        "refused",
+        `${shape}: ${JSON.stringify(result)}`,
+      );
+      assert.ok(
+        ["timeout", "refused", "unavailable", "malformed"].includes(
+          result.reason,
+        ),
+        `${shape} answered ${result.reason}`,
+      );
+
+      const row = await bookingOf(hold.id);
+
+      assert.equal(row.status, "pending", `${shape}: the hold is still alive`);
+      assert.equal(
+        row.holdExpiresAt.getTime(),
+        LIVE_EXPIRY.getTime(),
+        `${shape}: and its expiry is untouched, so the minutes the customer was given were not spent on a failure`,
+      );
+      assert.equal(
+        row.customerName,
+        `Customer ${shape}`,
+        `${shape}: the details are stored`,
+      );
+      assert.equal(row.customerEmail, `${shape}@example.com`, shape);
+      assert.equal(row.customerPhone, "+919876543210", shape);
+
+      // The claim is marked failed, which is what frees the way: `payments_booking_live_unique` excludes
+      // failed rows by name, so the retry is not blocked by the attempt that was refused.
+      const [attempt] = await paymentsOf(hold.id);
+
+      assert.equal(attempt.status, "failed", shape);
+      assert.equal(
+        attempt.providerOrderId,
+        null,
+        `${shape}: no order was ever made`,
+      );
+      assert.equal(
+        attempt.amount,
+        observed.haircut.price,
+        `${shape}: the attempt still says what was asked for`,
+      );
+
+      // And the retry is the same call, with the same details the customer already gave.
+      const retry = razorpay();
+      const second = await placeOrder(
+        { holdId: hold.id, ...detailsOf(shape) },
+        { now: NOW, transport: retry.transport },
+      );
+
+      assert.equal(
+        second.status,
+        "ordered",
+        `${shape}: ${JSON.stringify(second)}`,
+      );
+      assert.equal(retry.requests.length, 1);
+
+      const ledger = await paymentsOf(hold.id);
+
