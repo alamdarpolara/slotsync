@@ -898,3 +898,68 @@ describe("how the transaction runs", () => {
       })
       .returning();
 
+    await assert.rejects(
+      () => insert,
+      (error) => {
+        // Drizzle wraps the driver error and leaves it on `cause`, so the SQLSTATE is read off that and
+        // not off the wrapper: `error.code` is undefined, and an assertion on it fails for a reason that
+        // has nothing to do with the constraint.
+        const cause = error?.cause ?? error;
+
+        assert.equal(cause.code, "23514", "a check violation");
+        assert.equal(cause.constraint, "bookings_hold_invariant");
+
+        return true;
+      },
+    );
+
+    const held = await addHold(observed.haircut.id);
+
+    await assert.rejects(
+      () =>
+        db.execute(
+          sql`update "bookings" set "hold_expires_at" = null where "id" = ${held.id}`,
+        ),
+      (error) => {
+        // Read off `cause` for the same reason as the insert above: the wrapper's own message is the
+        // query text, and a pattern matched against it would be looking for the constraint name in the
+        // wrong string.
+        assert.equal(
+          (error?.cause ?? error).constraint,
+          "bookings_hold_invariant",
+        );
+
+        return true;
+      },
+      "and the same row cannot be edited into that state either",
+    );
+  });
+});
+
+describe("the two spellings of the provider names", () => {
+  it("agree, so the enum and the interface cannot drift", async () => {
+    // The database's enum is the authoritative spelling and `src/db` may not import from `src/services`,
+    // so the interface's union is a second declaration of the same two names. Two declarations that have
+    // to match are a case, not a coincidence.
+    const inDatabase = await db.execute(
+      sql`SELECT unnest(enum_range(NULL::payment_provider))::text AS name ORDER BY name`,
+    );
+    const enumValues = [...schema.payments.provider.enumValues].sort();
+
+    assert.deepEqual(inDatabase.rows.map((row) => row.name).sort(), enumValues);
+    assert.deepEqual(enumValues, ["razorpay", "stripe"]);
+
+    // And the rows this suite wrote carry one of them, read back out of the database rather than out of
+    // the answer the service gave.
+    await reset();
+
+    const hold = await addHold(observed.haircut.id);
+    const result = await pay(hold.id);
+
+    assert.equal(result.status, "ordered");
+
+    const [row] = await paymentsOf(hold.id);
+
+    assert.ok(enumValues.includes(row.provider), row.provider);
+  });
+});
