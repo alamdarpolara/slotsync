@@ -582,3 +582,74 @@ describe("two requests arriving together", () => {
 
     await warmPool();
 
+    const raced = await inFlight([
+      () =>
+        placeOrder(
+          { holdId: hold.id, ...first },
+          { now: NOW, transport: script.transport },
+        ),
+      () =>
+        placeOrder(
+          { holdId: hold.id, ...second },
+          { now: NOW, transport: script.transport },
+        ),
+    ]);
+
+    assert.ok(raced.peakInFlight > 1, `peak ${raced.peakInFlight}`);
+
+    const row = await bookingOf(hold.id);
+    const stored = {
+      customerName: row.customerName,
+      customerEmail: row.customerEmail,
+      customerPhone: row.customerPhone,
+    };
+
+    // Which of the two won is a race and is not asserted. What is asserted is the rule that makes the
+    // answer honest: the details on the row are one request's, complete, because the write belongs to the
+    // request that holds the claim. A mixture — one request's name beside another's number — would be a
+    // booking that describes nobody, and it is what the earlier ordering of these two writes could
+    // produce, since both requests wrote all three columns before either reached the insert.
+    const matches = [first, second].filter((candidate) =>
+      Object.entries(candidate).every(
+        ([key, value]) =>
+          stored[key] === value ||
+          (key === "customerPhone" && stored[key] === `+91${value}`),
+      ),
+    );
+
+    assert.equal(
+      matches.length,
+      1,
+      `the row holds a mixture: ${JSON.stringify(stored)}`,
+    );
+
+    const ordered = raced.results.find(
+      (outcome) => outcome.status === "ordered",
+    );
+
+    assert.equal(ordered.order.amount, observed.haircut.price);
+    assert.equal(script.requests.length, 1);
+  });
+});
+
+describe("a provider that fails", () => {
+  it("leaves the hold alive, the details stored and the retry one click away", async () => {
+    for (const shape of [
+      "timeout",
+      "unreachable",
+      "refused",
+      "unavailable",
+      "malformed",
+    ]) {
+      await reset();
+
+      const hold = await addHold(observed.haircut.id);
+      const script = razorpay();
+
+      script.script(shape);
+
+      const result = await placeOrder(
+        { holdId: hold.id, ...detailsOf(shape) },
+        { now: NOW, transport: script.transport },
+      );
+
