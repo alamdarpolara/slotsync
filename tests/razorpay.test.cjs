@@ -641,3 +641,75 @@ describe("a Razorpay webhook delivery", () => {
     const implementation = fresh();
     const fixture = implementation.deliveries();
 
+    const partial = implementation.provider.verifyDelivery(
+      fixture.partialRefund(50000),
+    );
+
+    assert.equal(partial.ok, true, JSON.stringify(partial));
+    assert.equal(partial.event.kind, "refunded");
+    assert.equal(partial.event.providerRefundId, REFUND_ID);
+    assert.equal(partial.event.providerPaymentId, PAYMENT_ID);
+    assert.equal(partial.event.providerOrderId, undefined);
+    assert.equal(
+      partial.event.amount,
+      50000,
+      "a partial dashboard refund carries the refund entity amount so reconciliation rejects it as amount_mismatch",
+    );
+    assert.equal(partial.event.currency, "INR");
+  });
+
+  it("measures staleness from created_at inside the verified body", () => {
+    const implementation = fresh();
+    const fixture = implementation.deliveries();
+
+    const stale = implementation.provider.verifyDelivery(fixture.stale());
+
+    assert.equal(stale.ok, false);
+    assert.equal(stale.reason, "stale");
+    // A day-wide window over the age of the event, which is not the replay defence and is named
+    // differently from Stripe's 300 seconds for exactly that reason.
+    assert.equal(RAZORPAY_EVENT_MAX_AGE_SECONDS, 86_400);
+
+    // An hour old is well inside it, so the window is not so tight that a legitimate retry is refused.
+    const anHourOld = new Date("2027-06-15T10:00:00.000Z");
+    const body = JSON.stringify({
+      id: "event_an_hour_old",
+      event: "payment.captured",
+      created_at: Math.floor(anHourOld.getTime() / 1000),
+      payload: {
+        payment: {
+          entity: { order_id: ORDER_ID, amount: 120000, currency: "INR" },
+        },
+      },
+    });
+    const fresh_ = {
+      rawBody: body,
+      signature: sign(body),
+      eventIdHeader: "event_an_hour_old",
+      receivedAt: new Date(anHourOld.getTime() + 3_600_000),
+    };
+
+    assert.equal(implementation.provider.verifyDelivery(fresh_).ok, true);
+  });
+
+  it("checks the signature before it parses anything", () => {
+    const implementation = fresh();
+    const notJson = "this is not json";
+
+    // Bytes that are not JSON at all, signed by somebody who does not have the secret. If the body were
+    // parsed first this would answer `malformed`; because the signature is checked first it answers
+    // `signature`, and nothing was ever read out of it.
+    const forged = implementation.provider.verifyDelivery({
+      rawBody: notJson,
+      signature: sign("some other bytes"),
+      eventIdHeader: undefined,
+      receivedAt: new Date(),
+    });
+
+    assert.equal(forged.ok, false);
+    assert.equal(
+      forged.reason,
+      "signature",
+      "a bad signature is refused before a body is read, so an unparseable delivery from an attacker costs nothing",
+    );
+
