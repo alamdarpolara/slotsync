@@ -68,3 +68,71 @@ const REFUND = {
   idempotencyKey: REFUND_IDEMPOTENCY_KEY,
 };
 
+// An implementation per case group, because a script is consumed as it is used and a case that inherited
+// a queued answer from the one before it would be proving nothing about its own shape.
+const fresh = () => createRazorpayImplementation();
+
+const orderFor = async (implementation, overrides = {}) => {
+  const result = await implementation.provider.createOrder({
+    ...ORDER,
+    ...overrides,
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+
+  return { result, request: implementation.transportRequests().at(-1) };
+};
+
+const refundFor = async (implementation, overrides = {}) => {
+  const result = await implementation.provider.createRefund({
+    ...REFUND,
+    ...overrides,
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+
+  return { result, request: implementation.transportRequests().at(-1) };
+};
+
+describe("the request Razorpay is sent", () => {
+  it("is a POST to the orders endpoint, as JSON, with the booking as the receipt", async () => {
+    const implementation = fresh();
+    const { request } = await orderFor(implementation);
+
+    assert.equal(request.method, "POST");
+    assert.equal(request.url, `${RAZORPAY_API_BASE_URL}/orders`);
+    assert.equal(request.headers["content-type"], "application/json");
+    assert.equal(request.headers.accept, "application/json");
+
+    const body = readJson(request.body);
+
+    // Exactly five keys: the amount, the currency, the receipt, the notes and the capture flag. A sixth
+    // would be something this application decided to tell Razorpay about a customer, and there is nothing
+    // it should be telling.
+    assert.deepEqual(Object.keys(body).sort(), [
+      "amount",
+      "currency",
+      "notes",
+      "payment_capture",
+      "receipt",
+    ]);
+    assert.equal(body.amount, ORDER.amount);
+    assert.equal(body.currency, "INR");
+    assert.equal(
+      body.receipt,
+      BOOKING_ID,
+      "the booking id is the receipt, which is under Razorpay's forty-character cap at thirty-six and unique per merchant",
+    );
+    assert.deepEqual(body.notes, { booking_id: BOOKING_ID });
+    assert.deepEqual(
+      Object.keys(body.notes),
+      ["booking_id"],
+      "notes travel to the dashboard and to every delivery about this order, so they are the wrong place for anything else",
+    );
+    // Stated rather than left to the default, because the default changing under a deployment would leave
+    // money authorised and never captured.
+    assert.equal(body.payment_capture, true);
+  });
+
+  it("carries the credentials as HTTP Basic, and nowhere else", async () => {
+    const implementation = fresh();
