@@ -387,3 +387,76 @@ describe("the refund request Razorpay is sent", () => {
       body: request.body,
     });
 
+    assert.ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(wire));
+    assert.ok(!/\+?\d[\d\s\-().]{7,}\d/.test(wire));
+    for (const needle of [
+      "customerName",
+      "customerEmail",
+      "customerPhone",
+      "customer_name",
+      KEY_SECRET,
+      KEY_ID,
+    ]) {
+      if (needle === KEY_SECRET || needle === KEY_ID) {
+        assert.ok(!request.url.includes(needle));
+        assert.ok(!request.body.includes(needle));
+      } else {
+        assert.ok(!wire.includes(needle), needle);
+      }
+    }
+  });
+
+  it("URL-encodes the payment identifier and refuses a blank payment reference before calling out", async () => {
+    const encodedImplementation = fresh();
+    const { request } = await refundFor(encodedImplementation, {
+      providerPaymentId: "pay_one/../orders",
+    });
+
+    assert.equal(
+      request.url,
+      `${RAZORPAY_API_BASE_URL}/payments/pay_one%2F..%2Forders/refund`,
+    );
+
+    const blankImplementation = fresh();
+    const refused = await blankImplementation.provider.createRefund({
+      ...REFUND,
+      providerPaymentId: "   ",
+    });
+
+    assert.equal(refused.ok, false);
+    assert.equal(refused.failure.reason, "refused");
+    assert.equal(blankImplementation.transportRequests().length, 0);
+  });
+});
+
+describe("the refund answer Razorpay gives", () => {
+  it("maps processed to settled, pending to pending, and failed to refused", async () => {
+    const settledImpl = fresh();
+    const { result: settled } = await refundFor(settledImpl);
+
+    assert.ok(settled.refund.providerRefundId.startsWith("rfnd_"));
+    assert.equal(settled.refund.status, "settled");
+    assert.equal(settled.refund.amount, REFUND.amount);
+    assert.equal(settled.refund.currency, "INR");
+
+    const pendingImpl = fresh();
+
+    pendingImpl.refundWithStatus("pending");
+    const { result: pending } = await refundFor(pendingImpl);
+
+    assert.equal(pending.refund.status, "pending");
+
+    const failedImpl = fresh();
+
+    failedImpl.respond({
+      status: 200,
+      body: JSON.stringify({
+        id: "rfnd_failed_sync",
+        entity: "refund",
+        amount: REFUND.amount,
+        currency: "INR",
+        payment_id: PAYMENT_ID,
+        status: "failed",
+      }),
+    });
+
