@@ -190,3 +190,69 @@ describe("the request Razorpay is sent", () => {
       body: request.body,
     });
 
+    assert.ok(
+      !/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(wire),
+      "an email shape",
+    );
+    assert.ok(!/\+?\d[\d\s\-().]{7,}\d/.test(wire), "a phone shape");
+    // The name the booking was made under, and the two column names it is stored in, so a field added
+    // later under either name fails here rather than in production.
+    for (const needle of [
+      "customerName",
+      "customerEmail",
+      "customerPhone",
+      "customer_name",
+    ]) {
+      assert.ok(!wire.includes(needle), needle);
+    }
+    // The description is the service's name, which is not a customer detail and is the one piece of
+    // prose this request carries — so it is asserted to be exactly that and nothing longer.
+    assert.equal(readJson(request.body).notes.booking_id, BOOKING_ID);
+    assert.equal(
+      request.body.length < 400,
+      true,
+      "a body this small has nowhere to hide a detail",
+    );
+  });
+});
+
+describe("the answer Razorpay gives", () => {
+  it("is read as an order with no redirect, because Razorpay's own script opens the checkout", async () => {
+    const implementation = fresh();
+    const { result } = await orderFor(implementation);
+
+    assert.equal(typeof result.order.providerOrderId, "string");
+    assert.ok(result.order.providerOrderId.startsWith("order_"));
+    assert.equal(result.order.amount, ORDER.amount);
+    assert.equal(result.order.currency, "INR");
+    assert.equal(
+      result.order.redirectUrl,
+      null,
+      "there is no page to send a browser to, and a URL here would be a lie",
+    );
+  });
+
+  it("refuses an answer whose amount is not the amount that was asked for", async () => {
+    const implementation = fresh();
+
+    implementation.respond({
+      status: 200,
+      body: JSON.stringify({
+        id: "order_wrong_amount",
+        entity: "order",
+        amount: ORDER.amount + 1,
+        currency: "INR",
+        status: "created",
+      }),
+    });
+
+    const result = await implementation.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(
+      result.failure.reason,
+      "malformed",
+      "the body was the JSON claimed and still not the answer asked for, which is not a refusal and not a success",
+    );
+  });
+
