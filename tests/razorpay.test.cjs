@@ -781,3 +781,71 @@ process.stdout.write(JSON.stringify(result));
   // nothing injected from outside can hand the child a variable this file is claiming is absent.
   function probeWith(present) {
     const childEnv = { ...process.env };
+
+    for (const name of RAZORPAY_VARIABLES) {
+      delete childEnv[name];
+    }
+
+    delete childEnv.NODE_OPTIONS;
+    Object.assign(childEnv, present);
+
+    const run = spawnSync(
+      process.execPath,
+      [`--env-file=${EMPTY_ENV}`, "-e", PROBE],
+      { cwd: ROOT, env: childEnv, encoding: "utf8" },
+    );
+
+    return {
+      status: run.status,
+      stderr: run.stderr ?? "",
+      answer: () => JSON.parse(run.stdout || "{}"),
+    };
+  }
+
+  it("reads nothing at import time, and names the variable that is missing at construction", () => {
+    const none = probeWith({});
+    const imported = none.answer();
+
+    assert.equal(none.status, 0, none.stderr);
+    assert.equal(
+      imported.imported,
+      true,
+      "importing the module with no Razorpay variables set does not throw, so a machine with no merchant account can still build and run this suite",
+    );
+    assert.equal(imported.constructed, false);
+    assert.equal(imported.name, "ProviderConfigurationError");
+    assert.ok(
+      imported.message.includes("RAZORPAY_KEY_ID"),
+      `the sentence names the variable: ${imported.message}`,
+    );
+    assert.equal(imported.message.split("\n").length, 1, "one clear sentence");
+
+    // One variable at a time, so each of the three is named by its own run.
+    const withoutSecret = probeWith({ RAZORPAY_KEY_ID: KEY_ID });
+
+    assert.ok(
+      withoutSecret.answer().message.includes("RAZORPAY_KEY_SECRET"),
+      withoutSecret.answer().message,
+    );
+
+    const withoutWebhook = probeWith({
+      RAZORPAY_KEY_ID: KEY_ID,
+      RAZORPAY_KEY_SECRET: KEY_SECRET,
+    });
+
+    assert.ok(
+      withoutWebhook.answer().message.includes("RAZORPAY_WEBHOOK_SECRET"),
+      withoutWebhook.answer().message,
+    );
+
+    // And with all three, construction succeeds — which is what makes the three refusals above about the
+    // variables and not about the probe.
+    const all = probeWith({
+      RAZORPAY_KEY_ID: KEY_ID,
+      RAZORPAY_KEY_SECRET: KEY_SECRET,
+      RAZORPAY_WEBHOOK_SECRET: WEBHOOK_SECRET,
+    });
+
+    assert.equal(all.answer().constructed, true, all.answer().message);
+  });
+
