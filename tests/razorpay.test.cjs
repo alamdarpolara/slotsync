@@ -713,3 +713,71 @@ describe("a Razorpay webhook delivery", () => {
       "a bad signature is refused before a body is read, so an unparseable delivery from an attacker costs nothing",
     );
 
+    // The same bytes correctly signed are verified and only then refused as malformed, which is the other
+    // half of the ordering: verification first, shape second.
+    const parsed = implementation.provider.verifyDelivery({
+      rawBody: notJson,
+      signature: sign(notJson),
+      eventIdHeader: "event_not_json",
+      receivedAt: new Date(),
+    });
+
+    assert.equal(parsed.ok, false);
+    assert.equal(parsed.reason, "malformed");
+
+    // And a body that parses but is not an event is malformed too, rather than an event with everything
+    // missing from it.
+    const body = JSON.stringify({ not: "an event" });
+    const noCreatedAt = implementation.provider.verifyDelivery({
+      rawBody: body,
+      signature: sign(body),
+      eventIdHeader: "event_no_created_at",
+      receivedAt: new Date(),
+    });
+
+    assert.equal(noCreatedAt.ok, false);
+    assert.equal(noCreatedAt.reason, "malformed");
+  });
+});
+
+describe("construction", () => {
+  // An env file that exists and is empty, so the child reads nothing from it and the environment this file
+  // builds is the whole truth. A missing file would read nothing either, but node announces that on
+  // stderr and these cases assert on a thrown sentence.
+  const EMPTY_ENV = join(
+    mkdtempSync(join(tmpdir(), "razorpay-lazy-")),
+    "empty.env",
+  );
+
+  writeFileSync(EMPTY_ENV, "");
+
+  const PROBE = `
+require("./tests/support/load-typescript.cjs").install();
+const result = { imported: false, exports: [], constructed: false, name: "", message: "" };
+try {
+  const module_ = require("@/services/payments/razorpay");
+  result.imported = true;
+  result.exports = Object.keys(module_).sort();
+  try {
+    module_.createRazorpayProvider(async () => ({ status: 200, body: "{}" }));
+    result.constructed = true;
+  } catch (error) {
+    result.name = error instanceof Error ? error.name : String(error);
+    result.message = error instanceof Error ? error.message : String(error);
+  }
+} catch (error) {
+  result.importError = error instanceof Error ? error.message : String(error);
+}
+process.stdout.write(JSON.stringify(result));
+`;
+
+  const RAZORPAY_VARIABLES = [
+    "RAZORPAY_KEY_ID",
+    "RAZORPAY_KEY_SECRET",
+    "RAZORPAY_WEBHOOK_SECRET",
+  ];
+
+  // The suite's own environment minus the three, plus whatever a case supplies. NODE_OPTIONS goes too, so
+  // nothing injected from outside can hand the child a variable this file is claiming is absent.
+  function probeWith(present) {
+    const childEnv = { ...process.env };
