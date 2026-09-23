@@ -256,3 +256,64 @@ describe("the answer Razorpay gives", () => {
     );
   });
 
+  it("refuses an answer whose currency or status is not the one an order is created with", async () => {
+    for (const [label, fields] of [
+      ["a different currency", { currency: "USD" }],
+      ["an order already paid", { status: "paid" }],
+      ["an order already attempted", { status: "attempted" }],
+      ["no status at all", { status: undefined }],
+    ]) {
+      const implementation = fresh();
+
+      implementation.respond({
+        status: 200,
+        body: JSON.stringify({
+          id: "order_answer",
+          entity: "order",
+          amount: ORDER.amount,
+          currency: "INR",
+          status: "created",
+          ...fields,
+        }),
+      });
+
+      const result = await implementation.provider.createOrder(ORDER);
+
+      assert.equal(result.ok, false, label);
+      assert.equal(result.failure.reason, "malformed", label);
+    }
+  });
+
+  it("reads a duplicate receipt as a duplicate, from a sentence rather than a code", async () => {
+    const implementation = fresh();
+
+    assert.equal(implementation.script("duplicate"), "duplicate");
+
+    const result = await implementation.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(
+      result.failure.reason,
+      "duplicate",
+      "Razorpay gives this refusal no error code of its own — the same BAD_REQUEST_ERROR every validation failure uses — so it is recognised by the sentence in its documentation, and the database constraints are the real defence",
+    );
+  });
+
+  it("answers a refusal with Razorpay's own sentence about the request", async () => {
+    const implementation = fresh();
+
+    implementation.script("refused");
+
+    const result = await implementation.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.failure.reason, "refused");
+    assert.equal(
+      result.failure.message,
+      "The amount must be at least INR 1.00",
+    );
+    // Describes the request and never the customer, which is what makes it safe to show.
+    assert.ok(!result.failure.message.includes("@"));
+  });
+});
+
