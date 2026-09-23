@@ -460,3 +460,63 @@ describe("the refund answer Razorpay gives", () => {
       }),
     });
 
+    const failed = await failedImpl.provider.createRefund(REFUND);
+
+    assert.equal(failed.ok, false);
+    assert.equal(failed.failure.reason, "refused");
+  });
+
+  it("refuses malformed refund answers when entity, payment_id, amount, currency or status disagrees", async () => {
+    for (const [label, fields] of [
+      ["wrong entity", { entity: "order" }],
+      ["different payment_id", { payment_id: "pay_other" }],
+      ["different amount", { amount: REFUND.amount - 1 }],
+      ["different currency", { currency: "USD" }],
+      ["unknown status", { status: "created" }],
+    ]) {
+      const implementation = fresh();
+
+      implementation.respond({
+        status: 200,
+        body: JSON.stringify({
+          id: "rfnd_bad",
+          entity: "refund",
+          amount: REFUND.amount,
+          currency: "INR",
+          payment_id: PAYMENT_ID,
+          status: "processed",
+          ...fields,
+        }),
+      });
+
+      const result = await implementation.provider.createRefund(REFUND);
+
+      assert.equal(result.ok, false, label);
+      assert.equal(result.failure.reason, "malformed", label);
+    }
+  });
+
+  it("classifies duplicate receipt and already-refunded 400 descriptions as duplicate, and other 400s as refused", async () => {
+    for (const description of [
+      "Duplicate receipt found for this refund request.",
+      "The payment has been fully refunded already.",
+      "Refund has already been processed.",
+    ]) {
+      const implementation = fresh();
+
+      implementation.respond({
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: "BAD_REQUEST_ERROR",
+            description,
+          },
+        }),
+      });
+
+      const result = await implementation.provider.createRefund(REFUND);
+
+      assert.equal(result.ok, false, description);
+      assert.equal(result.failure.reason, "duplicate", description);
+    }
+
