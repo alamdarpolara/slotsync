@@ -849,3 +849,75 @@ process.stdout.write(JSON.stringify(result));
     assert.equal(all.answer().constructed, true, all.answer().message);
   });
 
+  it("names the variable and never a value", () => {
+    const probe = probeWith({
+      RAZORPAY_KEY_ID: KEY_ID,
+      RAZORPAY_KEY_SECRET: KEY_SECRET,
+      // Present but empty, which is how a variable set to nothing in a deployment looks.
+      RAZORPAY_WEBHOOK_SECRET: "",
+    });
+    const answer = probe.answer();
+
+    assert.equal(answer.constructed, false);
+    assert.ok(answer.message.includes("RAZORPAY_WEBHOOK_SECRET"));
+    for (const value of [KEY_ID, KEY_SECRET, WEBHOOK_SECRET]) {
+      assert.ok(
+        !answer.message.includes(value),
+        "a credential in a message is a credential in a log, an error report and a screenshot",
+      );
+    }
+  });
+
+  it("exports three names, so a payment-signature verifier cannot be added quietly", () => {
+    // The module's whole public surface. The checkout handler's signature — HMAC of `order_id|payment_id`
+    // keyed with the API key secret — is deliberately not among them: a client callback is never evidence
+    // of payment, and an export list that is asserted is one a fourth name cannot join without a case
+    // failing and a reader asking why.
+    assert.deepEqual(Object.keys(razorpayModule).sort(), [
+      "RAZORPAY_EVENT_ID_HEADER",
+      "RAZORPAY_SIGNATURE_HEADER",
+      "createRazorpayProvider",
+    ]);
+  });
+});
+
+describe("what only this module is allowed to know", () => {
+  // The endpoint literals live in src/config/payments.ts, which is where every URL a provider module needs
+  // is named once, and in the provider modules that build requests from them. Nowhere else.
+  const ENDPOINTS = [RAZORPAY_API_BASE_URL, RAZORPAY_CHECKOUT_SCRIPT_URL]
+    .map((url) => new URL(url).hostname)
+    .filter((hostname, index, all) => all.indexOf(hostname) === index);
+
+  // The header literals live only in the provider module, and a route reads them by importing the name
+  // rather than by writing the header down again.
+  const HEADERS = [RAZORPAY_SIGNATURE_HEADER, RAZORPAY_EVENT_ID_HEADER];
+
+  it("mentions no Razorpay endpoint outside configuration and the provider modules", () => {
+    const offenders = [];
+
+    for (const absolute of sourcesInSrc()) {
+      const relative = repoRelative(absolute);
+      const allowed =
+        relative === CONFIG_FILE || relative.startsWith(PROVIDER_DIRECTORY);
+
+      if (allowed) {
+        continue;
+      }
+
+      const source = readSource(absolute).toLowerCase();
+
+      for (const hostname of ENDPOINTS) {
+        if (source.includes(hostname.toLowerCase())) {
+          offenders.push(`${relative} (${hostname})`);
+        }
+      }
+    }
+
+    assert.deepEqual(
+      offenders,
+      [],
+      "a Razorpay endpoint named outside configuration and the provider modules is a wire format in a second place",
+    );
+    // Not vacuous: the two allowed places do carry them.
+    const config = readSource(join(ROOT, CONFIG_FILE));
+
