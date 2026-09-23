@@ -520,3 +520,66 @@ describe("the refund answer Razorpay gives", () => {
       assert.equal(result.failure.reason, "duplicate", description);
     }
 
+    for (const description of [
+      "Your account does not have enough balance to carry out the refund operation.",
+      "The refund on this payment is blocked due to ongoing dispute investigation.",
+    ]) {
+      const implementation = fresh();
+
+      implementation.respond({
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: "BAD_REQUEST_ERROR",
+            description,
+          },
+        }),
+      });
+
+      const result = await implementation.provider.createRefund(REFUND);
+
+      assert.equal(result.ok, false, description);
+      assert.equal(result.failure.reason, "refused", description);
+      assert.equal(result.failure.message, description);
+    }
+  });
+});
+
+describe("a Razorpay webhook delivery", () => {
+  it("verifies with the webhook secret, and refuses one signed with the key secret", () => {
+    const implementation = fresh();
+    const fixture = implementation.deliveries();
+    const valid = fixture.valid();
+
+    const result = implementation.provider.verifyDelivery(valid);
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.event.providerEventId, fixture.facts.providerEventId);
+    assert.equal(result.event.providerOrderId, ORDER_ID);
+    assert.equal(result.event.amount, 120000);
+    assert.equal(result.event.currency, "INR");
+    assert.equal(result.event.eventType, "payment.captured");
+    assert.equal(result.event.kind, "captured");
+
+    // The two secrets are not interchangeable, and signing with the wrong one is the commonest way an
+    // integration ends up trusting something it should not.
+    const wrongKey = {
+      ...valid,
+      signature: sign(valid.rawBody, KEY_SECRET),
+    };
+
+    assert.equal(
+      implementation.provider.verifyDelivery(wrongKey).ok,
+      false,
+      "a delivery signed with RAZORPAY_KEY_SECRET is not a delivery from Razorpay's webhook",
+    );
+    assert.equal(
+      implementation.provider.verifyDelivery(wrongKey).reason,
+      "signature",
+    );
+  });
+
+  it("reads the event identifier from the header, and from the body when there is no header", () => {
+    const implementation = fresh();
+    const fixture = implementation.deliveries();
+
