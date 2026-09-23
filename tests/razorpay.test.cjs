@@ -583,3 +583,61 @@ describe("a Razorpay webhook delivery", () => {
     const implementation = fresh();
     const fixture = implementation.deliveries();
 
+    // Razorpay sends the identifier in a header, and a body's own id is the fallback: a route that read
+    // only the body would never deduplicate a delivery whose body carried none.
+    const withHeader = implementation.provider.verifyDelivery(
+      fixture.noAmount(),
+    );
+
+    assert.equal(withHeader.ok, true, JSON.stringify(withHeader));
+    assert.equal(withHeader.event.providerEventId, "event_scripted_no_amount");
+
+    assert.equal(RAZORPAY_EVENT_ID_HEADER, "x-razorpay-event-id");
+    assert.equal(RAZORPAY_SIGNATURE_HEADER, "x-razorpay-signature");
+  });
+
+  it("translates the four events it has a rule for and leaves non-terminal ones unrecognised", () => {
+    const implementation = fresh();
+    const fixture = implementation.deliveries();
+
+    assert.equal(
+      implementation.provider.verifyDelivery(fixture.valid()).event?.kind,
+      "captured",
+    );
+    assert.equal(
+      implementation.provider.verifyDelivery(fixture.refunded()).event?.kind,
+      "refunded",
+    );
+    assert.equal(
+      implementation.provider.verifyDelivery(fixture.refundFailed()).event
+        ?.kind,
+      "refund_failed",
+    );
+    assert.equal(
+      implementation.provider.verifyDelivery(fixture.noAmount()).event?.kind,
+      "unrecognised",
+      "refund.created is non-terminal and stays unrecognised",
+    );
+    assert.equal(
+      implementation.provider.verifyDelivery(fixture.speedChanged()).event
+        ?.kind,
+      "unrecognised",
+      "refund.speed_changed is non-terminal and stays unrecognised",
+    );
+    assert.equal(
+      implementation.provider.verifyDelivery(fixture.unrecognised()).event
+        ?.kind,
+      "unrecognised",
+      "order.paid is a real Razorpay event and is left unrecognised on purpose: its amount lives at payload.order.entity, and reading an amount from the wrong entity is worse than recording an event and doing nothing about it",
+    );
+    assert.equal(
+      implementation.provider.verifyDelivery(fixture.unrecognised()).event
+        ?.eventType,
+      "order.paid",
+    );
+  });
+
+  it("reads refund webhook facts from payload.refund.entity rather than payload.payment.entity", () => {
+    const implementation = fresh();
+    const fixture = implementation.deliveries();
+
