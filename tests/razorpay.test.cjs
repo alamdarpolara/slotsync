@@ -136,3 +136,57 @@ describe("the request Razorpay is sent", () => {
 
   it("carries the credentials as HTTP Basic, and nowhere else", async () => {
     const implementation = fresh();
+    const { request } = await orderFor(implementation);
+
+    const header = request.headers.authorization;
+
+    assert.ok(
+      header.startsWith("Basic "),
+      "Razorpay's own documentation uses curl -u KEY_ID:KEY_SECRET",
+    );
+    // Decoded and compared, never printed: an assertion that passes does not need to show the value, and
+    // a failure message that did would put a credential shape in a log.
+    assert.equal(
+      Buffer.from(header.slice("Basic ".length), "base64").toString("utf8"),
+      `${KEY_ID}:${KEY_SECRET}`,
+    );
+
+    // The secret belongs in the header and in nothing else that leaves the building.
+    assert.ok(!request.url.includes(KEY_SECRET));
+    assert.ok(!request.body.includes(KEY_SECRET));
+    assert.ok(!request.body.includes(KEY_ID));
+    const otherHeaders = Object.entries(request.headers).filter(
+      ([name]) => name !== "authorization",
+    );
+
+    for (const [name, value] of otherHeaders) {
+      assert.ok(!value.includes(KEY_SECRET), `${name} carries the key secret`);
+      assert.ok(!value.includes(KEY_ID), `${name} carries the key id`);
+    }
+  });
+
+  it("sends the currency uppercase however the row is shaped", async () => {
+    // `services.currency` is char(3), which pads, and the two providers disagree about case — Razorpay
+    // wants uppercase and answers uppercase, so folding happens here and the ledger never sees the
+    // difference.
+    for (const stored of ["inr", "INR", " INR ", "INR  ", "  inr"]) {
+      const implementation = fresh();
+      const { request } = await orderFor(implementation, { currency: stored });
+
+      assert.equal(readJson(request.body).currency, "INR", stored);
+    }
+  });
+
+  it("carries no email address, no phone number and no customer name", async () => {
+    const implementation = fresh();
+    const { request } = await orderFor(implementation);
+
+    // The whole request as it would go out, because a customer detail could hide in a header or a query
+    // string as easily as in the body.
+    const wire = JSON.stringify({
+      method: request.method,
+      url: request.url,
+      headers: request.headers,
+      body: request.body,
+    });
+
