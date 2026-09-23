@@ -317,3 +317,73 @@ describe("the answer Razorpay gives", () => {
   });
 });
 
+describe("which currencies Razorpay can charge", () => {
+  it("answers INR and refuses everything else", () => {
+    const implementation = fresh();
+    const { provider } = implementation;
+
+    assert.equal(provider.supportsCurrency("INR"), true);
+    assert.equal(provider.supportsCurrency("inr"), true);
+    // char(3) pads a value shorter than three, and INR is already three — so the padded form of INR is
+    // INR, and a two-letter value is a refusal rather than a guess at a third letter.
+    assert.equal(
+      provider.supportsCurrency(" INR "),
+      true,
+      "padded and lowercase",
+    );
+    assert.equal(
+      provider.supportsCurrency("IN "),
+      false,
+      "two letters is not a code",
+    );
+    for (const currency of [
+      "USD",
+      "EUR",
+      "GBP",
+      "AED",
+      "JPY",
+      "",
+      "  ",
+      "IN",
+      "INRU",
+    ]) {
+      assert.equal(provider.supportsCurrency(currency), false, currency);
+    }
+  });
+});
+
+describe("the refund request Razorpay is sent", () => {
+  it("is a POST to the payment refund endpoint with amount, receipt, and booking note only", async () => {
+    const implementation = fresh();
+    const { request } = await refundFor(implementation);
+
+    assert.equal(request.method, "POST");
+    assert.equal(
+      request.url,
+      `${RAZORPAY_API_BASE_URL}/payments/${PAYMENT_ID}/refund`,
+    );
+    assert.equal(request.headers["content-type"], "application/json");
+    assert.equal(request.headers.accept, "application/json");
+    assert.equal(
+      Buffer.from(
+        request.headers.authorization.slice("Basic ".length),
+        "base64",
+      ).toString("utf8"),
+      `${KEY_ID}:${KEY_SECRET}`,
+    );
+
+    const body = readJson(request.body);
+
+    assert.deepEqual(Object.keys(body).sort(), ["amount", "notes", "receipt"]);
+    assert.equal(body.amount, REFUND.amount);
+    assert.equal(body.receipt, REFUND_IDEMPOTENCY_KEY);
+    assert.equal(body.receipt.length <= 40, true);
+    assert.deepEqual(body.notes, { booking_id: BOOKING_ID });
+
+    const wire = JSON.stringify({
+      method: request.method,
+      url: request.url,
+      headers: request.headers,
+      body: request.body,
+    });
+
