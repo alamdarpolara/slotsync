@@ -274,3 +274,69 @@ describe("the request Stripe is sent", () => {
       "an email shape",
     );
 
+    // A phone number is not "any long run of digits", and this wire carries three that are not one:
+    // `expires_at` is a ten-digit Unix timestamp, `stripe-version` is a date, and the booking identifier
+    // is a UUID with hyphens in it. Each is removed by a pattern strict enough that it could not remove a
+    // phone number, and each removal is then asserted to have happened, so the list cannot rot into
+    // redacting nothing — or into redacting the very thing the scan is looking for.
+    const withoutSafeRuns = wire
+      .replace(/expires_at=\d{10}/g, "expires_at=REDACTED")
+      .replace(/\d{4}-\d{2}-\d{2}\.[a-z]+/g, "VERSION")
+      .replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+        "UUID",
+      );
+
+    assert.ok(withoutSafeRuns.includes("expires_at=REDACTED"), "the timestamp");
+    assert.ok(withoutSafeRuns.includes("VERSION"), "the API version date");
+    assert.ok(withoutSafeRuns.includes("UUID"), "the booking identifier");
+    assert.ok(
+      !/\+?\d[\d\s\-().]{7,}\d/.test(withoutSafeRuns),
+      `a phone shape, in what is left: ${withoutSafeRuns}`,
+    );
+    // And the scan is not vacuous: over a wire that does carry a phone number it fails. A customer's number
+    // is in `bookings`, it is not sent to Stripe, and Stripe's own hosted page collects what it needs.
+    for (const planted of ["%2B919876543210", "+15551234567", "02071234567"]) {
+      assert.ok(
+        /\+?\d[\d\s\-().]{7,}\d/.test(
+          `${withoutSafeRuns}&customer[phone]=${planted}`,
+        ),
+        `the phone scan catches ${planted}`,
+      );
+    }
+
+    for (const needle of [
+      "customerName",
+      "customerEmail",
+      "customerPhone",
+      "customer_name",
+      "customer[email]",
+      "customer_email",
+    ]) {
+      assert.ok(!wire.includes(needle), needle);
+    }
+    // Stripe's hosted page collects an email address from the customer directly. What this application
+    // sends is a service name and a booking identifier, and the distinction is the one the README has to
+    // get right: "no PII to a provider" cannot mean the provider holds none.
+    assert.equal(
+      readForm(request.body)["line_items[0][price_data][product_data][name]"],
+      "Haircut",
+    );
+  });
+});
+
+describe("the answer Stripe gives", () => {
+  it("is read as a session id and a URL to send the customer to", async () => {
+    const implementation = fresh();
+    const { result } = await orderFor(implementation);
+
+    assert.ok(result.order.providerOrderId.startsWith("cs_test_"));
+    assert.equal(result.order.amount, ORDER.amount);
+    assert.equal(result.order.currency, "USD");
+    assert.equal(
+      result.order.redirectUrl,
+      `https://checkout.stripe.com/c/pay/${result.order.providerOrderId}`,
+    );
+    assert.equal(new URL(result.order.redirectUrl).protocol, "https:");
+  });
+
