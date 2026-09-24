@@ -208,3 +208,21 @@ describe("Bug 3 — Stripe Hosted Checkout resumption without storing session UR
   });
 });
 
+describe("Bug 4 & Feature 4 — product landing page (/) and hold-and-pay copy", () => {
+  it("renders a real dark-theme product landing page on / with Book an appointment CTA and zero dev style-guide scaffolding", async () => {
+    const markup = await renderedMarkup({
+      path: "/",
+      render: () => React.createElement(HomePage),
+    });
+
+    assert.equal(tagsOf(markup, "h1").length, 1);
+    assert.ok(markup.includes("Book an appointment"));
+    assert.ok(markup.includes('href="/book"'));
+    assert.ok(markup.includes('href="/dashboard"'));
+    assert.ok(!markup.includes("Interface foundation"));
+    assert.ok(!markup.includes("Colour tokens"));
+
+    assert.match(holdLine(15), /15 minutes/);
+    assert.match(holdLine(15), /payment page it leads to is where one is made/);
+  });
+});
