@@ -142,3 +142,69 @@ describe("Bug 3 — Stripe Hosted Checkout resumption without storing session UR
       status: "created",
     });
 
+    const resumed = await resumeOrderRedirect(hold.id, {
+      now,
+      transport: async () => ({
+        kind: "responded",
+        status: 200,
+        body: JSON.stringify({
+          id: "cs_test_live_hold",
+          status: "open",
+          url: "https://checkout.stripe.com/c/pay/cs_test_live_hold",
+        }),
+      }),
+    });
+    assert.deepEqual(resumed, {
+      status: "redirect",
+      redirectUrl: "https://checkout.stripe.com/c/pay/cs_test_live_hold",
+    });
+
+    // Expired hold refuses before calling transport.
+    const expiredOutcome = await resumeOrderRedirect(hold.id, {
+      now: new Date(now.getTime() + 15 * 60_000),
+      transport: async () => {
+        throw new Error("Should not call transport for expired hold");
+      },
+    });
+    assert.deepEqual(expiredOutcome, {
+      status: "refused",
+      reason: "hold_ended",
+    });
+
+    // Render /book/hold/[id] while live -> shows Resume payment primary control and hides duplicate contact form.
+    const futureHold = await addBooking({
+      serviceId: usdService.id,
+      startsAt: new Date(Date.now() + 86_400_000),
+      endsAt: new Date(Date.now() + 90_000_000),
+      status: "pending",
+      holdExpiresAt: new Date(Date.now() + 600_000),
+      customer: {
+        name: "Maya Lin",
+        email: "maya@example.com",
+        phone: "+12125550199",
+      },
+    });
+    await db.insert(schema.payments).values({
+      bookingId: futureHold.id,
+      provider: "stripe",
+      providerOrderId: "cs_test_render_hold",
+      amount: 15000,
+      currency: "USD",
+      status: "created",
+    });
+
+    const markup = await renderedMarkup({
+      path: `/book/hold/${futureHold.id}`,
+      render: () =>
+        React.createElement(HoldPage, {
+          params: Promise.resolve({ id: futureHold.id }),
+          searchParams: Promise.resolve({}),
+        }),
+    });
+
+    assert.ok(markup.includes(PAY_CONTROL.resume));
+    assert.ok(markup.includes(PAY_CONTROL.resumeDescription));
+    assert.ok(!markup.includes('name="customerEmail"'));
+  });
+});
+
