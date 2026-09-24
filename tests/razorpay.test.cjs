@@ -921,3 +921,73 @@ describe("what only this module is allowed to know", () => {
     // Not vacuous: the two allowed places do carry them.
     const config = readSource(join(ROOT, CONFIG_FILE));
 
+    for (const hostname of ENDPOINTS) {
+      assert.ok(
+        config.includes(hostname),
+        `${hostname} is named in ${CONFIG_FILE}`,
+      );
+    }
+  });
+
+  it("mentions no Razorpay header outside the provider modules", () => {
+    const offenders = [];
+
+    for (const absolute of sourcesInSrc()) {
+      const relative = repoRelative(absolute);
+
+      if (relative.startsWith(PROVIDER_DIRECTORY)) {
+        continue;
+      }
+
+      const source = readSource(absolute).toLowerCase();
+      if (relative === "src/app/api/webhooks/razorpay/route.ts") {
+        assert.match(source, /razorpay_signature_header/);
+        assert.match(source, /razorpay_event_id_header/);
+        for (const header of HEADERS) {
+          assert.equal(
+            source.includes(header.toLowerCase()),
+            false,
+            `${relative} repeats ${header}`,
+          );
+        }
+        continue;
+      }
+
+      for (const header of HEADERS) {
+        // Matched case-insensitively, because an HTTP header name is case-insensitive and a route that
+        // wrote `X-Razorpay-Signature` would know the header just as surely as one that wrote it lower.
+        if (source.includes(header.toLowerCase())) {
+          offenders.push(`${relative} (${header})`);
+        }
+      }
+    }
+
+    assert.deepEqual(
+      offenders,
+      [],
+      "a route should import the name, not repeat the header",
+    );
+
+    const razorpay = readSource(join(ROOT, PROVIDER_DIRECTORY, "razorpay.ts"));
+
+    for (const header of HEADERS) {
+      assert.ok(razorpay.includes(header), `${header} is named in razorpay.ts`);
+    }
+  });
+
+  it("implements no payment-signature check, because a client callback is not evidence", () => {
+    // The checkout handler's signature is a different check with a different key, and it is not
+    // implemented anywhere under src/. If it ever is, confirmation would have two sources of truth and
+    // one of them would be a browser.
+    //
+    // The provider directory is excluded, and not because it is exempt: `razorpay.ts` explains the
+    // decision in a comment that quotes the very expression this scan looks for, and a pattern broad
+    // enough to catch an implementation also catches the sentence forbidding one. A first version scanned
+    // case-insensitively and matched RAZORPAY_SIGNATURE_HEADER, which is a header constant and nothing to
+    // do with a payment signature. What covers the provider directory instead is the export-list case
+    // above: a verifier added to `razorpay.ts` is a fourth export, and that case fails.
+    const offenders = [];
+
+    for (const absolute of sourcesInSrc()) {
+      const relative = repoRelative(absolute);
+
