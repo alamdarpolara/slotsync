@@ -991,3 +991,36 @@ describe("what only this module is allowed to know", () => {
     for (const absolute of sourcesInSrc()) {
       const relative = repoRelative(absolute);
 
+      if (relative.startsWith(PROVIDER_DIRECTORY)) {
+        continue;
+      }
+
+      const source = readSource(absolute);
+
+      for (const pattern of [
+        /razorpay_signature/,
+        /order_id\s*\|\s*payment_id/,
+      ]) {
+        if (pattern.test(source)) {
+          offenders.push(`${relative} (${pattern.source})`);
+        }
+      }
+    }
+
+    assert.deepEqual(offenders, []);
+
+    // And the module that could have carried the check says why it does not. Read as prose rather than as
+    // bytes: the sentence is wrapped across comment lines, so a contiguous search for a phrase in it
+    // matches nothing at all, and an assertion that can never pass is not a stricter one.
+    const prose = readSource(join(ROOT, PROVIDER_DIRECTORY, "razorpay.ts"))
+      .split("\n")
+      .map((line) => line.replace(/^\s*\/\//, ""))
+      .join(" ")
+      .replace(/\s+/g, " ");
+
+    assert.ok(
+      prose.includes("a client callback is never evidence of payment"),
+      "the reason is written down where somebody would otherwise add the check",
+    );
+  });
+});
