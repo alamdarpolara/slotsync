@@ -204,3 +204,73 @@ describe("the request Stripe is sent", () => {
     assert.ok(STRIPE_SESSION_EXPIRY_SECONDS > 600);
   });
 
+  it("pins the API version and sends both URLs as absolute addresses", async () => {
+    const implementation = fresh();
+    const { request } = await orderFor(implementation);
+    const fields = readForm(request.body);
+
+    // A date and a release name, which is the shape Stripe versions have had since the 2024-09-30 change.
+    // Asserting the shape means a placeholder cannot be committed in place of a version.
+    assert.match(STRIPE_API_VERSION, /^\d{4}-\d{2}-\d{2}\.[a-z]+$/);
+    assert.equal(request.headers["stripe-version"], STRIPE_API_VERSION);
+
+    assert.equal(
+      fields.success_url,
+      `${APP_URL}${paymentReturnHref(BOOKING_ID)}`,
+    );
+    assert.equal(fields.cancel_url, `${APP_URL}${holdHref(BOOKING_ID)}`);
+
+    for (const url of [fields.success_url, fields.cancel_url]) {
+      const parsed = new URL(url);
+
+      assert.equal(parsed.protocol, "https:", url);
+      assert.equal(parsed.hostname, "scripted.slotsync.example", url);
+    }
+
+    // The return page is addressed by a path segment and carries no session id, so nothing Stripe appends
+    // to a redirect can change what the page says.
+    assert.ok(!fields.success_url.includes("?"), fields.success_url);
+    assert.ok(!fields.success_url.includes("session_id"), fields.success_url);
+  });
+
+  it("carries the secret key as HTTP Basic with an empty password, and nowhere else", async () => {
+    const implementation = fresh();
+    const { request } = await orderFor(implementation);
+
+    const header = request.headers.authorization;
+
+    assert.ok(header.startsWith("Basic "));
+    assert.equal(
+      Buffer.from(header.slice("Basic ".length), "base64").toString("utf8"),
+      `${SECRET_KEY}:`,
+      "the key as the username and an empty password, which is what Stripe's own curl examples send",
+    );
+    assert.ok(!request.url.includes(SECRET_KEY));
+    assert.ok(!request.body.includes(SECRET_KEY));
+
+    for (const [name, value] of Object.entries(request.headers)) {
+      if (name !== "authorization") {
+        assert.ok(
+          !value.includes(SECRET_KEY),
+          `${name} carries the secret key`,
+        );
+      }
+    }
+  });
+
+  it("carries no email address, no phone number and no customer name", async () => {
+    const implementation = fresh();
+    const { request } = await orderFor(implementation);
+
+    const wire = JSON.stringify({
+      method: request.method,
+      url: request.url,
+      headers: request.headers,
+      body: request.body,
+    });
+
+    assert.ok(
+      !/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(wire),
+      "an email shape",
+    );
+
