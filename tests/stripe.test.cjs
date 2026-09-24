@@ -74,3 +74,73 @@ const REFUND = {
   currency: "USD",
   idempotencyKey: REFUND_IDEMPOTENCY_KEY,
 };
+
+const fresh = () => createStripeImplementation();
+
+const orderFor = async (implementation, overrides = {}) => {
+  const result = await implementation.provider.createOrder({
+    ...ORDER,
+    ...overrides,
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+
+  return { result, request: implementation.transportRequests().at(-1) };
+};
+
+const refundFor = async (implementation, overrides = {}) => {
+  const result = await implementation.provider.createRefund({
+    ...REFUND,
+    ...overrides,
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+
+  return { result, request: implementation.transportRequests().at(-1) };
+};
+
+// The seconds since the epoch of the pinned clock, which is what every `expires_at` assertion is measured
+// against. Pinned rather than read from the wall clock, so a case asserts a number and not a range.
+const PINNED_SECONDS = Math.floor(PINNED_NOW.getTime() / 1000);
+
+describe("the request Stripe is sent", () => {
+  it("is form-encoded, and is not JSON", async () => {
+    const implementation = fresh();
+    const { request } = await orderFor(implementation);
+
+    assert.equal(request.method, "POST");
+    assert.equal(request.url, `${STRIPE_API_BASE_URL}/checkout/sessions`);
+    assert.equal(
+      request.headers["content-type"],
+      "application/x-www-form-urlencoded",
+      "Stripe's API takes a form body, and a JSON one is refused rather than interpreted",
+    );
+    assert.equal(
+      readJson(request.body),
+      undefined,
+      "the body is not JSON at all",
+    );
+
+    const fields = readForm(request.body);
+
+    assert.equal(fields.mode, "payment");
+    assert.equal(fields["line_items[0][quantity]"], "1");
+    assert.equal(fields["line_items[0][price_data][unit_amount]"], "120000");
+    assert.equal(
+      fields["line_items[0][price_data][product_data][name]"],
+      "Haircut",
+      "the service's name is what the customer sees on Stripe's page",
+    );
+  });
+
+  it("lowercases the currency while the row stays uppercase", async () => {
+    // `services.currency` is char(3) and stores uppercase; Stripe wants lowercase. The fold happens here
+    // and only here, so the ledger never sees a code in a case it was not written in.
+    for (const stored of ["USD", "usd", " USD ", "eur", "JPY"]) {
+      const implementation = fresh();
+      const { request, result } = await orderFor(implementation, {
+        currency: stored,
+      });
+      const fields = readForm(request.body);
+      const expected = stored.trim().toUpperCase();
+
