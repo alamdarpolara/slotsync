@@ -144,3 +144,63 @@ describe("the request Stripe is sent", () => {
       const fields = readForm(request.body);
       const expected = stored.trim().toUpperCase();
 
+      assert.equal(
+        fields["line_items[0][price_data][currency]"],
+        expected.toLowerCase(),
+        stored,
+      );
+      assert.equal(result.order.currency, expected, stored);
+    }
+  });
+
+  it("carries the booking id in the two places Stripe keeps it, and nothing else", async () => {
+    const implementation = fresh();
+    const { request } = await orderFor(implementation);
+    const fields = readForm(request.body);
+
+    assert.equal(fields.client_reference_id, BOOKING_ID);
+
+    const metadata = Object.keys(fields).filter((name) =>
+      name.startsWith("metadata["),
+    );
+
+    assert.deepEqual(
+      metadata,
+      ["metadata[booking_id]"],
+      "one key, because metadata is sent to Stripe and read back by whoever looks at the dashboard",
+    );
+    assert.equal(fields["metadata[booking_id]"], BOOKING_ID);
+
+    // The whole field set, so a field added later is a failing case and a question rather than a quiet
+    // change to what this application tells Stripe about a customer.
+    assert.deepEqual(Object.keys(fields).sort(), [
+      "cancel_url",
+      "client_reference_id",
+      "expires_at",
+      "line_items[0][price_data][currency]",
+      "line_items[0][price_data][product_data][name]",
+      "line_items[0][price_data][unit_amount]",
+      "line_items[0][quantity]",
+      "metadata[booking_id]",
+      "mode",
+      "success_url",
+    ]);
+  });
+
+  it("expires the session at the thirty-minute floor above a pinned instant", async () => {
+    const implementation = fresh();
+    const { request } = await orderFor(implementation);
+    const fields = readForm(request.body);
+
+    assert.equal(STRIPE_SESSION_EXPIRY_SECONDS, 1_800);
+    assert.equal(Number(fields.expires_at), PINNED_SECONDS + 1_800);
+    assert.equal(
+      Number(fields.expires_at) - PINNED_SECONDS,
+      1_800,
+      "the floor Stripe accepts, because the default of twenty-four hours would leave an abandoned session open all day",
+    );
+    // And the consequence, stated rather than discovered later: the hold is ten minutes and this window is
+    // thirty, so a session outlives the hold it was created for.
+    assert.ok(STRIPE_SESSION_EXPIRY_SECONDS > 600);
+  });
+
