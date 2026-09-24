@@ -94,3 +94,51 @@ describe("Bug 3 — Stripe Hosted Checkout resumption without storing session UR
       };
     });
 
+    const openResult =
+      await provider.retrieveOrderRedirectUrl("cs_test_open_123");
+    assert.deepEqual(openResult, {
+      ok: true,
+      redirectUrl: "https://checkout.stripe.com/c/pay/cs_test_open_123",
+    });
+    assert.equal(seenRequests[0].method, "GET");
+
+    const doneResult =
+      await provider.retrieveOrderRedirectUrl("cs_test_done_123");
+    assert.deepEqual(doneResult, {
+      ok: false,
+      failure: {
+        reason: "refused",
+        message: "That Checkout Session is no longer open.",
+      },
+    });
+
+    const malformedResult =
+      await provider.retrieveOrderRedirectUrl("cs_test_bad_123");
+    assert.equal(malformedResult.ok, false);
+    assert.equal(malformedResult.failure.reason, "malformed");
+  });
+
+  it("resumes a live Stripe hold via resumeOrderRedirect and renders Resume payment on /book/hold/[id]", async () => {
+    const now = new Date("2027-09-15T14:00:00.000Z");
+    const hold = await addBooking({
+      serviceId: usdService.id,
+      startsAt: new Date("2027-09-16T14:00:00.000Z"),
+      endsAt: new Date("2027-09-16T15:00:00.000Z"),
+      status: "pending",
+      holdExpiresAt: new Date(now.getTime() + 10 * 60_000),
+      customer: {
+        name: "Maya Lin",
+        email: "maya@example.com",
+        phone: "+12125550199",
+      },
+    });
+
+    await db.insert(schema.payments).values({
+      bookingId: hold.id,
+      provider: "stripe",
+      providerOrderId: "cs_test_live_hold",
+      amount: 15000,
+      currency: "USD",
+      status: "created",
+    });
+
