@@ -340,3 +340,78 @@ describe("the answer Stripe gives", () => {
     assert.equal(new URL(result.order.redirectUrl).protocol, "https:");
   });
 
+  it("refuses a session that cannot be paid, or that disagrees with the request", async () => {
+    for (const [label, fields] of [
+      [
+        "no URL, which Stripe omits once a session is complete or expired",
+        { url: null },
+      ],
+      ["a session that is not open", { status: "expired" }],
+      [
+        "an amount that is not the amount asked for",
+        { amount_total: ORDER.amount + 1 },
+      ],
+      ["a currency that is not the currency sent", { currency: "eur" }],
+      ["no session identifier at all", { id: undefined }],
+    ]) {
+      const implementation = fresh();
+
+      implementation.respond({
+        status: 200,
+        body: JSON.stringify({
+          id: SESSION_ID,
+          object: "checkout.session",
+          amount_total: ORDER.amount,
+          currency: "usd",
+          status: "open",
+          url: `https://checkout.stripe.com/c/pay/${SESSION_ID}`,
+          ...fields,
+        }),
+      });
+
+      const result = await implementation.provider.createOrder(ORDER);
+
+      assert.equal(result.ok, false, label);
+      assert.equal(
+        result.failure.reason,
+        "malformed",
+        `${label}: the body was the JSON claimed and still not the answer asked for`,
+      );
+    }
+  });
+
+  it("reads an idempotency refusal as a duplicate, and knows Stripe makes no other one", async () => {
+    const implementation = fresh();
+
+    assert.equal(implementation.script("duplicate"), "duplicate");
+
+    const result = await implementation.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.failure.reason, "duplicate");
+
+    // The honest half of that: Stripe does not refuse a second session for one `client_reference_id`, it
+    // creates both, so nothing on the provider side stops a retry from opening two sessions. What stops it
+    // is `payments_booking_live_unique`, and a case in the schema suite asserts that index exists.
+    const second = fresh();
+    const { request } = await orderFor(second);
+
+    assert.equal(readForm(request.body).client_reference_id, BOOKING_ID);
+  });
+
+  it("answers a refusal with Stripe's own sentence about the request", async () => {
+    const implementation = fresh();
+
+    implementation.script("refused");
+
+    const result = await implementation.provider.createOrder(ORDER);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.failure.reason, "refused");
+    assert.equal(
+      result.failure.message,
+      "Invalid currency: usd is not supported for this account.",
+    );
+    assert.ok(!result.failure.message.includes("@"));
+  });
+});
