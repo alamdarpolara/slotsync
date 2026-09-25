@@ -956,3 +956,68 @@ describe("the events Stripe sends", () => {
     assert.equal(chargeRefunded.event.providerOrderId, undefined);
   });
 });
+
+describe("construction", () => {
+  const EMPTY_ENV = join(
+    mkdtempSync(join(tmpdir(), "stripe-lazy-")),
+    "empty.env",
+  );
+
+  writeFileSync(EMPTY_ENV, "");
+
+  const PROBE = `
+require("./tests/support/load-typescript.cjs").install();
+const result = { imported: false, exports: [], constructed: false, name: "", message: "" };
+try {
+  const module_ = require("@/services/payments/stripe");
+  result.imported = true;
+  result.exports = Object.keys(module_).sort();
+  try {
+    module_.createStripeProvider(async () => ({ status: 200, body: "{}" }));
+    result.constructed = true;
+  } catch (error) {
+    result.name = error instanceof Error ? error.name : String(error);
+    result.message = error instanceof Error ? error.message : String(error);
+  }
+} catch (error) {
+  result.importError = error instanceof Error ? error.message : String(error);
+}
+process.stdout.write(JSON.stringify(result));
+`;
+
+  const STRIPE_VARIABLES = [
+    "STRIPE_SECRET_KEY",
+    "STRIPE_WEBHOOK_SECRET",
+    "APP_URL",
+  ];
+
+  // The suite's own environment minus the three, plus whatever a case supplies. NODE_OPTIONS goes too, so
+  // nothing injected from outside can hand the child a variable this file is claiming is absent — and the
+  // two real Stripe test keys in `.env` are deleted here rather than inherited, which is the point.
+  function probeWith(present) {
+    const childEnv = { ...process.env };
+
+    for (const name of STRIPE_VARIABLES) {
+      delete childEnv[name];
+    }
+
+    delete childEnv.NODE_OPTIONS;
+    Object.assign(childEnv, present);
+
+    const run = spawnSync(
+      process.execPath,
+      [`--env-file=${EMPTY_ENV}`, "-e", PROBE],
+      { cwd: ROOT, env: childEnv, encoding: "utf8" },
+    );
+
+    return {
+      status: run.status,
+      stderr: run.stderr ?? "",
+      answer: () => JSON.parse(run.stdout || "{}"),
+    };
+  }
+
+  it("reads nothing at import time, and names the variable that is missing at construction", () => {
+    const none = probeWith({});
+    const imported = none.answer();
+
