@@ -1162,3 +1162,69 @@ describe("what only this module is allowed to know", () => {
     ];
     const offenders = [];
 
+    for (const absolute of sourcesInSrc()) {
+      const source = readSource(absolute);
+
+      for (const pattern of BROWSER_SIDE) {
+        if (pattern.test(source)) {
+          offenders.push(`${repoRelative(absolute)} (${pattern.source})`);
+        }
+      }
+    }
+
+    assert.deepEqual(offenders, []);
+
+    // Neither SDK is installed either, so "nothing outside a provider module knows a wire format" holds by
+    // construction: there is no library here that could know one for us.
+    const manifest = JSON.parse(
+      readFileSync(join(ROOT, "package.json"), "utf8"),
+    );
+    const dependencies = {
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+    };
+
+    for (const name of Object.keys(dependencies)) {
+      assert.ok(
+        !/^stripe$|^razorpay$|^@stripe\//.test(name),
+        `${name} is a provider SDK, and this repository reaches both providers over the wire`,
+      );
+    }
+  });
+
+  it("mentions no Stripe endpoint outside configuration, and no Stripe header outside the provider modules", () => {
+    const endpoints = [
+      "api.stripe.com",
+      "checkout.stripe.com",
+      "js.stripe.com",
+    ];
+    const endpointOffenders = [];
+    const headerOffenders = [];
+
+    for (const absolute of sourcesInSrc()) {
+      const relative = repoRelative(absolute);
+      // Stripped, because a comment in `src/config/payments.ts` says what `Stripe-Signature` is verified
+      // with and a comment in `transport.ts` names `api.stripe.com` to explain that its tests reach no
+      // network. Both are prose about the rule, not a second place that knows it.
+      const source = stripComments(readSource(absolute)).toLowerCase();
+
+      if (
+        relative !== CONFIG_FILE &&
+        !relative.startsWith(PROVIDER_DIRECTORY)
+      ) {
+        for (const hostname of endpoints) {
+          if (source.includes(hostname)) {
+            endpointOffenders.push(`${relative} (${hostname})`);
+          }
+        }
+      }
+
+      if (!relative.startsWith(PROVIDER_DIRECTORY)) {
+        // Case-insensitive, because an HTTP header name is case-insensitive and a route that wrote
+        // `Stripe-Signature` would know the header just as surely as one that wrote it lower.
+        if (source.includes(STRIPE_SIGNATURE_HEADER.toLowerCase())) {
+          headerOffenders.push(relative);
+        }
+      }
+    }
+
