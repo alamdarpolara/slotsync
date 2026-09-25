@@ -750,3 +750,68 @@ describe("Stripe-Signature", () => {
         receivedAt: new Date(PINNED_SECONDS * 1000),
       });
 
+      assert.equal(result.ok, false, label);
+      assert.equal(
+        result.reason,
+        "signature",
+        `${label}: an unverifiable header is a signature failure, and "malformed" is reserved for a body that is not what it claimed to be`,
+      );
+    }
+  });
+
+  it("holds the tolerance at three hundred seconds, in both directions", () => {
+    const implementation = fresh();
+
+    assert.equal(STRIPE_SIGNATURE_TOLERANCE_SECONDS, 300);
+
+    const at = (offsetSeconds) =>
+      implementation.provider.verifyDelivery(
+        stripeDelivery({
+          created: PINNED_NOW,
+          receivedAt: new Date(PINNED_NOW.getTime() + offsetSeconds * 1000),
+        }),
+      );
+
+    assert.equal(at(299).ok, true);
+    assert.equal(at(300).ok, true, "the boundary itself is inside the window");
+    assert.equal(at(301).ok, false);
+    assert.equal(at(301).reason, "stale");
+    // Absolute, because a timestamp in the future is not a delivery that arrived early — it is one that
+    // was not stamped by a clock this application can trust.
+    assert.equal(at(-301).ok, false);
+    assert.equal(at(-301).reason, "stale");
+    assert.equal(at(-299).ok, true);
+  });
+
+  it("checks the signature before it looks at the age", () => {
+    const implementation = fresh();
+
+    // A captured delivery replayed a year later by somebody without the secret is refused for the wrong
+    // signature and not for its age, so the answer leaks nothing about the window and nothing was parsed.
+    const forged = stripeDelivery({
+      created: new Date(PINNED_NOW.getTime() - 365 * 86_400_000),
+      secret: "whsec_NotTheSigningSecret",
+    });
+
+    const result = implementation.provider.verifyDelivery(forged);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "signature");
+  });
+});
+
+describe("the events Stripe sends", () => {
+  it("translates the three it has a rule for", () => {
+    const implementation = fresh();
+
+    const kinds = {
+      "checkout.session.completed": "captured",
+      "checkout.session.expired": "expired",
+      "checkout.session.async_payment_failed": "failed",
+    };
+
+    for (const [eventType, kind] of Object.entries(kinds)) {
+      const result = implementation.provider.verifyDelivery(
+        stripeDelivery({ eventType, providerEventId: `evt_${kind}` }),
+      );
+
