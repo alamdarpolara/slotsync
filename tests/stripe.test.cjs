@@ -1021,3 +1021,74 @@ process.stdout.write(JSON.stringify(result));
     const none = probeWith({});
     const imported = none.answer();
 
+    assert.equal(none.status, 0, none.stderr);
+    assert.equal(
+      imported.imported,
+      true,
+      "importing the module with no Stripe variables set does not throw, so a machine with no Stripe account can still build and run this suite",
+    );
+    assert.equal(imported.constructed, false);
+    assert.equal(imported.name, "ProviderConfigurationError");
+    assert.ok(
+      imported.message.includes("STRIPE_SECRET_KEY"),
+      `the sentence names the variable: ${imported.message}`,
+    );
+    assert.equal(imported.message.split("\n").length, 1, "one clear sentence");
+
+    const withoutWebhook = probeWith({ STRIPE_SECRET_KEY: SECRET_KEY });
+
+    assert.ok(
+      withoutWebhook.answer().message.includes("STRIPE_WEBHOOK_SECRET"),
+      withoutWebhook.answer().message,
+    );
+
+    // APP_URL is not a credential and is checked for the same reason: a session created with no
+    // `success_url` is one Stripe refuses, and the refusal would arrive as a provider error about a
+    // request that was never going to work.
+    const withoutAppUrl = probeWith({
+      STRIPE_SECRET_KEY: SECRET_KEY,
+      STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
+    });
+
+    assert.ok(
+      withoutAppUrl.answer().message.includes("APP_URL"),
+      withoutAppUrl.answer().message,
+    );
+
+    const all = probeWith({
+      STRIPE_SECRET_KEY: SECRET_KEY,
+      STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      APP_URL,
+    });
+
+    assert.equal(all.answer().constructed, true, all.answer().message);
+  });
+
+  it("names the variable and never a value", () => {
+    const probe = probeWith({
+      STRIPE_SECRET_KEY: SECRET_KEY,
+      // Present but empty, which is how a variable set to nothing in a deployment looks.
+      STRIPE_WEBHOOK_SECRET: "",
+      APP_URL,
+    });
+    const answer = probe.answer();
+
+    assert.equal(answer.constructed, false);
+    assert.ok(answer.message.includes("STRIPE_WEBHOOK_SECRET"));
+
+    for (const value of [SECRET_KEY, WEBHOOK_SECRET, APP_URL]) {
+      assert.ok(
+        !answer.message.includes(value),
+        "a credential in a message is a credential in a log, an error report and a screenshot",
+      );
+    }
+  });
+
+  it("exports two names, so a browser-side integration cannot be added quietly", () => {
+    assert.deepEqual(Object.keys(stripeModule).sort(), [
+      "STRIPE_SIGNATURE_HEADER",
+      "createStripeProvider",
+    ]);
+  });
+});
+
