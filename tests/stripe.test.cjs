@@ -544,3 +544,68 @@ describe("the refund answer Stripe gives", () => {
     ]) {
       const implementation = fresh();
 
+      implementation.respond({
+        status: 200,
+        body: JSON.stringify({
+          id: "re_bad",
+          object: "refund",
+          amount: REFUND.amount,
+          currency: "usd",
+          payment_intent: PAYMENT_ID,
+          status: "succeeded",
+          ...fields,
+        }),
+      });
+
+      const result = await implementation.provider.createRefund(REFUND);
+
+      assert.equal(result.ok, false, label);
+      assert.equal(result.failure.reason, "malformed", label);
+    }
+  });
+
+  it("maps charge_already_refunded and idempotency errors to duplicate, and other 400s to refused", async () => {
+    for (const code of ["charge_already_refunded", "idempotency_key_in_use"]) {
+      const implementation = fresh();
+
+      implementation.respond({
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            type: "invalid_request_error",
+            code,
+            message: "Charge has already been refunded.",
+          },
+        }),
+      });
+
+      const result = await implementation.provider.createRefund(REFUND);
+
+      assert.equal(result.ok, false, code);
+      assert.equal(result.failure.reason, "duplicate", code);
+    }
+
+    const disputedImpl = fresh();
+
+    disputedImpl.respond({
+      status: 400,
+      body: JSON.stringify({
+        error: {
+          type: "invalid_request_error",
+          code: "charge_disputed",
+          message: "Charge has been disputed and cannot be refunded.",
+        },
+      }),
+    });
+
+    const disputed = await disputedImpl.provider.createRefund(REFUND);
+
+    assert.equal(disputed.ok, false);
+    assert.equal(disputed.failure.reason, "refused");
+    assert.equal(
+      disputed.failure.message,
+      "Charge has been disputed and cannot be refunded.",
+    );
+  });
+});
+
