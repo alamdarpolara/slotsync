@@ -415,3 +415,67 @@ describe("the answer Stripe gives", () => {
     assert.ok(!result.failure.message.includes("@"));
   });
 });
+
+describe("the refund request Stripe is sent", () => {
+  it("is form-encoded with payment_intent, amount, metadata[booking_id], Stripe-Version, and Idempotency-Key", async () => {
+    const implementation = fresh();
+    const { request } = await refundFor(implementation);
+
+    assert.equal(request.method, "POST");
+    assert.equal(request.url, `${STRIPE_API_BASE_URL}/refunds`);
+    assert.equal(
+      request.headers["content-type"],
+      "application/x-www-form-urlencoded",
+    );
+    assert.equal(request.headers["stripe-version"], STRIPE_API_VERSION);
+    assert.equal(request.headers["idempotency-key"], REFUND_IDEMPOTENCY_KEY);
+    assert.equal(
+      Buffer.from(
+        request.headers.authorization.slice("Basic ".length),
+        "base64",
+      ).toString("utf8"),
+      `${SECRET_KEY}:`,
+    );
+
+    assert.equal(readJson(request.body), undefined);
+
+    const fields = readForm(request.body);
+
+    assert.deepEqual(Object.keys(fields).sort(), [
+      "amount",
+      "metadata[booking_id]",
+      "payment_intent",
+    ]);
+    assert.equal(fields.payment_intent, PAYMENT_ID);
+    assert.equal(fields.amount, "120000");
+    assert.equal(fields["metadata[booking_id]"], BOOKING_ID);
+    assert.equal(fields.reason, undefined);
+
+    const wire = JSON.stringify({
+      method: request.method,
+      url: request.url,
+      headers: request.headers,
+      body: request.body,
+    });
+    const withoutSafeRuns = wire
+      .replace(/\d{4}-\d{2}-\d{2}\.[a-z]+/g, "VERSION")
+      .replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+        "UUID",
+      );
+
+    assert.ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(wire));
+    assert.ok(!/\+?\d[\d\s\-().]{7,}\d/.test(withoutSafeRuns));
+    assert.ok(!request.url.includes(SECRET_KEY));
+    assert.ok(!request.body.includes(SECRET_KEY));
+    for (const needle of [
+      "customerName",
+      "customerEmail",
+      "customerPhone",
+      "customer_name",
+      "customer[email]",
+      "customer_email",
+    ]) {
+      assert.ok(!wire.includes(needle), needle);
+    }
+
