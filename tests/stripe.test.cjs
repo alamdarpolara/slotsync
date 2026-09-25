@@ -1228,3 +1228,42 @@ describe("what only this module is allowed to know", () => {
       }
     }
 
+    assert.deepEqual(
+      endpointOffenders,
+      [],
+      "a Stripe endpoint named outside configuration and the provider modules is a wire format in a second place",
+    );
+    assert.deepEqual(
+      headerOffenders,
+      [],
+      "the webhook route in Prompt 35 has to import the header name rather than write it down again",
+    );
+
+    const config = readSource(join(ROOT, CONFIG_FILE));
+
+    assert.ok(config.includes("api.stripe.com"));
+    assert.ok(
+      readSource(join(ROOT, PROVIDER_DIRECTORY, "stripe.ts")).includes(
+        STRIPE_SIGNATURE_HEADER,
+      ),
+    );
+
+    // Both scans are non-vacuous, and the reason they need the stripper is visible here: the raw text of
+    // `payments.ts` names the header in a comment, the code does not, and the code still declares the
+    // constant that owns it.
+    assert.ok(
+      config.toLowerCase().includes(STRIPE_SIGNATURE_HEADER.toLowerCase()),
+    );
+    assert.ok(
+      !stripComments(config).toLowerCase().includes(STRIPE_SIGNATURE_HEADER),
+    );
+    assert.ok(
+      stripComments(config).includes("STRIPE_SIGNATURE_TOLERANCE_SECONDS"),
+    );
+    assert.ok(
+      stripComments(
+        readSource(join(ROOT, PROVIDER_DIRECTORY, "stripe.ts")),
+      ).includes(`"${STRIPE_SIGNATURE_HEADER}"`),
+    );
+  });
+});
