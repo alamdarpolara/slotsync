@@ -1092,3 +1092,73 @@ process.stdout.write(JSON.stringify(result));
   });
 });
 
+describe("what only this module is allowed to know", () => {
+  it("is read by nothing under src/, and STRIPE_PUBLISHABLE_KEY is read by nothing at all", () => {
+    const NAME = "STRIPE_PUBLISHABLE_KEY";
+    const readers = [];
+    const mentioned = [];
+
+    for (const absolute of sourcesInSrc()) {
+      const relative = repoRelative(absolute);
+      // Stripped, because `stripe.ts` names this variable in a comment that explains why nothing reads
+      // it. Counting that comment as a reader would make the case fail on the sentence that documents the
+      // rule.
+      const source = stripComments(readSource(absolute));
+
+      // A read is `env.STRIPE_PUBLISHABLE_KEY`. The declaration in the schema and the entry in the list of
+      // seven are not reads, and both have to stay: the variable was supplied, it is validated, and
+      // `.env.example` documents it.
+      if (/env\s*\.\s*STRIPE_PUBLISHABLE_KEY/.test(source)) {
+        readers.push(relative);
+      }
+
+      if (source.includes(NAME)) {
+        mentioned.push(relative);
+      }
+    }
+
+    assert.deepEqual(
+      readers,
+      [],
+      "hosted Checkout needs no Stripe.js, so nothing on the server reads a publishable key and nothing in the browser needs it inlined",
+    );
+    assert.deepEqual(mentioned.sort(), [CONFIG_FILE, ENV_FILE].sort());
+
+    // And it is still declared, so the assertion above is about a variable that exists and is unused
+    // rather than about one that was removed.
+    assert.ok(readSource(join(ROOT, ENV_FILE)).includes(NAME));
+    assert.ok(readSource(join(ROOT, CONFIG_FILE)).includes(NAME));
+
+    // The stripper earns its place: `stripe.ts` mentions the name in prose and the raw scan would have
+    // listed it, while its code still declares the provider.
+    const stripeSource = readSource(
+      join(ROOT, PROVIDER_DIRECTORY, "stripe.ts"),
+    );
+
+    assert.ok(
+      stripeSource.includes(NAME),
+      "the comment that explains the rule is still there",
+    );
+    assert.ok(
+      !stripComments(stripeSource).includes(NAME),
+      "and it is only a comment",
+    );
+    assert.ok(stripComments(stripeSource).includes("createStripeProvider"));
+  });
+
+  it("has no Stripe.js, no Elements and no Stripe SDK anywhere", () => {
+    // The design is hosted Checkout: Stripe serves the page, this application redirects to it, and no
+    // payment form is rendered here. A later prompt adding one would be a different design and a
+    // different set of decisions, so it should fail a case first.
+    const BROWSER_SIDE = [
+      /@stripe\/stripe-js/,
+      /@stripe\/react-stripe-js/,
+      /\bloadStripe\b/,
+      /\buseStripe\b/,
+      /\buseElements\b/,
+      /<Elements[\s>]/,
+      /\bCardElement\b/,
+      /\bPaymentElement\b/,
+    ];
+    const offenders = [];
+
