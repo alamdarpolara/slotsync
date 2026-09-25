@@ -609,3 +609,76 @@ describe("the refund answer Stripe gives", () => {
   });
 });
 
+describe("Stripe-Signature", () => {
+  it("verifies over the timestamp, a full stop and the raw body", () => {
+    const implementation = fresh();
+    const fixture = implementation.deliveries();
+    const valid = fixture.valid();
+
+    const result = implementation.provider.verifyDelivery(valid);
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.event.providerEventId, fixture.facts.providerEventId);
+    assert.equal(result.event.providerOrderId, SESSION_ID);
+    assert.equal(result.event.amount, 120000);
+    assert.equal(result.event.currency, "USD");
+    assert.equal(result.event.eventType, "checkout.session.completed");
+    assert.equal(result.event.kind, "captured");
+
+    // Recomputed here rather than trusted from the fixture, so the case is about the scheme and not about
+    // two copies of the same helper agreeing.
+    const timestamp = Number(valid.signature.split(",")[0].slice(2));
+    const expected = stripeSignature(valid.rawBody, timestamp, WEBHOOK_SECRET);
+
+    assert.ok(valid.signature.includes(`v1=${expected}`));
+  });
+
+  it("accepts any one of several v1 values, because a rolled secret sends two for a day", () => {
+    const implementation = fresh();
+    const timestamp = PINNED_SECONDS;
+    const body = JSON.stringify({
+      id: "evt_rotation",
+      type: "checkout.session.completed",
+      data: { object: { id: SESSION_ID, amount_total: 1, currency: "usd" } },
+    });
+    const good = stripeSignature(body, timestamp, WEBHOOK_SECRET);
+    const fromOldSecret = stripeSignature(
+      body,
+      timestamp,
+      "whsec_TheSecretBeingRolledOut",
+    );
+
+    // The valid one second, which is the case the prompt names: a verifier that read only the first `v1`
+    // would drop every delivery for the twenty-four hours a rotation takes.
+    const secondValid = implementation.provider.verifyDelivery({
+      rawBody: body,
+      signature: `t=${timestamp},v1=${fromOldSecret},v1=${good}`,
+      eventIdHeader: undefined,
+      receivedAt: new Date(timestamp * 1000 + 1000),
+    });
+
+    assert.equal(secondValid.ok, true, JSON.stringify(secondValid));
+    assert.equal(secondValid.event.providerEventId, "evt_rotation");
+
+    // And the valid one first, so the case is not really about position.
+    const firstValid = implementation.provider.verifyDelivery({
+      rawBody: body,
+      signature: `t=${timestamp},v1=${good},v1=${fromOldSecret}`,
+      eventIdHeader: undefined,
+      receivedAt: new Date(timestamp * 1000 + 1000),
+    });
+
+    assert.equal(firstValid.ok, true, JSON.stringify(firstValid));
+
+    // Neither valid: refused, and not because of the count.
+    const neither = implementation.provider.verifyDelivery({
+      rawBody: body,
+      signature: `t=${timestamp},v1=${fromOldSecret},v1=${fromOldSecret}`,
+      eventIdHeader: undefined,
+      receivedAt: new Date(timestamp * 1000 + 1000),
+    });
+
+    assert.equal(neither.ok, false);
+    assert.equal(neither.reason, "signature");
+  });
+
