@@ -682,3 +682,71 @@ describe("Stripe-Signature", () => {
     assert.equal(neither.reason, "signature");
   });
 
+  it("ignores v0 entirely", () => {
+    const implementation = fresh();
+    const timestamp = PINNED_SECONDS;
+    const body = JSON.stringify({
+      id: "evt_v0",
+      type: "checkout.session.completed",
+      data: { object: { id: SESSION_ID, amount_total: 1, currency: "usd" } },
+    });
+    const good = stripeSignature(body, timestamp, WEBHOOK_SECRET);
+
+    // A `v0` beside a valid `v1` changes nothing.
+    const beside = implementation.provider.verifyDelivery({
+      rawBody: body,
+      signature: `t=${timestamp},v1=${good},v0=deadbeef`,
+      eventIdHeader: undefined,
+      receivedAt: new Date(timestamp * 1000 + 1000),
+    });
+
+    assert.equal(beside.ok, true, JSON.stringify(beside));
+
+    // And a `v0` on its own is not a fallback. Accepting it would mean a signature this application
+    // cannot otherwise verify becomes one it does.
+    const alone = implementation.provider.verifyDelivery({
+      rawBody: body,
+      signature: `t=${timestamp},v0=${good}`,
+      eventIdHeader: undefined,
+      receivedAt: new Date(timestamp * 1000 + 1000),
+    });
+
+    assert.equal(alone.ok, false);
+    assert.equal(alone.reason, "signature");
+  });
+
+  it("refuses a header whose timestamp was moved without re-signing", () => {
+    const implementation = fresh();
+
+    // The timestamp is inside the signed payload, so moving it in the header invalidates the signature.
+    // That is the whole reason a replayed body cannot be given a fresh delivery time.
+    const moved = stripeDelivery({ timestamp: PINNED_SECONDS + 60 });
+
+    const result = implementation.provider.verifyDelivery(moved);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "signature");
+  });
+
+  it("refuses a header it cannot verify, rather than one it can", () => {
+    const implementation = fresh();
+    const body = JSON.stringify({
+      id: "evt_header",
+      type: "checkout.session.completed",
+      data: { object: { id: SESSION_ID } },
+    });
+
+    for (const [label, signature] of [
+      ["no timestamp", `v1=${stripeSignature(body, PINNED_SECONDS)}`],
+      ["no v1 at all", `t=${PINNED_SECONDS}`],
+      ["a timestamp that is not a number", `t=not-a-number,v1=deadbeef`],
+      ["an empty header", ""],
+      ["junk with no equals sign", "junk"],
+    ]) {
+      const result = implementation.provider.verifyDelivery({
+        rawBody: body,
+        signature,
+        eventIdHeader: undefined,
+        receivedAt: new Date(PINNED_SECONDS * 1000),
+      });
+
