@@ -884,3 +884,75 @@ describe("the events Stripe sends", () => {
         }),
       );
 
+      assert.equal(settled.ok, true, eventType);
+      assert.equal(settled.event.kind, "refunded", eventType);
+      assert.equal(settled.event.providerRefundId, REFUND_ID);
+      assert.equal(settled.event.providerPaymentId, PAYMENT_ID);
+      assert.equal(settled.event.providerOrderId, undefined);
+      assert.equal(settled.event.amount, 120000);
+      assert.equal(settled.event.currency, "EUR");
+    }
+
+    for (const [eventType, refundStatus] of [
+      ["refund.failed", "failed"],
+      ["refund.updated", "failed"],
+      ["refund.updated", "canceled"],
+    ]) {
+      const failed = implementation.provider.verifyDelivery(
+        stripeDelivery({
+          eventType,
+          providerEventId: `evt_${eventType}_${refundStatus}`,
+          refundStatus,
+        }),
+      );
+
+      assert.equal(failed.ok, true, `${eventType}:${refundStatus}`);
+      assert.equal(failed.event.kind, "refund_failed");
+      assert.equal(failed.event.providerRefundId, REFUND_ID);
+      assert.equal(failed.event.providerPaymentId, PAYMENT_ID);
+      assert.equal(failed.event.providerOrderId, undefined);
+      assert.equal(failed.event.amount, 120000);
+      assert.equal(failed.event.currency, "USD");
+    }
+
+    for (const [eventType, refundStatus] of [
+      ["refund.created", "pending"],
+      ["refund.created", "requires_action"],
+      ["refund.updated", "pending"],
+      ["refund.updated", "requires_action"],
+    ]) {
+      const nonTerminal = implementation.provider.verifyDelivery(
+        stripeDelivery({
+          eventType,
+          providerEventId: `evt_${eventType}_${refundStatus}`,
+          refundStatus,
+        }),
+      );
+
+      assert.equal(nonTerminal.ok, true, `${eventType}:${refundStatus}`);
+      assert.equal(nonTerminal.event.kind, "unrecognised");
+      assert.equal(nonTerminal.event.providerRefundId, undefined);
+      assert.equal(nonTerminal.event.providerPaymentId, undefined);
+      assert.equal(nonTerminal.event.amount, undefined);
+    }
+
+    const chargeRefunded = implementation.provider.verifyDelivery(
+      stripeDelivery({
+        eventType: "charge.refunded",
+        providerEventId: "evt_charge_refunded",
+        dataObject: {
+          id: "ch_scripted_one",
+          object: "charge",
+          payment_intent: PAYMENT_ID,
+          amount_refunded: 120000,
+          currency: "usd",
+        },
+      }),
+    );
+
+    assert.equal(chargeRefunded.ok, true);
+    assert.equal(chargeRefunded.event.kind, "unrecognised");
+    assert.equal(chargeRefunded.event.providerRefundId, undefined);
+    assert.equal(chargeRefunded.event.providerOrderId, undefined);
+  });
+});
