@@ -815,3 +815,72 @@ describe("the events Stripe sends", () => {
         stripeDelivery({ eventType, providerEventId: `evt_${kind}` }),
       );
 
+      assert.equal(result.ok, true, eventType);
+      assert.equal(result.event.kind, kind, eventType);
+      assert.equal(result.event.eventType, eventType);
+    }
+  });
+
+  it("answers an event it has no rule for as unrecognised, and says which", () => {
+    const implementation = fresh();
+
+    const result = implementation.provider.verifyDelivery(
+      stripeDelivery({
+        eventType: UNRELATED_EVENT_TYPE,
+        providerEventId: "evt_payment_intent",
+      }),
+    );
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.event.kind, "unrecognised");
+    assert.equal(result.event.eventType, "payment_intent.succeeded");
+    // Acknowledged and recorded and acted on by nothing, which is safer than a guess — and the reason it
+    // is not translated is that its amount lives at data.object.amount where a session's lives at
+    // data.object.amount_total.
+    assert.equal(UNRELATED_EVENT_TYPE, "payment_intent.succeeded");
+  });
+
+  it("reads the amount from the session, and an expired one has none", () => {
+    const implementation = fresh();
+    const fixture = implementation.deliveries();
+
+    const expired = implementation.provider.verifyDelivery(fixture.noAmount());
+
+    assert.equal(expired.ok, true, JSON.stringify(expired));
+    assert.equal(expired.event.kind, "expired");
+    assert.equal(
+      expired.event.amount,
+      undefined,
+      "an expired session carries no amount, and undefined is not zero — only one of the two can be compared with a stored row",
+    );
+  });
+
+  it("folds the currency from Stripe's lowercase to the stored uppercase", () => {
+    const implementation = fresh();
+
+    const result = implementation.provider.verifyDelivery(
+      stripeDelivery({ wireCurrency: "eur" }),
+    );
+
+    assert.equal(result.ok, true);
+    assert.equal(result.event.currency, "EUR");
+    assert.equal(
+      result.event.currency,
+      result.event.currency.toUpperCase(),
+      "a comparison with payments.currency is between two shapes that agree",
+    );
+  });
+
+  it("translates terminal refund.* deliveries and leaves pending or charge.refunded unrecognised", () => {
+    const implementation = fresh();
+
+    for (const eventType of ["refund.created", "refund.updated"]) {
+      const settled = implementation.provider.verifyDelivery(
+        stripeDelivery({
+          eventType,
+          providerEventId: `evt_${eventType}_succeeded`,
+          refundStatus: "succeeded",
+          wireCurrency: "eur",
+        }),
+      );
+
