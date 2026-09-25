@@ -479,3 +479,68 @@ describe("the refund request Stripe is sent", () => {
       assert.ok(!wire.includes(needle), needle);
     }
 
+    const blankImplementation = fresh();
+    const refused = await blankImplementation.provider.createRefund({
+      ...REFUND,
+      providerPaymentId: "   ",
+    });
+
+    assert.equal(refused.ok, false);
+    assert.equal(refused.failure.reason, "refused");
+    assert.equal(blankImplementation.transportRequests().length, 0);
+  });
+});
+
+describe("the refund answer Stripe gives", () => {
+  it("maps succeeded to settled, pending and requires_action to pending, and failed or canceled to refused", async () => {
+    const settledImpl = fresh();
+    const { result: settled } = await refundFor(settledImpl, {
+      currency: " eur ",
+    });
+
+    assert.ok(settled.refund.providerRefundId.startsWith("re_"));
+    assert.equal(settled.refund.status, "settled");
+    assert.equal(settled.refund.amount, REFUND.amount);
+    assert.equal(settled.refund.currency, "EUR");
+
+    for (const wireStatus of ["pending", "requires_action"]) {
+      const pendingImpl = fresh();
+
+      pendingImpl.refundWithStatus(wireStatus);
+      const { result: pending } = await refundFor(pendingImpl);
+
+      assert.equal(pending.refund.status, "pending", wireStatus);
+    }
+
+    for (const wireStatus of ["failed", "canceled"]) {
+      const failedImpl = fresh();
+
+      failedImpl.respond({
+        status: 200,
+        body: JSON.stringify({
+          id: "re_failed_sync",
+          object: "refund",
+          amount: REFUND.amount,
+          currency: "usd",
+          payment_intent: PAYMENT_ID,
+          status: wireStatus,
+        }),
+      });
+
+      const failed = await failedImpl.provider.createRefund(REFUND);
+
+      assert.equal(failed.ok, false, wireStatus);
+      assert.equal(failed.failure.reason, "refused", wireStatus);
+    }
+  });
+
+  it("refuses malformed refund answers when object, payment_intent, amount, currency or status disagrees", async () => {
+    for (const [label, fields] of [
+      ["wrong object", { object: "charge" }],
+      ["different payment_intent", { payment_intent: "pi_other" }],
+      ["different amount", { amount: REFUND.amount + 1 }],
+      ["different currency", { currency: "eur" }],
+      ["unknown status", { status: "open" }],
+    ]) {
+      const implementation = fresh();
+
