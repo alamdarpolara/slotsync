@@ -85,3 +85,74 @@ export const updateBookingNotesSchema = z.object({
   bookingId: bookingIdSchema,
   internalNotes: bookingInternalNotesSchema,
 });
+
+export type UpdateBookingNotesInput = z.infer<typeof updateBookingNotesSchema>;
+
+export const deleteTerminalBookingSchema = z.object({
+  bookingId: bookingIdSchema,
+});
+
+export type DeleteTerminalBookingInput = z.infer<
+  typeof deleteTerminalBookingSchema
+>;
+
+const MAX_OWNER_BOOKINGS_PAGE = 10_000;
+const ALLOWED_OWNER_BOOKINGS_QUERY_KEYS = new Set([
+  "from",
+  "to",
+  "status",
+  "page",
+]);
+
+const pageNumberSchema = z.union([
+  z
+    .number({ error: "Must be a positive whole page number" })
+    .int({ error: "Must be a positive whole page number" })
+    .min(1, { error: "Must be page 1 or higher" })
+    .max(MAX_OWNER_BOOKINGS_PAGE, {
+      error: `Must not exceed page ${MAX_OWNER_BOOKINGS_PAGE}`,
+    }),
+  z
+    .string({ error: "Must be a positive whole page number" })
+    .regex(/^[1-9]\d*$/, { error: "Must be page 1 or higher" })
+    .transform((raw) => Number(raw))
+    .refine((value) => value <= MAX_OWNER_BOOKINGS_PAGE, {
+      error: `Must not exceed page ${MAX_OWNER_BOOKINGS_PAGE}`,
+    }),
+]);
+
+// Empty strings from an HTML GET filter form (<option value=""> or blank <input type="date">) mean
+// "unfiltered / use default", while unknown keys (such as PII query params) are refused outright.
+const emptyToUndefined = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    schema.optional(),
+  );
+
+export const ownerBookingsQuerySchema = z
+  .strictObject({
+    from: emptyToUndefined(localDateSchema),
+    to: emptyToUndefined(localDateSchema),
+    status: emptyToUndefined(bookingStatusSchema),
+    page: emptyToUndefined(pageNumberSchema),
+  })
+  .superRefine((query, context) => {
+    if (
+      query.from !== undefined &&
+      query.to !== undefined &&
+      query.to < query.from
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["to"],
+        message: "Must not end before it starts",
+      });
+    }
+  });
+
+export type OwnerBookingsQuery = {
+  from?: string;
+  to?: string;
+  status?: BookingStatusInput;
+  page: number;
+};
