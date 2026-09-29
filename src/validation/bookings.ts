@@ -156,3 +156,51 @@ export type OwnerBookingsQuery = {
   status?: BookingStatusInput;
   page: number;
 };
+
+export type OwnerBookingsQueryRead =
+  | { status: "usable"; query: OwnerBookingsQuery }
+  | { status: "invalid"; issues: ValidationIssue[] };
+
+export function readOwnerBookingsQuery(
+  input: unknown = {},
+): OwnerBookingsQueryRead {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return {
+      status: "invalid",
+      issues: [
+        issue("", "invalid_query", "Filter parameters must be a key-value map"),
+      ],
+    };
+  }
+
+  for (const key of Object.keys(input)) {
+    if (!ALLOWED_OWNER_BOOKINGS_QUERY_KEYS.has(key)) {
+      return {
+        status: "invalid",
+        issues: [
+          issue(
+            "",
+            "unknown_parameter",
+            "Unrecognised filter parameter; only from, to, status, and page are accepted",
+          ),
+        ],
+      };
+    }
+  }
+
+  const parsed = parseWith(ownerBookingsQuerySchema, input);
+
+  if (!parsed.ok) {
+    return { status: "invalid", issues: parsed.issues };
+  }
+
+  return {
+    status: "usable",
+    query: {
+      from: parsed.data.from,
+      to: parsed.data.to,
+      status: parsed.data.status,
+      page: parsed.data.page ?? 1,
+    },
+  };
+}
