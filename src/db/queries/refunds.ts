@@ -88,3 +88,65 @@ export async function markPaymentRefundRequired(
 
   return row;
 }
+
+// Atomically lease one payment row for an outbound refund call without holding a lock across HTTP.
+export async function claimPaymentForRefund(
+  paymentId: string,
+  now: Date,
+  staleBefore: Date,
+  executor: DbExecutor = getDb(),
+): Promise<PaymentRow | undefined> {
+  const [row] = await executor
+    .update(payments)
+    .set({
+      refundClaimedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(payments.id, paymentId),
+        eq(payments.status, "captured"),
+        eq(payments.refundRequired, true),
+        isNotNull(payments.providerPaymentId),
+        isNull(payments.providerRefundId),
+        or(
+          isNull(payments.refundClaimedAt),
+          lte(payments.refundClaimedAt, staleBefore),
+        ),
+      ),
+    )
+    .returning();
+
+  return row;
+}
+
+export async function settleClaimedRefund(
+  paymentId: string,
+  providerRefundId: string,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<PaymentRow | undefined> {
+  try {
+    const [row] = await executor
+      .update(payments)
+      .set({
+        status: "refunded",
+        refundRequired: false,
+        providerRefundId,
+        refundClaimedAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(payments.id, paymentId),
+          eq(payments.status, "captured"),
+          eq(payments.refundRequired, true),
+        ),
+      )
+      .returning();
+
+    return row;
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
