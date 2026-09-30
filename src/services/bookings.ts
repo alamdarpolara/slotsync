@@ -533,3 +533,51 @@ export type OwnerServiceAnalyticsItem = {
   settledMinorUnits: number;
   settledLabel: string;
 };
+
+export type OwnerPeakHourBand = {
+  id: string;
+  label: string;
+  countsByWeekday: readonly [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+};
+
+export type OwnerAnalyticsSummary = {
+  primaryCurrency: string;
+  dailySeries: OwnerDailyAnalyticsPoint[];
+  statusBreakdown: {
+    confirmedCount: number;
+    pendingCount: number;
+    cancelledCount: number;
+    expiredCount: number;
+    totalWindowCount: number;
+    conversionRatePct: number;
+  };
+  topServices: OwnerServiceAnalyticsItem[];
+  peakHeatmap: {
+    weekdayLabels: readonly string[];
+    bands: OwnerPeakHourBand[];
+    maxCellCount: number;
+  };
+};
+
+export type OwnerBookingPaymentDetail = {
+  id: string;
+  provider: PaymentProvider;
+  status: PaymentStatus;
+  orderId: string | null;
+  paymentReferenceId: string | null;
+  providerRefundId: string | null;
+  amount: number;
+  currency: string;
+  amountLabel: string;
+  refundRequired: boolean;
+  refundAttempt: number;
+};
+
