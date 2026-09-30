@@ -215,3 +215,67 @@ export async function cancelConfirmedBooking(
         };
       }
 
+      const alreadyCancelled = booking.status === "cancelled";
+
+      if (!alreadyCancelled) {
+        await markConfirmedBookingCancelled(bookingId, now, executor);
+      }
+      await deleteUnsentRemindersForBooking(bookingId, executor);
+
+      if (
+        payment !== undefined &&
+        payment.status === "captured" &&
+        !payment.refundRequired
+      ) {
+        await markPaymentRefundRequired(payment.id, now, executor);
+      }
+
+      const paymentIdToRefund =
+        payment !== undefined &&
+        (payment.status === "captured" || payment.status === "refunded")
+          ? payment.id
+          : null;
+
+      return {
+        kind: "cancelled",
+        alreadyCancelled,
+        paymentIdToRefund,
+      };
+    },
+  );
+
+  if (decision.kind === "rejected") {
+    return rejected(decision.issue);
+  }
+
+  if (decision.paymentIdToRefund === null) {
+    return success({
+      bookingId,
+      bookingStatus: "cancelled",
+      alreadyCancelled: decision.alreadyCancelled,
+      refund: { status: "not_applicable" },
+    });
+  }
+
+  const refund = await refundPayment(decision.paymentIdToRefund, options);
+
+  return success({
+    bookingId,
+    bookingStatus: "cancelled",
+    alreadyCancelled: decision.alreadyCancelled,
+    refund,
+  });
+}
+
+export async function retryRefundForBooking(
+  input: unknown,
+  options: RefundOptions = {},
+): Promise<ValidationResult<RetriedBookingRefund>> {
+  const parsed = parseWith(retryBookingRefundSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const { bookingId } = parsed.data;
+
