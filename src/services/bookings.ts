@@ -581,3 +581,72 @@ export type OwnerBookingPaymentDetail = {
   refundAttempt: number;
 };
 
+export type OwnerBookingDetail = {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  durationMinutes: number;
+  bufferMinutes: number;
+  startsAt: Date;
+  endsAt: Date;
+  localDate: string;
+  localStartTime: string;
+  localEndTime: string;
+  zoneLabel: string;
+  status: BookingStatus;
+  hasStarted: boolean;
+  holdExpiresAt: Date | null;
+  localHoldExpiresAt: { date: string; time: string } | null;
+  createdAt: Date;
+  updatedAt: Date;
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  internalNotes: string | null;
+  amountLabel: string;
+  payment: OwnerBookingPaymentDetail | null;
+  reminders: OwnerBookingReminderDetail[];
+  canCancel: boolean;
+  canReschedule: boolean;
+  canDelete: boolean;
+  canRetryRefund: boolean;
+};
+
+export type OwnerBookingDetailRead =
+  | { state: "not_found" }
+  | { state: "not_configured"; issues: ValidationIssue[] }
+  | {
+      state: "ready";
+      business: { name: string; timezone: string; today: string };
+      booking: OwnerBookingDetail;
+    };
+
+function amountLabelFor(minorUnits: number, currency: string): string {
+  return (
+    formatPrice(minorUnits, currency) ?? formatStoredPrice(minorUnits, currency)
+  );
+}
+
+function projectPaymentsOverview(
+  raw: Awaited<ReturnType<typeof summarizeOwnerPaymentsOverview>>,
+  fallbackCurrency = "USD",
+): OwnerPaymentsOverview {
+  const capturedByCurrency = raw.capturedByCurrency.map((entry) => ({
+    ...entry,
+    formattedLabel: amountLabelFor(entry.totalMinorUnits, entry.currency),
+  }));
+
+  const capturedRevenueLabel =
+    capturedByCurrency.length === 0
+      ? amountLabelFor(0, fallbackCurrency)
+      : capturedByCurrency.map((entry) => entry.formattedLabel).join(" · ");
+
+  return {
+    capturedRevenueLabel,
+    capturedByCurrency,
+    capturedCount: raw.capturedCount,
+    pendingRefundsCount: raw.pendingRefundsCount,
+    stuckCreatedCount: raw.stuckCreatedCount,
+    refundsNeedingRetryCount: raw.refundsNeedingRetryCount,
+  };
+}
