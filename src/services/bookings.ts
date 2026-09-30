@@ -408,3 +408,62 @@ export async function retryReminderForBooking(
     });
   }
 
+  if (
+    dispatched.status === "skipped" &&
+    dispatched.reason === "channel_not_configured"
+  ) {
+    return rejected(
+      issue(
+        "reminderId",
+        "channel_not_configured",
+        `The ${reset.type} reminder channel is not configured in environment settings`,
+      ),
+    );
+  }
+
+  if (
+    dispatched.status === "permanently_failed" ||
+    dispatched.status === "already_failed"
+  ) {
+    return rejected(
+      issue(
+        "reminderId",
+        "reminder_delivery_failed",
+        `Provider rejected the ${reset.type} reminder (${dispatched.code})`,
+      ),
+    );
+  }
+
+  return rejected(
+    issue(
+      "reminderId",
+      "reminder_not_eligible",
+      "This appointment is no longer eligible for reminder delivery",
+    ),
+  );
+}
+
+export type OwnerBookingsReadOptions = {
+  now?: Date;
+};
+
+export type OwnerBookingListItem = {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  durationMinutes: number;
+  startsAt: Date;
+  endsAt: Date;
+  localDate: string;
+  localStartTime: string;
+  localEndTime: string;
+  zoneLabel: string;
+  status: BookingStatus;
+  holdExpiresAt: Date | null;
+  customerName: string | null;
+  amountLabel: string;
+  paymentProvider: PaymentProvider | null;
+  paymentStatus: PaymentStatus | null;
+  refundRequired: boolean;
+  providerRefundId: string | null;
+};
