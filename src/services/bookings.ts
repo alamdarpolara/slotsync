@@ -72,3 +72,77 @@ import {
   type ValidationIssue,
   type ValidationResult,
 } from "@/validation";
+
+import { readBusinessContext } from "./business";
+import { holdLockKeys } from "./hold";
+import {
+  refundPayment,
+  type RefundOptions,
+  type RefundOutcome,
+} from "./payments/refunds";
+import {
+  dispatchReminder,
+  type ReminderDispatchOptions,
+} from "./reminders/dispatch";
+import { fitsSlotGrid } from "./slots";
+import {
+  localToUtc,
+  startOfLocalDay,
+  todayIn,
+  utcToLocal,
+  zoneLabelFor,
+} from "./time";
+
+export type BookingRefundResult = RefundOutcome | { status: "not_applicable" };
+
+export type CancelledBooking = {
+  bookingId: string;
+  bookingStatus: "cancelled";
+  alreadyCancelled: boolean;
+  refund: BookingRefundResult;
+};
+
+export type RetriedBookingRefund = {
+  bookingId: string;
+  refund: RefundOutcome;
+};
+
+export type OwnerBookingReminderStatus = "sent" | "failed" | "pending";
+
+export type OwnerBookingReminderDetail = {
+  id: string;
+  channel: ReminderType;
+  status: OwnerBookingReminderStatus;
+  scheduledAt: Date;
+  localScheduledAt: { date: string; time: string };
+  sentAt: Date | null;
+  localSentAt: { date: string; time: string } | null;
+  attempts: number;
+  providerMessageId: string | null;
+  failureCode: string | null;
+  canRetry: boolean;
+};
+
+export type RetriedBookingReminder = {
+  bookingId: string;
+  reminderId: string;
+  channel: ReminderType;
+  outcome: "sent" | "queued_for_retry";
+  providerMessageId: string | null;
+};
+
+type CancelDecision =
+  | { kind: "rejected"; issue: ValidationIssue }
+  | {
+      kind: "cancelled";
+      alreadyCancelled: boolean;
+      paymentIdToRefund: string | null;
+    };
+
+type RetryDecision =
+  | { kind: "rejected"; issue: ValidationIssue }
+  | { kind: "eligible"; paymentId: string };
+
+const NOT_FOUND_CODE = "not_found";
+const NOT_FOUND_MESSAGE = "No booking has that identifier";
+
