@@ -345,3 +345,66 @@ export async function retryReminderForBooking(
 
   const existing = await findReminderById(reminderId);
 
+  if (existing === undefined || existing.bookingId !== bookingId) {
+    return rejected(
+      issue("reminderId", "not_found", "No reminder matches that booking"),
+    );
+  }
+
+  if (existing.sentAt !== null) {
+    return rejected(
+      issue(
+        "reminderId",
+        "already_sent",
+        "That reminder has already been delivered",
+      ),
+    );
+  }
+
+  if (existing.failedAt === null) {
+    return rejected(
+      issue(
+        "reminderId",
+        "not_failed",
+        "Only permanently failed reminders need a manual retry",
+      ),
+    );
+  }
+
+  const reset = await resetFailedReminderForRetry(reminderId, bookingId, now);
+
+  if (reset === undefined) {
+    return rejected(
+      issue(
+        "reminderId",
+        "not_retryable",
+        "That reminder could not be reset for retry",
+      ),
+    );
+  }
+
+  const dispatched = await dispatchReminder(reminderId, {
+    ...options,
+    now,
+  });
+
+  if (dispatched.status === "sent" || dispatched.status === "already_sent") {
+    return success({
+      bookingId,
+      reminderId,
+      channel: reset.type,
+      outcome: "sent",
+      providerMessageId: dispatched.providerMessageId,
+    });
+  }
+
+  if (dispatched.status === "retryable_failure") {
+    return success({
+      bookingId,
+      reminderId,
+      channel: reset.type,
+      outcome: "queued_for_retry",
+      providerMessageId: null,
+    });
+  }
+
