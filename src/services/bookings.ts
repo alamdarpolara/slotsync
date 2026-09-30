@@ -146,3 +146,72 @@ type RetryDecision =
 const NOT_FOUND_CODE = "not_found";
 const NOT_FOUND_MESSAGE = "No booking has that identifier";
 
+// Locks payments before bookings to match webhook reconciliation and prevent 40P01 deadlocks.
+export async function cancelConfirmedBooking(
+  input: unknown,
+  options: RefundOptions = {},
+): Promise<ValidationResult<CancelledBooking>> {
+  const parsed = parseWith(cancelBookingSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const { bookingId } = parsed.data;
+  const now = options.now ?? new Date();
+
+  const decision = await getDb().transaction(
+    async (executor): Promise<CancelDecision> => {
+      let payment = await lockLivePaymentForBooking(bookingId, executor);
+      let booking: Awaited<ReturnType<typeof lockBookingStatus>>;
+
+      if (payment === undefined) {
+        await beginBookingCancelAttempt(executor);
+        booking = await lockBookingStatus(bookingId, executor);
+
+        if (booking !== undefined) {
+          const appeared = await findRefundTargetByBooking(bookingId, executor);
+
+          if (appeared !== undefined) {
+            await undoBookingCancelAttempt(executor);
+            payment = await lockLivePaymentForBooking(bookingId, executor);
+            booking = await lockBookingStatus(bookingId, executor);
+          }
+        }
+      } else {
+        booking = await lockBookingStatus(bookingId, executor);
+      }
+
+      if (booking === undefined) {
+        return {
+          kind: "rejected",
+          issue: issue("bookingId", NOT_FOUND_CODE, NOT_FOUND_MESSAGE),
+        };
+      }
+
+      if (booking.status !== "confirmed" && booking.status !== "cancelled") {
+        return {
+          kind: "rejected",
+          issue: issue(
+            "bookingId",
+            "booking_not_confirmed",
+            "Only a confirmed booking can be cancelled",
+          ),
+        };
+      }
+
+      // Guard past or already-started appointments before mutating status or flagging any refund.
+      if (
+        booking.status === "confirmed" &&
+        booking.startsAt.getTime() <= now.getTime()
+      ) {
+        return {
+          kind: "rejected",
+          issue: issue(
+            "bookingId",
+            "appointment_already_started",
+            "This appointment has already started and cannot be cancelled",
+          ),
+        };
+      }
+
