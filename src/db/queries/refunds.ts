@@ -150,3 +150,61 @@ export async function settleClaimedRefund(
     throw classifyWriteError(error);
   }
 }
+
+export async function recordPendingRefund(
+  paymentId: string,
+  providerRefundId: string,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<PaymentRow | undefined> {
+  try {
+    const [row] = await executor
+      .update(payments)
+      .set({
+        providerRefundId,
+        refundClaimedAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(payments.id, paymentId),
+          eq(payments.status, "captured"),
+          eq(payments.refundRequired, true),
+          isNull(payments.providerRefundId),
+        ),
+      )
+      .returning();
+
+    return row;
+  } catch (error) {
+    throw classifyWriteError(error);
+  }
+}
+
+export async function releaseRefundClaim(
+  paymentId: string,
+  incrementAttempt: boolean,
+  now: Date,
+  executor: DbExecutor = getDb(),
+): Promise<PaymentRow | undefined> {
+  const [row] = await executor
+    .update(payments)
+    .set({
+      refundClaimedAt: null,
+      ...(incrementAttempt
+        ? { refundAttempt: sql`${payments.refundAttempt} + 1` }
+        : {}),
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(payments.id, paymentId),
+        eq(payments.status, "captured"),
+        eq(payments.refundRequired, true),
+        isNull(payments.providerRefundId),
+      ),
+    )
+    .returning();
+
+  return row;
+}
