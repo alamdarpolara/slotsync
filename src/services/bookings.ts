@@ -650,3 +650,66 @@ function projectPaymentsOverview(
     refundsNeedingRetryCount: raw.refundsNeedingRetryCount,
   };
 }
+
+export function resolveDateRange(
+  today: string,
+  from?: string,
+  to?: string,
+): { from: string; to: string } {
+  if (from !== undefined && to !== undefined) {
+    return { from, to };
+  }
+
+  if (from !== undefined) {
+    return { from, to: addDays(from, OWNER_BOOKINGS_DEFAULT_RANGE_DAYS) };
+  }
+
+  if (to !== undefined) {
+    return { from: addDays(to, -OWNER_BOOKINGS_DEFAULT_RANGE_DAYS), to };
+  }
+
+  return {
+    from: addDays(today, -OWNER_BOOKINGS_DEFAULT_RANGE_DAYS),
+    to: addDays(today, OWNER_BOOKINGS_DEFAULT_RANGE_DAYS),
+  };
+}
+
+const ANALYTICS_WEEKDAY_LABELS = [
+  "Sun",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+] as const;
+
+const ANALYTICS_HOUR_BANDS = [
+  { id: "early", label: "00–08", startHour: 0, endHour: 8 },
+  { id: "morning", label: "08–11", startHour: 8, endHour: 11 },
+  { id: "midday", label: "11–14", startHour: 11, endHour: 14 },
+  { id: "afternoon", label: "14–17", startHour: 14, endHour: 17 },
+  { id: "evening", label: "17–20", startHour: 17, endHour: 20 },
+  { id: "night", label: "20–24", startHour: 20, endHour: 24 },
+] as const;
+
+const MAX_DAILY_ANALYTICS_POINTS = 62;
+
+function shortMonthDayLabel(date: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T12:00:00Z`));
+}
+
+function buildOwnerAnalyticsSummary(options: {
+  rows: readonly OwnerWindowAnalyticsRow[];
+  timezone: string;
+  from: string;
+  to: string;
+  primaryCurrency: string;
+}): OwnerAnalyticsSummary {
+  const { rows, timezone, from, to, primaryCurrency } = options;
+  const normalizedPrimary = primaryCurrency.trim().toUpperCase() || "USD";
+
