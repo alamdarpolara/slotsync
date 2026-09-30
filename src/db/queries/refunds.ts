@@ -208,3 +208,29 @@ export async function releaseRefundClaim(
 
   return row;
 }
+
+export async function listClaimableRefundIds(
+  staleBefore: Date,
+  limit: number,
+  executor: DbExecutor = getDb(),
+): Promise<string[]> {
+  const rows = await executor
+    .select({ id: payments.id })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.status, "captured"),
+        eq(payments.refundRequired, true),
+        isNotNull(payments.providerPaymentId),
+        isNull(payments.providerRefundId),
+        or(
+          isNull(payments.refundClaimedAt),
+          lte(payments.refundClaimedAt, staleBefore),
+        ),
+      ),
+    )
+    .orderBy(asc(payments.updatedAt), asc(payments.id))
+    .limit(limit);
+
+  return rows.map((row) => row.id);
+}
