@@ -279,3 +279,69 @@ export async function retryRefundForBooking(
 
   const { bookingId } = parsed.data;
 
+  const decision = await getDb().transaction(
+    async (executor): Promise<RetryDecision> => {
+      const status = await getBookingStatus(bookingId, executor);
+
+      if (status === undefined) {
+        return {
+          kind: "rejected",
+          issue: issue("bookingId", NOT_FOUND_CODE, NOT_FOUND_MESSAGE),
+        };
+      }
+
+      const payment = await findRefundTargetByBooking(bookingId, executor);
+
+      if (payment === undefined) {
+        return {
+          kind: "rejected",
+          issue: issue(
+            "bookingId",
+            "payment_not_found",
+            "No refundable payment is recorded for that booking",
+          ),
+        };
+      }
+
+      if (
+        payment.status === "refunded" ||
+        (payment.status === "captured" && payment.refundRequired)
+      ) {
+        return { kind: "eligible", paymentId: payment.id };
+      }
+
+      return {
+        kind: "rejected",
+        issue: issue(
+          "bookingId",
+          "refund_not_required",
+          "That booking does not have a pending refund",
+        ),
+      };
+    },
+  );
+
+  if (decision.kind === "rejected") {
+    return rejected(decision.issue);
+  }
+
+  const refund = await refundPayment(decision.paymentId, options);
+
+  return success({ bookingId, refund });
+}
+
+export async function retryReminderForBooking(
+  input: unknown,
+  options: ReminderDispatchOptions = {},
+): Promise<ValidationResult<RetriedBookingReminder>> {
+  const parsed = parseWith(retryBookingReminderSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const { bookingId, reminderId } = parsed.data;
+  const now = options.now ?? new Date();
+
+  const existing = await findReminderById(reminderId);
+
