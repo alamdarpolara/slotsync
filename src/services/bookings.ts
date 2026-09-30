@@ -467,3 +467,69 @@ export type OwnerBookingListItem = {
   refundRequired: boolean;
   providerRefundId: string | null;
 };
+
+export type OwnerPaymentsOverview = {
+  capturedRevenueLabel: string;
+  capturedByCurrency: Array<
+    CapturedRevenueByCurrency & { formattedLabel: string }
+  >;
+  capturedCount: number;
+  pendingRefundsCount: number;
+  stuckCreatedCount: number;
+  refundsNeedingRetryCount: number;
+};
+
+export type OwnerBookingsRead =
+  | { state: "not_configured"; issues: ValidationIssue[] }
+  | {
+      state: "invalid_query";
+      business: { name: string; timezone: string; today: string };
+      defaults: {
+        from: string;
+        to: string;
+        status: null;
+        page: 1;
+      };
+      issues: ValidationIssue[];
+    }
+  | {
+      state: "ready";
+      business: {
+        name: string;
+        timezone: string;
+        zoneLabel: string;
+        today: string;
+      };
+      filter: {
+        from: string;
+        to: string;
+        status: BookingStatus | null;
+        page: number;
+        pageSize: number;
+      };
+      paymentsOverview: OwnerPaymentsOverview;
+      analytics: OwnerAnalyticsSummary;
+      totalCount: number;
+      totalPages: number;
+      items: OwnerBookingListItem[];
+    };
+
+export type OwnerDailyAnalyticsPoint = {
+  date: string;
+  shortLabel: string;
+  confirmedCount: number;
+  pendingCount: number;
+  cancelledCount: number;
+  expiredCount: number;
+  settledMinorUnits: number;
+  settledLabel: string;
+};
+
+export type OwnerServiceAnalyticsItem = {
+  serviceId: string;
+  serviceName: string;
+  confirmedCount: number;
+  totalCount: number;
+  settledMinorUnits: number;
+  settledLabel: string;
+};
