@@ -844,3 +844,73 @@ function buildOwnerAnalyticsSummary(options: {
     }));
 
   let maxCellCount = 0;
+  const bands: OwnerPeakHourBand[] = ANALYTICS_HOUR_BANDS.map((band, idx) => {
+    const rowCounts = bandCounts[idx]!;
+    for (const c of rowCounts) {
+      if (c > maxCellCount) maxCellCount = c;
+    }
+    return {
+      id: band.id,
+      label: band.label,
+      countsByWeekday: rowCounts,
+    };
+  });
+
+  const totalWindowCount =
+    confirmedCount + pendingCount + cancelledCount + expiredCount;
+  const conversionRatePct =
+    totalWindowCount === 0
+      ? 0
+      : Math.round((confirmedCount / totalWindowCount) * 100);
+
+  return {
+    primaryCurrency: normalizedPrimary,
+    dailySeries,
+    statusBreakdown: {
+      confirmedCount,
+      pendingCount,
+      cancelledCount,
+      expiredCount,
+      totalWindowCount,
+      conversionRatePct,
+    },
+    topServices,
+    peakHeatmap: {
+      weekdayLabels: ANALYTICS_WEEKDAY_LABELS,
+      bands,
+      maxCellCount,
+    },
+  };
+}
+
+export async function readOwnerBookings(
+  rawQuery: unknown = {},
+  options: OwnerBookingsReadOptions = {},
+): Promise<OwnerBookingsRead> {
+  const now = options.now ?? new Date();
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return { state: "not_configured", issues: context.issues };
+  }
+
+  const { businessName, timezone } = context.settings;
+  const today = todayIn(timezone, now);
+  const parsedQuery = readOwnerBookingsQuery(rawQuery);
+
+  if (parsedQuery.status === "invalid") {
+    return {
+      state: "invalid_query",
+      business: { name: businessName, timezone, today },
+      defaults: {
+        from: addDays(today, -OWNER_BOOKINGS_DEFAULT_RANGE_DAYS),
+        to: addDays(today, OWNER_BOOKINGS_DEFAULT_RANGE_DAYS),
+        status: null,
+        page: 1,
+      },
+      issues: parsedQuery.issues,
+    };
+  }
+
+  await expireStaleHolds(now);
+
