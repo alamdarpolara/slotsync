@@ -772,3 +772,75 @@ function buildOwnerAnalyticsSummary(options: {
     else if (row.status === "cancelled") cancelledCount += 1;
     else if (row.status === "expired") expiredCount += 1;
 
+    let dayBucket = dayMap.get(local.date);
+    if (!dayBucket && dayMap.size < MAX_DAILY_ANALYTICS_POINTS) {
+      dayBucket = {
+        confirmedCount: 0,
+        pendingCount: 0,
+        cancelledCount: 0,
+        expiredCount: 0,
+        settledMinorUnits: 0,
+      };
+      dayMap.set(local.date, dayBucket);
+    }
+    if (dayBucket) {
+      if (row.status === "confirmed") dayBucket.confirmedCount += 1;
+      else if (row.status === "pending") dayBucket.pendingCount += 1;
+      else if (row.status === "cancelled") dayBucket.cancelledCount += 1;
+      else if (row.status === "expired") dayBucket.expiredCount += 1;
+      dayBucket.settledMinorUnits += settled;
+    }
+
+    const existingSvc = serviceMap.get(row.serviceId) ?? {
+      serviceId: row.serviceId,
+      serviceName: row.serviceName,
+      confirmedCount: 0,
+      totalCount: 0,
+      settledMinorUnits: 0,
+    };
+    existingSvc.totalCount += 1;
+    if (row.status === "confirmed") {
+      existingSvc.confirmedCount += 1;
+    }
+    existingSvc.settledMinorUnits += settled;
+    serviceMap.set(row.serviceId, existingSvc);
+
+    if (row.status === "confirmed" || row.status === "pending") {
+      const weekday = weekdayOf(local.date);
+      const hour = Number(local.time.split(":")[0]);
+      const bandIdx = ANALYTICS_HOUR_BANDS.findIndex(
+        (band) => hour >= band.startHour && hour < band.endHour,
+      );
+      if (bandIdx >= 0 && weekday >= 0 && weekday <= 6) {
+        bandCounts[bandIdx]![weekday]! += 1;
+      }
+    }
+  }
+
+  const dailySeries: OwnerDailyAnalyticsPoint[] = [...dayMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, bucket]) => ({
+      date,
+      shortLabel: shortMonthDayLabel(date),
+      confirmedCount: bucket.confirmedCount,
+      pendingCount: bucket.pendingCount,
+      cancelledCount: bucket.cancelledCount,
+      expiredCount: bucket.expiredCount,
+      settledMinorUnits: bucket.settledMinorUnits,
+      settledLabel: amountLabelFor(bucket.settledMinorUnits, normalizedPrimary),
+    }));
+
+  const topServices: OwnerServiceAnalyticsItem[] = [...serviceMap.values()]
+    .sort(
+      (a, b) =>
+        b.confirmedCount - a.confirmedCount ||
+        b.settledMinorUnits - a.settledMinorUnits ||
+        a.serviceName.localeCompare(b.serviceName),
+    )
+    .slice(0, 6)
+    .map((svc) => ({
+      ...svc,
+      settledLabel: amountLabelFor(svc.settledMinorUnits, normalizedPrimary),
+    }));
+
+  let maxCellCount = 0;
