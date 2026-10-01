@@ -1207,3 +1207,54 @@ export async function createOwnerManualBooking(
       );
     }
 
+    if (!fitsSlotGrid(service.durationMinutes, slotIntervalMinutes)) {
+      return rejected(
+        issue(
+          "serviceId",
+          "service_degraded",
+          `Service duration (${service.durationMinutes} min) does not fit the ${slotIntervalMinutes}-minute grid`,
+        ),
+      );
+    }
+
+    const endsAt = shiftByMinutes(startsAt, service.durationMinutes);
+    const widestBufferMinutes = await readWidestBufferMinutes(executor);
+    const lockKeys = holdLockKeys({
+      timezone,
+      startsAt,
+      endsAt,
+      widestBufferMinutes,
+    });
+
+    if (!lockKeys.ok) {
+      return rejected(...lockKeys.issues);
+    }
+
+    await takeHoldLocks(lockKeys.data, executor);
+
+    const blocking = await listBlockingBookings(startsAt, endsAt, executor);
+    const candidateWidenedEnd = shiftByMinutes(endsAt, service.bufferMinutes);
+    const clash = blocking.find((row) => {
+      const rowWidenedEnd = shiftByMinutes(row.endsAt, row.bufferMinutes);
+      return (
+        rangesOverlap(
+          startsAt,
+          candidateWidenedEnd,
+          row.startsAt,
+          row.endsAt,
+        ) || rangesOverlap(startsAt, endsAt, row.startsAt, rowWidenedEnd)
+      );
+    });
+
+    if (clash !== undefined) {
+      return rejected(
+        issue(
+          "time",
+          "slot_conflict",
+          "That appointment window overlaps an existing booking, hold, or cleanup buffer",
+        ),
+      );
+    }
+
+    await beginHoldInsert(executor);
+
