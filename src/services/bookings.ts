@@ -1332,3 +1332,68 @@ export async function rescheduleOwnerBooking(
   if (!context.ok) {
     return rejected(...context.issues);
   }
+
+  const { timezone } = context.settings;
+  const startResolved = localToUtc(
+    timezone,
+    parsed.data.date,
+    parsed.data.time,
+  );
+
+  if (startResolved.status === "missing") {
+    return rejected(
+      issue(
+        "time",
+        "local_time_missing",
+        "That time does not occur on this date in the business timezone",
+      ),
+    );
+  }
+
+  const startsAt = startResolved.instant;
+
+  if (startsAt.getTime() <= now.getTime()) {
+    return rejected(
+      issue(
+        "time",
+        "appointment_in_past",
+        "Rescheduled time must be in the future",
+      ),
+    );
+  }
+
+  const { bookingId } = parsed.data;
+
+  return getDb().transaction(async (executor) => {
+    await expireStaleHolds(now, executor);
+
+    const locked = await lockBookingStatus(bookingId, executor);
+
+    if (locked === undefined) {
+      return rejected(
+        issue("bookingId", "not_found", "No booking has that identifier"),
+      );
+    }
+
+    if (locked.status !== "confirmed") {
+      return rejected(
+        issue(
+          "bookingId",
+          "booking_not_reschedulable",
+          `Cannot reschedule a ${locked.status} booking; only confirmed appointments can be rescheduled`,
+        ),
+      );
+    }
+
+    if (locked.startsAt.getTime() <= now.getTime()) {
+      return rejected(
+        issue(
+          "bookingId",
+          "appointment_already_started",
+          "This appointment has already started and cannot be rescheduled",
+        ),
+      );
+    }
+
+    const detail = await getOwnerBookingDetailRow(bookingId, executor);
+
