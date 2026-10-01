@@ -713,3 +713,62 @@ function buildOwnerAnalyticsSummary(options: {
   const { rows, timezone, from, to, primaryCurrency } = options;
   const normalizedPrimary = primaryCurrency.trim().toUpperCase() || "USD";
 
+  const dayMap = new Map<
+    string,
+    {
+      confirmedCount: number;
+      pendingCount: number;
+      cancelledCount: number;
+      expiredCount: number;
+      settledMinorUnits: number;
+    }
+  >();
+
+  let cursor = from;
+  let guard = 0;
+  while (cursor <= to && guard < MAX_DAILY_ANALYTICS_POINTS) {
+    dayMap.set(cursor, {
+      confirmedCount: 0,
+      pendingCount: 0,
+      cancelledCount: 0,
+      expiredCount: 0,
+      settledMinorUnits: 0,
+    });
+    cursor = addDays(cursor, 1);
+    guard += 1;
+  }
+
+  let confirmedCount = 0;
+  let pendingCount = 0;
+  let cancelledCount = 0;
+  let expiredCount = 0;
+
+  const serviceMap = new Map<
+    string,
+    {
+      serviceId: string;
+      serviceName: string;
+      confirmedCount: number;
+      totalCount: number;
+      settledMinorUnits: number;
+    }
+  >();
+
+  const bandCounts: Array<
+    [number, number, number, number, number, number, number]
+  > = ANALYTICS_HOUR_BANDS.map(() => [0, 0, 0, 0, 0, 0, 0]);
+
+  for (const row of rows) {
+    const local = utcToLocal(timezone, row.startsAt);
+    const settled =
+      row.settledAmount > 0 &&
+      (row.settledCurrency === null ||
+        row.settledCurrency.trim().toUpperCase() === normalizedPrimary)
+        ? Number(row.settledAmount)
+        : 0;
+
+    if (row.status === "confirmed") confirmedCount += 1;
+    else if (row.status === "pending") pendingCount += 1;
+    else if (row.status === "cancelled") cancelledCount += 1;
+    else if (row.status === "expired") expiredCount += 1;
+
