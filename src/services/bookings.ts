@@ -1590,3 +1590,71 @@ function escapeCsvCell(raw: string, neutralizeFormula = false): string {
   return guarded;
 }
 
+export const OWNER_BOOKINGS_CSV_HEADERS = [
+  "booking_id",
+  "service",
+  "date",
+  "start_end_local",
+  "status",
+  "customer_name",
+  "amount",
+  "payment_provider",
+  "payment_status",
+  "refund_status",
+] as const;
+
+export type OwnerBookingsExportResult =
+  | { state: "not_configured"; issues: ValidationIssue[] }
+  | { state: "invalid_query"; issues: ValidationIssue[] }
+  | {
+      state: "ready";
+      filename: string;
+      content: string;
+      rowCount: number;
+    };
+
+export async function exportOwnerBookingsCsv(
+  rawQuery: unknown = {},
+  options: OwnerBookingsReadOptions = {},
+): Promise<OwnerBookingsExportResult> {
+  const now = options.now ?? new Date();
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return { state: "not_configured", issues: context.issues };
+  }
+
+  const parsedQuery = readOwnerBookingsQuery(rawQuery);
+
+  if (parsedQuery.status === "invalid") {
+    return { state: "invalid_query", issues: parsedQuery.issues };
+  }
+
+  await expireStaleHolds(now);
+
+  const { timezone } = context.settings;
+  const today = todayIn(timezone, now);
+  const { from, to } = resolveDateRange(
+    today,
+    parsedQuery.query.from,
+    parsedQuery.query.to,
+  );
+  const status = parsedQuery.query.status;
+  const startsAtFrom = startOfLocalDay(timezone, from);
+  const startsAtBefore = startOfLocalDay(timezone, addDays(to, 1));
+
+  const rows = await listOwnerBookingsForExport({
+    startsAtFrom,
+    startsAtBefore,
+    status,
+  });
+
+  const lines: string[] = [OWNER_BOOKINGS_CSV_HEADERS.join(",")];
+
+  for (const row of rows) {
+    const startWall = utcToLocal(timezone, row.startsAt);
+    const endWall = utcToLocal(timezone, row.endsAt);
+    const zoneLabel = zoneLabelFor(timezone, startWall.date);
+    const amount = row.paymentAmount ?? row.servicePrice;
+    const currency = row.paymentCurrency ?? row.serviceCurrency;
+
