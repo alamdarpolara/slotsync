@@ -985,3 +985,78 @@ export async function readOwnerBookings(
       today,
     },
     filter: {
+      from,
+      to,
+      status: status ?? null,
+      page,
+      pageSize: OWNER_BOOKINGS_PAGE_SIZE,
+    },
+    paymentsOverview: projectPaymentsOverview(rawOverview, fallbackCurrency),
+    analytics: buildOwnerAnalyticsSummary({
+      rows: windowAnalyticsRows,
+      timezone,
+      from,
+      to,
+      primaryCurrency,
+    }),
+    totalCount,
+    totalPages: Math.max(1, Math.ceil(totalCount / OWNER_BOOKINGS_PAGE_SIZE)),
+    items,
+  };
+}
+
+function projectReminderRow(
+  row: ReminderRow,
+  timezone: string,
+  bookingEligible: boolean,
+): OwnerBookingReminderDetail {
+  const status: OwnerBookingReminderStatus =
+    row.sentAt !== null ? "sent" : row.failedAt !== null ? "failed" : "pending";
+
+  return {
+    id: row.id,
+    channel: row.type,
+    status,
+    scheduledAt: row.scheduledAt,
+    localScheduledAt: utcToLocal(timezone, row.scheduledAt),
+    sentAt: row.sentAt,
+    localSentAt: row.sentAt === null ? null : utcToLocal(timezone, row.sentAt),
+    attempts: row.attempts,
+    providerMessageId: row.providerMessageId,
+    failureCode: row.failureCode,
+    canRetry: status === "failed" && bookingEligible,
+  };
+}
+
+export async function readOwnerBookingDetail(
+  rawBookingId: unknown,
+  options: OwnerBookingsReadOptions = {},
+): Promise<OwnerBookingDetailRead> {
+  const parsedId = parseWith(bookingIdSchema, rawBookingId);
+
+  if (!parsedId.ok) {
+    return { state: "not_found" };
+  }
+
+  const now = options.now ?? new Date();
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return { state: "not_configured", issues: context.issues };
+  }
+
+  await expireStaleHolds(now);
+
+  const [row, reminderRows] = await Promise.all([
+    getOwnerBookingDetailRow(parsedId.data),
+    listRemindersForBooking(parsedId.data),
+  ]);
+
+  if (row === undefined) {
+    return { state: "not_found" };
+  }
+
+  const { businessName, timezone } = context.settings;
+  const today = todayIn(timezone, now);
+  const startWall = utcToLocal(timezone, row.startsAt);
+  const endWall = utcToLocal(timezone, row.endsAt);
