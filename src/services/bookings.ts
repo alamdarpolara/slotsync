@@ -1397,3 +1397,68 @@ export async function rescheduleOwnerBooking(
 
     const detail = await getOwnerBookingDetailRow(bookingId, executor);
 
+    if (detail === undefined) {
+      return rejected(
+        issue("bookingId", "not_found", "No booking has that identifier"),
+      );
+    }
+
+    const endsAt = shiftByMinutes(startsAt, detail.durationMinutes);
+    const widestBufferMinutes = await readWidestBufferMinutes(executor);
+    const lockKeys = holdLockKeys({
+      timezone,
+      startsAt,
+      endsAt,
+      widestBufferMinutes,
+    });
+
+    if (!lockKeys.ok) {
+      return rejected(...lockKeys.issues);
+    }
+
+    await takeHoldLocks(lockKeys.data, executor);
+
+    const blocking = (
+      await listBlockingBookings(startsAt, endsAt, executor)
+    ).filter((row) => row.id !== bookingId);
+    const candidateWidenedEnd = shiftByMinutes(endsAt, detail.bufferMinutes);
+    const clash = blocking.find((row) => {
+      const rowWidenedEnd = shiftByMinutes(row.endsAt, row.bufferMinutes);
+      return (
+        rangesOverlap(
+          startsAt,
+          candidateWidenedEnd,
+          row.startsAt,
+          row.endsAt,
+        ) || rangesOverlap(startsAt, endsAt, row.startsAt, rowWidenedEnd)
+      );
+    });
+
+    if (clash !== undefined) {
+      return rejected(
+        issue(
+          "time",
+          "slot_conflict",
+          "That new time overlaps another booking, hold, or cleanup buffer",
+        ),
+      );
+    }
+
+    await beginBookingCancelAttempt(executor);
+
+    try {
+      const updated = await updateConfirmedBookingWindow(
+        { bookingId, startsAt, endsAt, now },
+        executor,
+      );
+
+      if (updated === undefined) {
+        return rejected(
+          issue(
+            "bookingId",
+            "booking_not_reschedulable",
+            "Booking is no longer confirmed",
+          ),
+        );
+      }
+
