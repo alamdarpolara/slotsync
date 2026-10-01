@@ -1530,3 +1530,63 @@ export type DeletedTerminalBooking = {
   deletedId: string;
 };
 
+export async function deleteExpiredBooking(
+  input: unknown,
+  options: { now?: Date } = {},
+): Promise<ValidationResult<DeletedTerminalBooking>> {
+  const parsed = parseWith(deleteTerminalBookingSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const now = options.now ?? new Date();
+  await expireStaleHolds(now);
+
+  const removed = await deleteUnpaidExpiredBooking(parsed.data.bookingId);
+
+  if (!removed) {
+    return rejected(
+      issue(
+        "bookingId",
+        "booking_not_deletable",
+        "Only unpaid expired holds can be deleted; appointments and payment ledger records are retained for audit",
+      ),
+    );
+  }
+
+  return success({ deletedId: parsed.data.bookingId });
+}
+
+export async function purgeExpiredUnpaidBookings(
+  options: { now?: Date } = {},
+): Promise<{ purgedCount: number }> {
+  const now = options.now ?? new Date();
+  await expireStaleHolds(now);
+  const purgedCount = await purgeUnpaidExpiredBookings();
+  return { purgedCount };
+}
+
+function refundStatusLabelForExport(row: OwnerBookingListRow): string {
+  if (row.paymentStatus === "refunded") {
+    return "refunded";
+  }
+
+  if (row.refundRequired) {
+    return row.providerRefundId !== null ? "pending" : "retry_required";
+  }
+
+  return "none";
+}
+
+function escapeCsvCell(raw: string, neutralizeFormula = false): string {
+  const guarded =
+    neutralizeFormula && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+
+  if (/[",\r\n]/.test(guarded)) {
+    return `"${guarded.replace(/"/g, '""')}"`;
+  }
+
+  return guarded;
+}
+
