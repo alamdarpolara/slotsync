@@ -1258,3 +1258,77 @@ export async function createOwnerManualBooking(
 
     await beginHoldInsert(executor);
 
+    try {
+      const created = await insertConfirmedOwnerBooking(
+        {
+          serviceId: service.id,
+          startsAt,
+          endsAt,
+          customerName: customerParsed.data.customerName,
+          customerEmail: customerParsed.data.customerEmail,
+          customerPhone: customerParsed.data.customerPhone,
+          internalNotes:
+            parsed.data.internalNotes && parsed.data.internalNotes.length > 0
+              ? parsed.data.internalNotes
+              : null,
+        },
+        executor,
+      );
+
+      await scheduleBookingReminders(
+        {
+          bookingId: created.id,
+          startsAt,
+          confirmedAt: now,
+        },
+        executor,
+      );
+
+      return success({
+        bookingId: created.id,
+        startsAt: created.startsAt,
+        endsAt: created.endsAt,
+      });
+    } catch (error) {
+      await undoHoldInsert(executor);
+
+      if (
+        error instanceof DbConflictError &&
+        error.constraint === "bookings_no_overlap"
+      ) {
+        return rejected(
+          issue(
+            "time",
+            "slot_conflict",
+            "That appointment window overlaps an existing booking or active hold",
+          ),
+        );
+      }
+
+      throw error;
+    }
+  });
+}
+
+export type RescheduledBooking = {
+  bookingId: string;
+  startsAt: Date;
+  endsAt: Date;
+};
+
+export async function rescheduleOwnerBooking(
+  input: unknown,
+  options: { now?: Date } = {},
+): Promise<ValidationResult<RescheduledBooking>> {
+  const parsed = parseWith(rescheduleBookingSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const now = options.now ?? new Date();
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return rejected(...context.issues);
+  }
