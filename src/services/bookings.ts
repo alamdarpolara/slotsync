@@ -1133,3 +1133,77 @@ export async function readOwnerBookingDetail(
     },
   };
 }
+
+export type CreatedManualBooking = {
+  bookingId: string;
+  startsAt: Date;
+  endsAt: Date;
+};
+
+export async function createOwnerManualBooking(
+  input: unknown,
+  options: { now?: Date } = {},
+): Promise<ValidationResult<CreatedManualBooking>> {
+  const parsed = parseWith(createManualBookingSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const now = options.now ?? new Date();
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return rejected(...context.issues);
+  }
+
+  const { timezone, slotIntervalMinutes } = context.settings;
+  const customerParsed = customerDetailsSchema(timezone).safeParse({
+    customerName: parsed.data.customerName,
+    customerEmail: parsed.data.customerEmail,
+    customerPhone: parsed.data.customerPhone,
+  });
+
+  if (!customerParsed.success) {
+    return rejected(...toIssues(customerParsed.error));
+  }
+
+  const startResolved = localToUtc(
+    timezone,
+    parsed.data.date,
+    parsed.data.time,
+  );
+
+  if (startResolved.status === "missing") {
+    return rejected(
+      issue(
+        "time",
+        "local_time_missing",
+        "That time does not occur on this date in the business timezone",
+      ),
+    );
+  }
+
+  const startsAt = startResolved.instant;
+
+  if (startsAt.getTime() <= now.getTime()) {
+    return rejected(
+      issue(
+        "time",
+        "appointment_in_past",
+        "Manual appointments must be scheduled in the future",
+      ),
+    );
+  }
+
+  return getDb().transaction(async (executor) => {
+    await expireStaleHolds(now, executor);
+
+    const service = await getService(parsed.data.serviceId, executor);
+
+    if (service === undefined) {
+      return rejected(
+        issue("serviceId", "not_found", "No service has that identifier"),
+      );
+    }
+
