@@ -1462,3 +1462,71 @@ export async function rescheduleOwnerBooking(
         );
       }
 
+      await deleteUnsentRemindersForBooking(bookingId, executor);
+      await scheduleBookingReminders(
+        { bookingId, startsAt, confirmedAt: now },
+        executor,
+      );
+
+      return success({ bookingId, startsAt, endsAt });
+    } catch (error) {
+      await undoBookingCancelAttempt(executor);
+
+      if (
+        error instanceof DbConflictError &&
+        error.constraint === "bookings_no_overlap"
+      ) {
+        return rejected(
+          issue(
+            "time",
+            "slot_conflict",
+            "That new time overlaps another booking or hold",
+          ),
+        );
+      }
+
+      throw error;
+    }
+  });
+}
+
+export type UpdatedBookingNotes = {
+  bookingId: string;
+  internalNotes: string | null;
+};
+
+export async function saveOwnerBookingNotes(
+  input: unknown,
+  options: { now?: Date } = {},
+): Promise<ValidationResult<UpdatedBookingNotes>> {
+  const parsed = parseWith(updateBookingNotesSchema, input);
+
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  const now = options.now ?? new Date();
+  const normalized =
+    parsed.data.internalNotes.length > 0 ? parsed.data.internalNotes : null;
+  const updated = await updateBookingInternalNotes(
+    parsed.data.bookingId,
+    normalized,
+    now,
+  );
+
+  if (updated === undefined) {
+    return rejected(
+      issue("bookingId", "not_found", "No booking has that identifier"),
+    );
+  }
+
+  return success({
+    bookingId: updated.id,
+    internalNotes: updated.internalNotes,
+  });
+}
+
+export type DeletedTerminalBooking = {
+  deletedId: string;
+};
+
