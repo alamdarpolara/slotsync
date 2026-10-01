@@ -1060,3 +1060,76 @@ export async function readOwnerBookingDetail(
   const today = todayIn(timezone, now);
   const startWall = utcToLocal(timezone, row.startsAt);
   const endWall = utcToLocal(timezone, row.endsAt);
+  const hasStarted = row.startsAt.getTime() <= now.getTime();
+  const isFutureConfirmed = row.status === "confirmed" && !hasStarted;
+  const serviceAmountLabel = amountLabelFor(
+    row.servicePrice,
+    row.serviceCurrency,
+  );
+  const payment: OwnerBookingPaymentDetail | null =
+    row.paymentId !== null &&
+    row.paymentProvider !== null &&
+    row.paymentStatus !== null &&
+    row.paymentAmount !== null &&
+    row.paymentCurrency !== null &&
+    row.refundAttempt !== null
+      ? {
+          id: row.paymentId,
+          provider: row.paymentProvider,
+          status: row.paymentStatus,
+          orderId: row.paymentOrderId,
+          paymentReferenceId: row.paymentReferenceId,
+          providerRefundId: row.providerRefundId,
+          amount: row.paymentAmount,
+          currency: row.paymentCurrency,
+          amountLabel: amountLabelFor(row.paymentAmount, row.paymentCurrency),
+          refundRequired: row.refundRequired,
+          refundAttempt: row.refundAttempt,
+        }
+      : null;
+
+  return {
+    state: "ready",
+    business: { name: businessName, timezone, today },
+    booking: {
+      id: row.id,
+      serviceId: row.serviceId,
+      serviceName: row.serviceName,
+      durationMinutes: row.durationMinutes,
+      bufferMinutes: row.bufferMinutes,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+      localDate: startWall.date,
+      localStartTime: startWall.time,
+      localEndTime: endWall.time,
+      zoneLabel: zoneLabelFor(timezone, startWall.date),
+      status: row.status,
+      hasStarted,
+      holdExpiresAt: row.holdExpiresAt,
+      localHoldExpiresAt:
+        row.holdExpiresAt === null
+          ? null
+          : utcToLocal(timezone, row.holdExpiresAt),
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      customerName: row.customerName,
+      customerEmail: row.customerEmail,
+      customerPhone: row.customerPhone,
+      internalNotes: row.internalNotes,
+      amountLabel: payment?.amountLabel ?? serviceAmountLabel,
+      payment,
+      reminders: reminderRows.map((rem) =>
+        projectReminderRow(rem, timezone, isFutureConfirmed),
+      ),
+      canCancel: isFutureConfirmed,
+      canReschedule: isFutureConfirmed,
+      canDelete: row.status === "expired" && payment === null,
+      canRetryRefund:
+        payment !== null &&
+        payment.status === "captured" &&
+        payment.refundRequired &&
+        payment.paymentReferenceId !== null &&
+        payment.providerRefundId === null,
+    },
+  };
+}
