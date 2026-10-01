@@ -914,3 +914,74 @@ export async function readOwnerBookings(
 
   await expireStaleHolds(now);
 
+  const { from, to } = resolveDateRange(
+    today,
+    parsedQuery.query.from,
+    parsedQuery.query.to,
+  );
+  const status = parsedQuery.query.status;
+  const page = parsedQuery.query.page;
+  const startsAtFrom = startOfLocalDay(timezone, from);
+  const startsAtBefore = startOfLocalDay(timezone, addDays(to, 1));
+  const offset = (page - 1) * OWNER_BOOKINGS_PAGE_SIZE;
+
+  const [
+    rows,
+    totalCount,
+    rawOverview,
+    catalogueServices,
+    windowAnalyticsRows,
+  ] = await Promise.all([
+    listOwnerBookingsPage({
+      startsAtFrom,
+      startsAtBefore,
+      status,
+      limit: OWNER_BOOKINGS_PAGE_SIZE,
+      offset,
+    }),
+    countOwnerBookings({ startsAtFrom, startsAtBefore, status }),
+    summarizeOwnerPaymentsOverview(now),
+    listServices({ activeOnly: false }),
+    listOwnerWindowAnalyticsRows({ startsAtFrom, startsAtBefore }),
+  ]);
+  const fallbackCurrency = catalogueServices[0]?.currency?.trim() || "USD";
+  const primaryCurrency =
+    rawOverview.capturedByCurrency[0]?.currency ?? fallbackCurrency;
+
+  const items: OwnerBookingListItem[] = rows.map((row) => {
+    const startWall = utcToLocal(timezone, row.startsAt);
+    const endWall = utcToLocal(timezone, row.endsAt);
+    const amount = row.paymentAmount ?? row.servicePrice;
+    const currency = row.paymentCurrency ?? row.serviceCurrency;
+
+    return {
+      id: row.id,
+      serviceId: row.serviceId,
+      serviceName: row.serviceName,
+      durationMinutes: row.durationMinutes,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+      localDate: startWall.date,
+      localStartTime: startWall.time,
+      localEndTime: endWall.time,
+      zoneLabel: zoneLabelFor(timezone, startWall.date),
+      status: row.status,
+      holdExpiresAt: row.holdExpiresAt,
+      customerName: row.customerName,
+      amountLabel: amountLabelFor(amount, currency),
+      paymentProvider: row.paymentProvider,
+      paymentStatus: row.paymentStatus,
+      refundRequired: row.refundRequired,
+      providerRefundId: row.providerRefundId,
+    };
+  });
+
+  return {
+    state: "ready",
+    business: {
+      name: businessName,
+      timezone,
+      zoneLabel: zoneLabelFor(timezone, today),
+      today,
+    },
+    filter: {
