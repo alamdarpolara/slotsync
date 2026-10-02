@@ -1658,3 +1658,71 @@ export async function exportOwnerBookingsCsv(
     const amount = row.paymentAmount ?? row.servicePrice;
     const currency = row.paymentCurrency ?? row.serviceCurrency;
 
+    const cells = [
+      escapeCsvCell(row.id),
+      escapeCsvCell(row.serviceName, true),
+      escapeCsvCell(startWall.date),
+      escapeCsvCell(`${startWall.time}-${endWall.time} (${zoneLabel})`),
+      escapeCsvCell(row.status),
+      escapeCsvCell(row.customerName ?? "", true),
+      escapeCsvCell(amountLabelFor(amount, currency)),
+      escapeCsvCell(row.paymentProvider ?? ""),
+      escapeCsvCell(row.paymentStatus ?? "unpaid"),
+      escapeCsvCell(refundStatusLabelForExport(row)),
+    ];
+
+    lines.push(cells.join(","));
+  }
+
+  const statusSuffix = status ? `-${status}` : "";
+  return {
+    state: "ready",
+    filename: `slotsync-bookings-${from}-to-${to}${statusSuffix}.csv`,
+    content: `${lines.join("\r\n")}\r\n`,
+    rowCount: rows.length,
+  };
+}
+
+export async function exportOwnerBookingsIcs(
+  rawQuery: unknown = {},
+  options: OwnerBookingsReadOptions = {},
+): Promise<OwnerBookingsExportResult> {
+  const now = options.now ?? new Date();
+  const context = await readBusinessContext();
+
+  if (!context.ok) {
+    return { state: "not_configured", issues: context.issues };
+  }
+
+  const parsedQuery = readOwnerBookingsQuery(rawQuery);
+
+  if (parsedQuery.status === "invalid") {
+    return { state: "invalid_query", issues: parsedQuery.issues };
+  }
+
+  await expireStaleHolds(now);
+
+  const { businessName, timezone, studioLocationText } = context.settings;
+  const today = todayIn(timezone, now);
+  const { from, to } = resolveDateRange(
+    today,
+    parsedQuery.query.from,
+    parsedQuery.query.to,
+  );
+  const status = parsedQuery.query.status;
+  const startsAtFrom = startOfLocalDay(timezone, from);
+  const startsAtBefore = startOfLocalDay(timezone, addDays(to, 1));
+
+  const rows = await listOwnerBookingsForExport({
+    startsAtFrom,
+    startsAtBefore,
+    status,
+  });
+
+  const events: IcsEventInput[] = rows
+    .filter((row) => row.status !== "expired")
+    .map((row) => {
+      const amount = row.paymentAmount ?? row.servicePrice;
+      const currency = row.paymentCurrency ?? row.serviceCurrency;
+      const customerPart = row.customerName ? ` · ${row.customerName}` : "";
+
