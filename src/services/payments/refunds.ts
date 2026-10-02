@@ -289,3 +289,73 @@ export async function refundPayment(
       return outcomeForUnclaimedRow(current);
     }
 
+    return {
+      status: "failed",
+      reason: failure.reason,
+      ...(failure.message === undefined ? {} : { message: failure.message }),
+      payment: snapshotOf(released, decision.providerPaymentId),
+    };
+  });
+}
+
+export async function refundPaymentForOrder(
+  provider: ProviderName,
+  providerOrderId: string,
+  options: RefundOptions = {},
+): Promise<RefundOutcome> {
+  const row = await findPaymentByOrder(provider, providerOrderId);
+
+  if (row === undefined) {
+    return { status: "not_refundable", reason: "payment_not_found" };
+  }
+
+  return refundPayment(row.id, options);
+}
+
+export async function sweepRequiredRefunds(
+  options: RefundSweepOptions = {},
+): Promise<RefundSweepSummary> {
+  const now = options.now ?? new Date();
+  const staleBefore = new Date(
+    now.getTime() - REFUND_CLAIM_LEASE_SECONDS * 1_000,
+  );
+  const rawLimit = options.limit ?? REFUND_SWEEP_BATCH_LIMIT;
+  const limit =
+    Number.isInteger(rawLimit) && rawLimit > 0
+      ? Math.min(rawLimit, REFUND_SWEEP_BATCH_LIMIT)
+      : REFUND_SWEEP_BATCH_LIMIT;
+
+  const candidateIds = await getDb().transaction((executor) =>
+    listClaimableRefundIds(staleBefore, limit, executor),
+  );
+
+  const summary: RefundSweepSummary = {
+    attempted: candidateIds.length,
+    refunded: 0,
+    pending: 0,
+    inProgress: 0,
+    failed: 0,
+    outcomes: [],
+  };
+
+  for (const paymentId of candidateIds) {
+    const outcome = await refundPayment(paymentId, options);
+
+    summary.outcomes.push(outcome);
+
+    if (
+      outcome.status === "refunded" ||
+      outcome.status === "already_refunded"
+    ) {
+      summary.refunded += 1;
+    } else if (outcome.status === "pending") {
+      summary.pending += 1;
+    } else if (outcome.status === "in_progress") {
+      summary.inProgress += 1;
+    } else if (outcome.status === "failed") {
+      summary.failed += 1;
+    }
+  }
+
+  return summary;
+}
