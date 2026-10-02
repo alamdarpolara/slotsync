@@ -144,3 +144,76 @@ function outcomeForUnclaimedRow(row: PaymentRow | undefined): RefundOutcome {
   return { status: "not_refundable", reason: "not_required" };
 }
 
+export async function refundPayment(
+  paymentId: string,
+  options: RefundOptions = {},
+): Promise<RefundOutcome> {
+  const now = options.now ?? new Date();
+  const staleBefore = new Date(
+    now.getTime() - REFUND_CLAIM_LEASE_SECONDS * 1_000,
+  );
+
+  const decision = await getDb().transaction(
+    async (executor): Promise<RefundClaimDecision> => {
+      const claimed = await claimPaymentForRefund(
+        paymentId,
+        now,
+        staleBefore,
+        executor,
+      );
+
+      if (claimed === undefined) {
+        const current = await findPaymentById(paymentId, executor);
+
+        return { kind: "outcome", outcome: outcomeForUnclaimedRow(current) };
+      }
+
+      if (claimed.providerPaymentId === null) {
+        throw new Error(
+          `Claimed a captured payment with no provider payment reference: ${claimed.id}`,
+        );
+      }
+
+      const selection = providerForName(claimed.provider, options.transport);
+
+      if (!selection.ok) {
+        const released =
+          (await releaseRefundClaim(claimed.id, false, now, executor)) ??
+          claimed;
+
+        return {
+          kind: "outcome",
+          outcome: {
+            status: "failed",
+            reason: selection.failure.reason,
+            message: selection.failure.message,
+            payment: snapshotOf(released, claimed.providerPaymentId),
+          },
+        };
+      }
+
+      return {
+        kind: "claimed",
+        row: claimed,
+        providerPaymentId: claimed.providerPaymentId,
+        provider: selection.provider,
+      };
+    },
+  );
+
+  if (decision.kind === "outcome") {
+    return decision.outcome;
+  }
+
+  // Call the provider outside the transaction so no database connection or row lock is held across HTTP.
+  const idempotencyKey = `${decision.row.id}:${decision.row.refundAttempt}`;
+  const result = await decision.provider.createRefund({
+    bookingId: decision.row.bookingId,
+    providerPaymentId: decision.providerPaymentId,
+    amount: decision.row.amount,
+    currency: decision.row.currency,
+    idempotencyKey,
+  });
+
+  const finishedAt = options.now ?? new Date();
+
