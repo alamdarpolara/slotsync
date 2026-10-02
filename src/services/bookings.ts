@@ -1781,3 +1781,30 @@ export async function exportSingleBookingIcs(
     : undefined;
   const customerPart = booking.customerName ? ` · ${booking.customerName}` : "";
 
+  return {
+    state: "ready",
+    filename: `slotsync-booking-${booking.id.slice(0, 8)}.ics`,
+    content: formatIcsCalendar({
+      calendarName: `${business.name} · Appointment`,
+      timezone: business.timezone,
+      generatedAt: now,
+      events: [
+        {
+          uid: `booking-${booking.id}@slotsync.local`,
+          startsAt: booking.startsAt,
+          endsAt: booking.endsAt,
+          updatedAt: booking.updatedAt,
+          summary: `${booking.serviceName}${customerPart}`,
+          description: `Service: ${booking.serviceName} (${booking.durationMinutes} min)\nStatus: ${booking.status}\nAmount: ${booking.amountLabel}\nBooking ID: ${booking.id}`,
+          location: locationText,
+          status:
+            booking.status === "confirmed"
+              ? "CONFIRMED"
+              : booking.status === "cancelled"
+                ? "CANCELLED"
+                : "TENTATIVE",
+        },
+      ],
+    }),
+  };
+}
