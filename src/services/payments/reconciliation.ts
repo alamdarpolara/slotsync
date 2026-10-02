@@ -79,3 +79,29 @@ export async function sweepStuckCreatedPayments(
     flagged,
   };
 }
+
+// Retry captured+refund_required refunds and retire stranded unprocessed webhook_events rows.
+export async function sweepWebhookRetries(
+  options: WebhookRetrySweepOptions = {},
+): Promise<WebhookRetrySweepSummary> {
+  const now = options.now ?? new Date();
+  const createdBefore = new Date(now.getTime() - UNPROCESSED_WEBHOOK_AGE_MS);
+  const limit = boundedBatchLimit(
+    options.strandedWebhookLimit ?? options.limit,
+  );
+
+  const refunds = await sweepRequiredRefunds({ ...options, now });
+  const strandedWebhooks = await getDb().transaction((executor) =>
+    flagStrandedWebhookEvents({ now, createdBefore, limit }, executor),
+  );
+
+  for (const entry of strandedWebhooks) {
+    options.onStrandedWebhook?.(entry);
+  }
+
+  return {
+    refunds,
+    strandedWebhooksFlagged: strandedWebhooks.length,
+    strandedWebhooks,
+  };
+}
