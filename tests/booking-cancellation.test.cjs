@@ -26,3 +26,74 @@ const {
   seedBusiness,
   signInAs,
 } = require("./support/harness.cjs");
+const { inFlight } = require("./support/in-flight.cjs");
+
+const { holdSlot } = require("@/services/hold");
+const { reconcileRefundWebhook } = require("@/services/payments/confirmation");
+const { readPaymentReturn } = require("@/services/payments/return");
+const { readForm, readJson } = require("@/services/payments/transport");
+
+const KOLKATA = "Asia/Kolkata";
+const NOW = new Date("2027-06-21T02:00:00.000Z");
+// 2027-06-21 is a Monday; 09:00 Asia/Kolkata is 03:30 UTC.
+const MONDAY_0900_IST = new Date("2027-06-21T03:30:00.000Z");
+const MONDAY_1000_IST = new Date("2027-06-21T04:30:00.000Z");
+
+const CUSTOMER = {
+  name: "Nandini Rao",
+  email: "nandini.rao@example.com",
+  phone: "+919876501234",
+};
+
+const isSignInRedirect = (error) =>
+  String(error?.digest ?? "").startsWith("NEXT_REDIRECT") &&
+  String(error?.digest ?? "").includes("/sign-in");
+
+let inrService;
+let usdService;
+let serial = 0;
+
+async function scripted(provider, run) {
+  const script =
+    provider === "stripe" ? createStripeScript() : createRazorpayScript();
+  const calls = [];
+  const original = globalThis.fetch;
+
+  globalThis.fetch = async (url, init = {}) => {
+    const request = {
+      url: String(url),
+      method: init.method ?? "GET",
+      headers: init.headers ?? {},
+      body: typeof init.body === "string" ? init.body : "",
+    };
+
+    calls.push(request);
+
+    const answer = await script.transport(request);
+
+    return new Response(answer.body, { status: answer.status });
+  };
+
+  try {
+    return await run({ script, calls });
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+async function seedConfirmedWithPayment({
+  provider = "razorpay",
+  startsAt,
+  endsAt,
+  amount = 120000,
+} = {}) {
+  serial += 1;
+  const slotStart =
+    startsAt ??
+    new Date(
+      Date.UTC(2027, 6, 1 + Math.floor(serial / 8), 4 + (serial % 8), 0),
+    );
+  const slotEnd = endsAt ?? new Date(slotStart.getTime() + 3_600_000);
+  const service = provider === "stripe" ? usdService : inrService;
+  const currency = provider === "stripe" ? "USD" : "INR";
+
