@@ -217,3 +217,75 @@ export async function refundPayment(
 
   const finishedAt = options.now ?? new Date();
 
+  if (result.ok) {
+    const providerRefundId = result.refund.providerRefundId;
+
+    if (result.refund.status === "settled") {
+      return getDb().transaction(async (executor): Promise<RefundOutcome> => {
+        const settled = await settleClaimedRefund(
+          decision.row.id,
+          providerRefundId,
+          finishedAt,
+          executor,
+        );
+
+        if (settled !== undefined) {
+          return {
+            status: "refunded",
+            payment: completedSnapshotOf(
+              settled,
+              decision.providerPaymentId,
+              providerRefundId,
+            ),
+          };
+        }
+
+        const current = await findPaymentById(decision.row.id, executor);
+
+        return outcomeForUnclaimedRow(current);
+      });
+    }
+
+    return getDb().transaction(async (executor): Promise<RefundOutcome> => {
+      const pending = await recordPendingRefund(
+        decision.row.id,
+        providerRefundId,
+        finishedAt,
+        executor,
+      );
+
+      if (pending !== undefined) {
+        return {
+          status: "pending",
+          payment: completedSnapshotOf(
+            pending,
+            decision.providerPaymentId,
+            providerRefundId,
+          ),
+        };
+      }
+
+      const current = await findPaymentById(decision.row.id, executor);
+
+      return outcomeForUnclaimedRow(current);
+    });
+  }
+
+  // Increment attempt only on explicit provider refusal; preserve on timeout/5xx/duplicate for safe replay.
+  const failure = result.failure;
+  const incrementAttempt = failure.reason === "refused";
+
+  return getDb().transaction(async (executor): Promise<RefundOutcome> => {
+    const released = await releaseRefundClaim(
+      decision.row.id,
+      incrementAttempt,
+      finishedAt,
+      executor,
+    );
+
+    if (released === undefined) {
+      const current = await findPaymentById(decision.row.id, executor);
+
+      return outcomeForUnclaimedRow(current);
+    }
+
