@@ -73,3 +73,74 @@ export type RefundSweepSummary = {
   failed: number;
   outcomes: RefundOutcome[];
 };
+
+type RefundClaimDecision =
+  | {
+      kind: "claimed";
+      row: PaymentRow;
+      providerPaymentId: string;
+      provider: PaymentProvider;
+    }
+  | { kind: "outcome"; outcome: RefundOutcome };
+
+function snapshotOf(
+  row: PaymentRow,
+  providerPaymentId: string,
+): RefundSnapshot {
+  return {
+    paymentId: row.id,
+    bookingId: row.bookingId,
+    provider: row.provider,
+    providerPaymentId,
+    providerRefundId: row.providerRefundId,
+    amount: row.amount,
+    currency: row.currency,
+    attempt: row.refundAttempt,
+  };
+}
+
+function completedSnapshotOf(
+  row: PaymentRow,
+  providerPaymentId: string,
+  providerRefundId: string,
+): CompletedRefundSnapshot {
+  return {
+    ...snapshotOf(row, providerPaymentId),
+    providerRefundId,
+  };
+}
+
+function outcomeForUnclaimedRow(row: PaymentRow | undefined): RefundOutcome {
+  if (row === undefined) {
+    return { status: "not_refundable", reason: "payment_not_found" };
+  }
+
+  if (
+    row.status === "refunded" &&
+    row.providerPaymentId !== null &&
+    row.providerRefundId !== null
+  ) {
+    return {
+      status: "already_refunded",
+      payment: completedSnapshotOf(
+        row,
+        row.providerPaymentId,
+        row.providerRefundId,
+      ),
+    };
+  }
+
+  if (
+    row.status === "captured" &&
+    row.refundRequired &&
+    row.providerPaymentId !== null
+  ) {
+    return {
+      status: "in_progress",
+      payment: snapshotOf(row, row.providerPaymentId),
+    };
+  }
+
+  return { status: "not_refundable", reason: "not_required" };
+}
+
