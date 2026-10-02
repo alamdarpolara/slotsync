@@ -1726,3 +1726,58 @@ export async function exportOwnerBookingsIcs(
       const currency = row.paymentCurrency ?? row.serviceCurrency;
       const customerPart = row.customerName ? ` · ${row.customerName}` : "";
 
+      return {
+        uid: `booking-${row.id}@slotsync.local`,
+        startsAt: row.startsAt,
+        endsAt: row.endsAt,
+        summary: `${row.serviceName}${customerPart}`,
+        description: `Status: ${row.status}\nAmount: ${amountLabelFor(amount, currency)}\nBooking ID: ${row.id}`,
+        location: studioLocationText || undefined,
+        status:
+          row.status === "confirmed"
+            ? "CONFIRMED"
+            : row.status === "cancelled"
+              ? "CANCELLED"
+              : "TENTATIVE",
+      };
+    });
+
+  return {
+    state: "ready",
+    filename: `slotsync-schedule-${from}-to-${to}.ics`,
+    content: formatIcsCalendar({
+      calendarName: `${businessName} · Appointments`,
+      timezone,
+      generatedAt: now,
+      events,
+    }),
+    rowCount: events.length,
+  };
+}
+
+export async function exportSingleBookingIcs(
+  rawBookingId: unknown,
+  options: OwnerBookingsReadOptions = {},
+): Promise<
+  | { state: "not_found" }
+  | { state: "not_configured"; issues: ValidationIssue[] }
+  | { state: "ready"; filename: string; content: string }
+> {
+  const detail = await readOwnerBookingDetail(rawBookingId, options);
+
+  if (detail.state === "not_found") {
+    return { state: "not_found" };
+  }
+
+  if (detail.state === "not_configured") {
+    return { state: "not_configured", issues: detail.issues };
+  }
+
+  const now = options.now ?? new Date();
+  const { booking, business } = detail;
+  const context = await readBusinessContext();
+  const locationText = context.ok
+    ? context.settings.studioLocationText || undefined
+    : undefined;
+  const customerPart = booking.customerName ? ` · ${booking.customerName}` : "";
+
