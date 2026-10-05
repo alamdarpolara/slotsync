@@ -455,3 +455,71 @@ describe("owner authorization and input/state validation", () => {
       provider: "razorpay",
     });
 
+    await scripted("razorpay", async ({ calls }) => {
+      const badShape = await bookingActions.cancelBooking({
+        bookingId: "not-a-uuid",
+      });
+      assert.equal(badShape.status, "invalid");
+      assert.equal(badShape.issues[0].path, "bookingId");
+
+      const absent = await bookingActions.cancelBooking({
+        bookingId: "00000000-0000-4000-8000-000000000099",
+      });
+      assert.equal(absent.status, "invalid");
+      assert.equal(absent.issues[0].code, "not_found");
+
+      const pendingResult = await bookingActions.cancelBooking({
+        bookingId: pendingHold.id,
+      });
+      assert.equal(pendingResult.status, "invalid");
+      assert.equal(pendingResult.issues[0].code, "booking_not_confirmed");
+
+      const retryActive = await bookingActions.retryBookingRefund({
+        bookingId: activeConfirmed.id,
+      });
+      assert.equal(retryActive.status, "invalid");
+      assert.equal(retryActive.issues[0].code, "refund_not_required");
+
+      assert.equal(calls.length, 0);
+    });
+
+    assert.deepEqual(revalidated, []);
+    assert.equal((await bookingById(pendingHold.id)).status, "pending");
+    assert.equal((await bookingById(activeConfirmed.id)).status, "confirmed");
+  });
+});
+
+describe("idempotency and transient provider recovery", () => {
+  it("treats repeated cancelBooking and retryBookingRefund calls on a settled refund as no-ops", async () => {
+    const { booking } = await seedConfirmedWithPayment({
+      provider: "stripe",
+      amount: 5000,
+    });
+
+    await scripted("stripe", async ({ script, calls }) => {
+      script.expectRefundCurrency("USD");
+      const first = await bookingActions.cancelBooking({
+        bookingId: booking.id,
+      });
+      assert.equal(first.status, "ok");
+      assert.equal(first.data.alreadyCancelled, false);
+      assert.equal(first.data.refund.status, "refunded");
+      assert.equal(calls.length, 1);
+
+      const second = await bookingActions.cancelBooking({
+        bookingId: booking.id,
+      });
+      assert.equal(second.status, "ok");
+      assert.equal(second.data.alreadyCancelled, true);
+      assert.equal(second.data.refund.status, "already_refunded");
+      assert.equal(calls.length, 1);
+
+      const retried = await bookingActions.retryBookingRefund({
+        bookingId: booking.id,
+      });
+      assert.equal(retried.status, "ok");
+      assert.equal(retried.data.refund.status, "already_refunded");
+      assert.equal(calls.length, 1);
+    });
+  });
+
