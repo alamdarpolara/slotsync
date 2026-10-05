@@ -578,3 +578,61 @@ describe("idempotency and transient provider recovery", () => {
       assert.equal(heldByNextVisitor.status, "held");
     });
 
+    // Provider recovers; retryBookingRefund reuses the exact same Idempotency-Key and settles.
+    clearRevalidated();
+    await scripted("stripe", async ({ script, calls }) => {
+      script.expectRefundCurrency("USD");
+      const recovered = await bookingActions.retryBookingRefund({
+        bookingId: booking.id,
+      });
+      assert.equal(recovered.status, "ok");
+      assert.equal(recovered.data.refund.status, "refunded");
+      assert.equal(calls.length, 1);
+      const secondKey =
+        calls[0].headers["Idempotency-Key"] ??
+        calls[0].headers["idempotency-key"];
+      assert.equal(secondKey, firstKey);
+      assert.deepEqual(revalidated, [OWNER_AREA_PATH]);
+    });
+
+    const settled = await paymentById(payment.id);
+    assert.equal(settled.status, "refunded");
+    assert.equal(settled.refundRequired, false);
+    assert.ok(settled.providerRefundId !== null);
+    assert.deepEqual(await readPaymentReturn(booking.id), {
+      state: "refunded",
+    });
+  });
+
+  it("increments refund_attempt after an explicit Razorpay refusal so retryBookingRefund succeeds with a fresh receipt", async () => {
+    const { booking, payment } = await seedConfirmedWithPayment({
+      provider: "razorpay",
+      amount: 120000,
+    });
+
+    await scripted("razorpay", async ({ script, calls }) => {
+      script.script("refused");
+
+      const cancelled = await bookingActions.cancelBooking({
+        bookingId: booking.id,
+      });
+      assert.equal(cancelled.status, "ok");
+      assert.equal(cancelled.data.refund.status, "failed");
+      assert.equal(cancelled.data.refund.reason, "refused");
+      assert.equal(readJson(calls[0].body).receipt, `${payment.id}:1`);
+    });
+
+    const afterRefusal = await paymentById(payment.id);
+    assert.equal(afterRefusal.refundAttempt, 2);
+    assert.equal(afterRefusal.refundRequired, true);
+
+    await scripted("razorpay", async ({ calls }) => {
+      const retried = await bookingActions.retryBookingRefund({
+        bookingId: booking.id,
+      });
+      assert.equal(retried.status, "ok");
+      assert.equal(retried.data.refund.status, "refunded");
+      assert.equal(readJson(calls[0].body).receipt, `${payment.id}:2`);
+    });
+  });
+});
