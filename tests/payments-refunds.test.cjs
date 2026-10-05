@@ -146,3 +146,66 @@ describe("refusals and idempotency before any provider call", () => {
       reason: "payment_not_found",
     });
 
+    const bookingA = await addCancelledBooking(observed.inrService.id);
+    const createdRow = await addPaymentRow(bookingA.id, {
+      status: "created",
+      providerPaymentId: null,
+      refundRequired: false,
+    });
+
+    const bookingB = await addCancelledBooking(observed.inrService.id);
+    const capturedNoFlag = await addPaymentRow(bookingB.id, {
+      status: "captured",
+      refundRequired: false,
+    });
+
+    for (const row of [createdRow, capturedNoFlag]) {
+      const outcome = await refundPayment(row.id, {
+        now: NOW,
+        transport: script.transport,
+      });
+
+      assert.deepEqual(outcome, {
+        status: "not_refundable",
+        reason: "not_required",
+      });
+    }
+
+    assert.equal(script.requests.length, 0);
+  });
+
+  it("answers already_refunded without touching the transport when the row is already refunded", async () => {
+    await reset();
+
+    const script = createRazorpayScript();
+    const booking = await addCancelledBooking(observed.inrService.id);
+    const settled = await addPaymentRow(booking.id, {
+      status: "refunded",
+      refundRequired: false,
+      providerRefundId: "rfnd_already_settled",
+    });
+
+    const outcome = await refundPayment(settled.id, {
+      now: NOW,
+      transport: script.transport,
+    });
+
+    assert.equal(outcome.status, "already_refunded");
+    assert.equal(outcome.payment.providerRefundId, "rfnd_already_settled");
+    assert.equal(script.requests.length, 0);
+  });
+});
+
+describe("synchronous and asynchronous provider outcomes", () => {
+  it("settles Razorpay and Stripe refunds using payments.provider and ${id}:${attempt} idempotency keys", async () => {
+    await reset();
+
+    const rzpScript = createRazorpayScript();
+    const inrBooking = await addCancelledBooking(observed.inrService.id);
+    const rzpPayment = await addPaymentRow(inrBooking.id, {
+      provider: "razorpay",
+      providerPaymentId: "pay_live_inr_one",
+      amount: 120000,
+      currency: "INR",
+    });
+
