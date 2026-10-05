@@ -326,3 +326,64 @@ describe("lock ordering and concurrent webhook/cancel serialization", () => {
     script.expectRefundCurrency("USD");
     const tasks = [];
 
+    for (const [index, { booking, payment }] of pairs.entries()) {
+      tasks.push(() =>
+        bookingsService.cancelConfirmedBooking(
+          { bookingId: booking.id },
+          { now: NOW, transport: script.transport },
+        ),
+      );
+      tasks.push(() =>
+        reconcileRefundWebhook(
+          {
+            provider: "stripe",
+            kind: "refunded",
+            eventId: `evt_race_refund_${index}`,
+            eventType: "refund.updated",
+            paymentId: payment.providerPaymentId,
+            refundId: `re_webhook_race_${index}`,
+            amount: payment.amount,
+            currency: payment.currency,
+          },
+          { now: NOW },
+        ),
+      );
+    }
+
+    const run = await inFlight(tasks);
+    assert.ok(
+      run.peakInFlight >= 2,
+      `expected concurrent execution, saw ${run.peakInFlight}`,
+    );
+
+    for (const { booking, payment } of pairs) {
+      const storedBooking = await bookingById(booking.id);
+      const storedPayment = await paymentById(payment.id);
+      assert.equal(storedBooking.status, "cancelled");
+      assert.equal(storedPayment.status, "refunded");
+      assert.equal(storedPayment.refundRequired, false);
+      assert.ok(storedPayment.providerRefundId !== null);
+    }
+  });
+
+  it("serializes two concurrent cancelConfirmedBooking calls on the same booking and sends one refund", async () => {
+    const { booking, payment } = await seedConfirmedWithPayment({
+      provider: "stripe",
+      amount: 5000,
+    });
+    const script = createStripeScript();
+    script.expectRefundCurrency("USD");
+
+    const run = await inFlight([
+      () =>
+        bookingsService.cancelConfirmedBooking(
+          { bookingId: booking.id },
+          { now: NOW, transport: script.transport },
+        ),
+      () =>
+        bookingsService.cancelConfirmedBooking(
+          { bookingId: booking.id },
+          { now: NOW, transport: script.transport },
+        ),
+    ]);
+
