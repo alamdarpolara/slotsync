@@ -97,3 +97,56 @@ async function seedConfirmedWithPayment({
   const service = provider === "stripe" ? usdService : inrService;
   const currency = provider === "stripe" ? "USD" : "INR";
 
+  const [booking] = await db
+    .insert(schema.bookings)
+    .values({
+      serviceId: service.id,
+      startsAt: slotStart,
+      endsAt: slotEnd,
+      status: "confirmed",
+      holdExpiresAt: null,
+      customerName: CUSTOMER.name,
+      customerEmail: CUSTOMER.email,
+      customerPhone: CUSTOMER.phone,
+    })
+    .returning();
+
+  const [payment] = await db
+    .insert(schema.payments)
+    .values({
+      bookingId: booking.id,
+      provider,
+      providerOrderId:
+        provider === "stripe"
+          ? `cs_cancel_${serial}`
+          : `order_cancel_${serial}`,
+      providerPaymentId:
+        provider === "stripe" ? `pi_cancel_${serial}` : `pay_cancel_${serial}`,
+      amount,
+      currency,
+      status: "captured",
+      refundRequired: false,
+      updatedAt: NOW,
+    })
+    .returning();
+
+  return { booking, payment };
+}
+
+async function bookingById(id) {
+  const [row] = await db
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.id, id));
+
+  return row;
+}
+
+async function paymentById(id) {
+  const [row] = await db
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.id, id));
+
+  return row;
+}
