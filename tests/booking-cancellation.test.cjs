@@ -387,3 +387,71 @@ describe("lock ordering and concurrent webhook/cancel serialization", () => {
         ),
     ]);
 
+    assert.ok(run.peakInFlight >= 2);
+    assert.equal(run.results[0].ok, true);
+    assert.equal(run.results[1].ok, true);
+
+    const flags = run.results
+      .map((entry) => entry.data.alreadyCancelled)
+      .sort();
+    assert.deepEqual(flags, [false, true]);
+    assert.equal(script.requests.length, 1);
+
+    const storedPayment = await paymentById(payment.id);
+    assert.equal(storedPayment.status, "refunded");
+    assert.equal(storedPayment.refundRequired, false);
+  });
+});
+
+describe("owner authorization and input/state validation", () => {
+  it("rejects signed-out and non-owner callers without mutating rows, calling a provider, or revalidating", async () => {
+    const { booking, payment } = await seedConfirmedWithPayment({
+      provider: "razorpay",
+    });
+
+    await scripted("razorpay", async ({ calls }) => {
+      signInAs("signed-out");
+      await assert.rejects(
+        () => bookingActions.cancelBooking({ bookingId: booking.id }),
+        isSignInRedirect,
+      );
+      await assert.rejects(
+        () => bookingActions.retryBookingRefund({ bookingId: booking.id }),
+        isSignInRedirect,
+      );
+
+      signInAs("stranger");
+      assert.deepEqual(
+        await bookingActions.cancelBooking({ bookingId: booking.id }),
+        { status: "denied" },
+      );
+      assert.deepEqual(
+        await bookingActions.retryBookingRefund({ bookingId: booking.id }),
+        { status: "denied" },
+      );
+
+      assert.equal(calls.length, 0);
+    });
+
+    assert.deepEqual(revalidated, []);
+    assert.equal((await bookingById(booking.id)).status, "confirmed");
+    assert.equal((await paymentById(payment.id)).status, "captured");
+    assert.equal((await paymentById(payment.id)).refundRequired, false);
+  });
+
+  it("refuses malformed ids, absent bookings, non-confirmed holds, and retry on bookings without a required refund", async () => {
+    const [pendingHold] = await db
+      .insert(schema.bookings)
+      .values({
+        serviceId: inrService.id,
+        startsAt: MONDAY_0900_IST,
+        endsAt: MONDAY_1000_IST,
+        status: "pending",
+        holdExpiresAt: new Date(NOW.getTime() + 600_000),
+      })
+      .returning();
+
+    const { booking: activeConfirmed } = await seedConfirmedWithPayment({
+      provider: "razorpay",
+    });
+
