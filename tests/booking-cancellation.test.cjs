@@ -277,3 +277,52 @@ describe("lock ordering and concurrent webhook/cancel serialization", () => {
     const script = createStripeScript();
     script.expectRefundCurrency("USD");
 
+    const run = await inFlight([
+      () =>
+        bookingsService.cancelConfirmedBooking(
+          { bookingId: booking.id },
+          { now: NOW, transport: script.transport },
+        ),
+    ]);
+
+    assert.equal(run.results[0].ok, true);
+
+    const texts = run.statements
+      .filter((entry) => entry.index === 0)
+      .map((entry) => entry.text.toLowerCase());
+
+    const paymentLockIndex = texts.findIndex(
+      (sqlText) =>
+        sqlText.includes('from "payments"') && sqlText.includes("for update"),
+    );
+    const bookingLockIndex = texts.findIndex(
+      (sqlText) =>
+        sqlText.includes('from "bookings"') && sqlText.includes("for update"),
+    );
+
+    assert.ok(
+      paymentLockIndex >= 0,
+      `expected payments lock in: ${texts.join(" | ")}`,
+    );
+    assert.ok(
+      bookingLockIndex >= 0,
+      `expected bookings lock in: ${texts.join(" | ")}`,
+    );
+    assert.ok(
+      paymentLockIndex < bookingLockIndex,
+      `expected payments lock (${paymentLockIndex}) before bookings lock (${bookingLockIndex})`,
+    );
+  });
+
+  it("serializes concurrent cancelConfirmedBooking and refund webhooks with zero deadlocks", async () => {
+    const pairs = [];
+    for (let index = 0; index < 6; index += 1) {
+      pairs.push(
+        await seedConfirmedWithPayment({ provider: "stripe", amount: 5000 }),
+      );
+    }
+
+    const script = createStripeScript();
+    script.expectRefundCurrency("USD");
+    const tasks = [];
+
