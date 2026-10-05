@@ -80,3 +80,69 @@ async function addPaymentRow(bookingId, overrides = {}) {
 
   return row;
 }
+
+async function paymentById(paymentId) {
+  const [row] = await db
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.id, paymentId));
+
+  return row;
+}
+
+async function reset() {
+  await db.delete(schema.payments);
+  await db.delete(schema.reminders);
+  await db.delete(schema.bookings);
+}
+
+async function warmPool(count = 4) {
+  await Promise.all(
+    Array.from({ length: count }, (_, index) =>
+      db.transaction((tx) => tx.execute(sql.raw(`select ${index + 1}`))),
+    ),
+  );
+}
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(KOLKATA);
+
+  observed.inrService = await addService({
+    name: "Consultation INR",
+    durationMinutes: 60,
+    price: 120000,
+    currency: "INR",
+    isActive: true,
+  });
+
+  observed.usdService = await addService({
+    name: "Consultation USD",
+    durationMinutes: 60,
+    price: 5000,
+    currency: "USD",
+    isActive: true,
+  });
+});
+
+after(async () => {
+  await emptyEveryTable();
+  await close();
+});
+
+describe("refusals and idempotency before any provider call", () => {
+  it("refuses missing or non-refundable rows without calling the transport", async () => {
+    await reset();
+
+    const script = createRazorpayScript();
+
+    const missing = await refundPayment(
+      "00000000-0000-4000-8000-000000000000",
+      { now: NOW, transport: script.transport },
+    );
+
+    assert.deepEqual(missing, {
+      status: "not_refundable",
+      reason: "payment_not_found",
+    });
+
