@@ -150,3 +150,67 @@ async function paymentById(id) {
 
   return row;
 }
+
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(KOLKATA, 30);
+  signInAs("owner");
+
+  const hours = await availabilityActions.updateWeeklyHours([
+    { weekday: 1, hours: { opens: "09:00", closes: "12:00" } },
+  ]);
+  assert.equal(hours.status, "ok");
+
+  inrService = await addService({
+    name: "Consultation INR",
+    durationMinutes: 60,
+    bufferMinutes: 0,
+    price: 120000,
+    currency: "INR",
+  });
+  usdService = await addService({
+    name: "Consultation USD",
+    durationMinutes: 60,
+    bufferMinutes: 0,
+    price: 5000,
+    currency: "USD",
+  });
+});
+
+beforeEach(async () => {
+  await db.delete(schema.payments);
+  await db.delete(schema.reminders);
+  await db.delete(schema.webhookEvents);
+  await db.delete(schema.bookings);
+  signInAs("owner");
+  clearRevalidated();
+});
+
+after(async () => {
+  await emptyEveryTable();
+  await close();
+});
+
+describe("confirmed-booking cancellation and slot release", () => {
+  it("cancels a confirmed booking, frees its slot immediately, settles the refund without PII, and updates /book/return", async () => {
+    const { booking, payment } = await seedConfirmedWithPayment({
+      provider: "razorpay",
+      startsAt: MONDAY_0900_IST,
+      endsAt: MONDAY_1000_IST,
+    });
+
+    const blockedBefore = await holdSlot(
+      {
+        serviceId: inrService.id,
+        startsAt: MONDAY_0900_IST,
+        holdToken: randomUUID(),
+      },
+      { now: NOW },
+    );
+    assert.equal(blockedBefore.status, "refused");
+    assert.deepEqual(await readPaymentReturn(booking.id), {
+      state: "confirmed",
+    });
+
+    clearRevalidated();
+
