@@ -209,3 +209,75 @@ describe("synchronous and asynchronous provider outcomes", () => {
       currency: "INR",
     });
 
+    const rzpOutcome = await refundPayment(rzpPayment.id, {
+      now: NOW,
+      transport: rzpScript.transport,
+    });
+
+    assert.equal(rzpOutcome.status, "refunded", JSON.stringify(rzpOutcome));
+    assert.ok(rzpOutcome.payment.providerRefundId.startsWith("rfnd_"));
+    assert.equal(rzpScript.requests.length, 1);
+
+    const rzpBody = readJson(rzpScript.requests[0].body);
+
+    assert.equal(rzpBody.receipt, `${rzpPayment.id}:1`);
+    assert.equal(rzpBody.receipt.length <= 40, true);
+    assert.deepEqual(rzpBody.notes, { booking_id: inrBooking.id });
+
+    const rzpStored = await paymentById(rzpPayment.id);
+
+    assert.equal(rzpStored.status, "refunded");
+    assert.equal(rzpStored.refundRequired, false);
+    assert.equal(
+      rzpStored.providerRefundId,
+      rzpOutcome.payment.providerRefundId,
+    );
+    assert.equal(rzpStored.refundClaimedAt, null);
+    assert.equal(rzpStored.refundAttempt, 1);
+
+    const stripeScript = createStripeScript();
+
+    stripeScript.expectRefundCurrency("USD");
+    const usdBooking = await addCancelledBooking(observed.usdService.id);
+    const stripePayment = await addPaymentRow(usdBooking.id, {
+      provider: "stripe",
+      providerOrderId: "cs_test_live_usd_one",
+      providerPaymentId: "pi_live_usd_one",
+      amount: 5000,
+      currency: "USD",
+    });
+
+    const stripeOutcome = await refundPayment(stripePayment.id, {
+      now: NOW,
+      transport: stripeScript.transport,
+    });
+
+    assert.equal(
+      stripeOutcome.status,
+      "refunded",
+      JSON.stringify(stripeOutcome),
+    );
+    assert.ok(stripeOutcome.payment.providerRefundId.startsWith("re_"));
+    assert.equal(stripeScript.requests.length, 1);
+    assert.equal(
+      stripeScript.requests[0].headers["idempotency-key"],
+      `${stripePayment.id}:1`,
+    );
+
+    const stripeFields = readForm(stripeScript.requests[0].body);
+
+    assert.equal(stripeFields.payment_intent, "pi_live_usd_one");
+    assert.equal(stripeFields.amount, "5000");
+    assert.equal(stripeFields["metadata[booking_id]"], usdBooking.id);
+
+    const stripeStored = await paymentById(stripePayment.id);
+
+    assert.equal(stripeStored.status, "refunded");
+    assert.equal(stripeStored.refundRequired, false);
+    assert.equal(
+      stripeStored.providerRefundId,
+      stripeOutcome.payment.providerRefundId,
+    );
+    assert.equal(stripeStored.refundClaimedAt, null);
+  });
+
