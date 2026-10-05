@@ -214,3 +214,66 @@ describe("confirmed-booking cancellation and slot release", () => {
 
     clearRevalidated();
 
+    await scripted("razorpay", async ({ calls }) => {
+      const outcome = await bookingActions.cancelBooking({
+        bookingId: booking.id,
+      });
+
+      assert.equal(outcome.status, "ok");
+      assert.equal(outcome.data.bookingId, booking.id);
+      assert.equal(outcome.data.bookingStatus, "cancelled");
+      assert.equal(outcome.data.alreadyCancelled, false);
+      assert.equal(outcome.data.refund.status, "refunded");
+      assert.match(outcome.data.refund.payment.providerRefundId, /^rfnd_/);
+
+      assert.equal(calls.length, 1);
+      assert.equal(
+        calls[0].url,
+        `https://api.razorpay.com/v1/payments/${payment.providerPaymentId}/refund`,
+      );
+      const wireBody = readJson(calls[0].body);
+      assert.deepEqual(wireBody, {
+        amount: 120000,
+        receipt: `${payment.id}:1`,
+        notes: { booking_id: booking.id },
+      });
+      assert.ok(!calls[0].body.includes(CUSTOMER.name));
+      assert.ok(!calls[0].body.includes(CUSTOMER.email));
+      assert.ok(!calls[0].body.includes(CUSTOMER.phone));
+    });
+
+    assert.deepEqual(revalidated, [OWNER_AREA_PATH]);
+
+    const storedBooking = await bookingById(booking.id);
+    const storedPayment = await paymentById(payment.id);
+    assert.equal(storedBooking.status, "cancelled");
+    assert.equal(storedBooking.holdExpiresAt, null);
+    assert.equal(storedPayment.status, "refunded");
+    assert.equal(storedPayment.refundRequired, false);
+    assert.ok(storedPayment.providerRefundId !== null);
+
+    assert.deepEqual(await readPaymentReturn(booking.id), {
+      state: "refunded",
+    });
+
+    const heldAfter = await holdSlot(
+      {
+        serviceId: inrService.id,
+        startsAt: MONDAY_0900_IST,
+        holdToken: randomUUID(),
+      },
+      { now: NOW },
+    );
+    assert.equal(heldAfter.status, "held");
+  });
+});
+
+describe("lock ordering and concurrent webhook/cancel serialization", () => {
+  it("locks payments before bookings inside the cancellation transaction", async () => {
+    const { booking } = await seedConfirmedWithPayment({
+      provider: "stripe",
+      amount: 5000,
+    });
+    const script = createStripeScript();
+    script.expectRefundCurrency("USD");
+
