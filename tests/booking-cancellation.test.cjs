@@ -523,3 +523,58 @@ describe("idempotency and transient provider recovery", () => {
     });
   });
 
+  it("persists cancellation and refund_required across a Stripe 503 and recovers on retryBookingRefund with the same Idempotency-Key", async () => {
+    const { booking, payment } = await seedConfirmedWithPayment({
+      provider: "stripe",
+      startsAt: MONDAY_0900_IST,
+      endsAt: MONDAY_1000_IST,
+      amount: 5000,
+    });
+
+    let firstKey;
+
+    await scripted("stripe", async ({ script, calls }) => {
+      script.expectRefundCurrency("USD");
+      script.failWith({ reason: "unavailable", message: "503" });
+
+      const cancelled = await bookingActions.cancelBooking({
+        bookingId: booking.id,
+      });
+      assert.equal(cancelled.status, "ok");
+      assert.equal(cancelled.data.bookingStatus, "cancelled");
+      assert.equal(cancelled.data.refund.status, "failed");
+      assert.equal(cancelled.data.refund.reason, "unavailable");
+
+      assert.equal(calls.length, 1);
+      firstKey =
+        calls[0].headers["Idempotency-Key"] ??
+        calls[0].headers["idempotency-key"];
+      assert.equal(firstKey, `${payment.id}:1`);
+      assert.deepEqual(readForm(calls[0].body), {
+        payment_intent: payment.providerPaymentId,
+        amount: "5000",
+        "metadata[booking_id]": booking.id,
+      });
+
+      // Slot is freed and /book/return is honest even while the provider is down.
+      assert.equal((await bookingById(booking.id)).status, "cancelled");
+      const midPayment = await paymentById(payment.id);
+      assert.equal(midPayment.status, "captured");
+      assert.equal(midPayment.refundRequired, true);
+      assert.equal(midPayment.refundClaimedAt, null);
+      assert.equal(midPayment.refundAttempt, 1);
+      assert.deepEqual(await readPaymentReturn(booking.id), {
+        state: "refund_required",
+      });
+
+      const heldByNextVisitor = await holdSlot(
+        {
+          serviceId: inrService.id,
+          startsAt: MONDAY_0900_IST,
+          holdToken: randomUUID(),
+        },
+        { now: NOW },
+      );
+      assert.equal(heldByNextVisitor.status, "held");
+    });
+
