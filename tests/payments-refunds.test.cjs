@@ -348,3 +348,72 @@ describe("failure handling, attempt counter, and lease recovery", () => {
 
     const fiveHundredScript = createRazorpayScript();
 
+    fiveHundredScript.failWith({ reason: "unavailable", message: "503" });
+    const unavailable = await refundPayment(payment.id, {
+      now: NOW,
+      transport: fiveHundredScript.transport,
+    });
+
+    assert.equal(unavailable.status, "failed");
+    assert.equal(unavailable.reason, "unavailable");
+
+    const afterUnavailable = await paymentById(payment.id);
+
+    assert.equal(afterUnavailable.refundAttempt, 1);
+
+    const retryScript = createRazorpayScript();
+    const recovered = await refundPayment(payment.id, {
+      now: NOW,
+      transport: retryScript.transport,
+    });
+
+    assert.equal(recovered.status, "refunded");
+    assert.equal(
+      readJson(retryScript.requests[0].body).receipt,
+      `${payment.id}:1`,
+    );
+  });
+
+  it("increments refund_attempt on explicit provider refusal so the next retry gets a fresh key", async () => {
+    await reset();
+
+    const booking = await addCancelledBooking(observed.inrService.id);
+    const payment = await addPaymentRow(booking.id);
+
+    const refusedScript = createRazorpayScript();
+
+    refusedScript.script("refused");
+
+    const refused = await refundPayment(payment.id, {
+      now: NOW,
+      transport: refusedScript.transport,
+    });
+
+    assert.equal(refused.status, "failed");
+    assert.equal(refused.reason, "refused");
+    assert.equal(refused.payment.attempt, 2);
+
+    const afterRefusal = await paymentById(payment.id);
+
+    assert.equal(afterRefusal.refundClaimedAt, null);
+    assert.equal(afterRefusal.refundAttempt, 2);
+    assert.equal(afterRefusal.refundRequired, true);
+
+    const retryScript = createRazorpayScript();
+    const succeeded = await refundPayment(payment.id, {
+      now: NOW,
+      transport: retryScript.transport,
+    });
+
+    assert.equal(succeeded.status, "refunded");
+    assert.equal(
+      readJson(retryScript.requests[0].body).receipt,
+      `${payment.id}:2`,
+    );
+  });
+
+  it("respects the 60-second claim lease and reclaims an expired lease after a worker crash", async () => {
+    await reset();
+
+    assert.equal(REFUND_CLAIM_LEASE_SECONDS, 60);
+
