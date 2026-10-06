@@ -544,3 +544,75 @@ describe("two-transaction boundary and concurrency", () => {
         })
         .where(eq(schema.payments.id, payment.id));
 
+      return response;
+    };
+
+    const outcome = await refundPayment(payment.id, {
+      now: NOW,
+      transport: racingTransport,
+    });
+
+    assert.equal(outcome.status, "already_refunded");
+    assert.ok(outcome.payment.providerRefundId.startsWith("rfnd_"));
+  });
+});
+
+describe("sweepRequiredRefunds", () => {
+  it("sweeps claimable rows in updated_at order, skips active or pending rows, and honours limit", async () => {
+    await reset();
+
+    const b1 = await addCancelledBooking(observed.inrService.id);
+    const oldest = await addPaymentRow(b1.id, {
+      updatedAt: new Date(NOW.getTime() - 300_000),
+    });
+
+    const b2 = await addCancelledBooking(observed.inrService.id);
+    const expiredLease = await addPaymentRow(b2.id, {
+      refundClaimedAt: new Date(NOW.getTime() - 120_000),
+      updatedAt: new Date(NOW.getTime() - 200_000),
+    });
+
+    const b3 = await addCancelledBooking(observed.inrService.id);
+    const newest = await addPaymentRow(b3.id, {
+      updatedAt: new Date(NOW.getTime() - 100_000),
+    });
+
+    const b4 = await addCancelledBooking(observed.inrService.id);
+    await addPaymentRow(b4.id, {
+      refundClaimedAt: new Date(NOW.getTime() - 10_000),
+      updatedAt: new Date(NOW.getTime() - 400_000),
+    });
+
+    const b5 = await addCancelledBooking(observed.inrService.id);
+    await addPaymentRow(b5.id, {
+      providerRefundId: "rfnd_already_pending",
+      updatedAt: new Date(NOW.getTime() - 500_000),
+    });
+
+    const script = createRazorpayScript();
+
+    const firstPass = await sweepRequiredRefunds({
+      now: NOW,
+      limit: 2,
+      transport: script.transport,
+    });
+
+    assert.equal(firstPass.attempted, 2);
+    assert.equal(firstPass.refunded, 2);
+    assert.deepEqual(
+      firstPass.outcomes.map((item) => item.payment.paymentId),
+      [oldest.id, expiredLease.id],
+    );
+    assert.equal(script.requests.length, 2);
+
+    const secondPass = await sweepRequiredRefunds({
+      now: NOW,
+      transport: script.transport,
+    });
+
+    assert.equal(secondPass.attempted, 1);
+    assert.equal(secondPass.refunded, 1);
+    assert.equal(secondPass.outcomes[0].payment.paymentId, newest.id);
+    assert.equal(script.requests.length, 3);
+  });
+});
