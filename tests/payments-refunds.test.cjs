@@ -479,3 +479,68 @@ describe("two-transaction boundary and concurrency", () => {
     assert.equal(script.requests.length, 1);
   });
 
+  it("allows only one winner under concurrent inFlight calls and makes one provider request", async () => {
+    await reset();
+    await warmPool(4);
+
+    const booking = await addCancelledBooking(observed.inrService.id);
+    const payment = await addPaymentRow(booking.id);
+    const script = createRazorpayScript();
+
+    const slowTransport = async (request) => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      return script.transport(request);
+    };
+
+    const run = await inFlight(
+      Array.from(
+        { length: 4 },
+        () => () =>
+          refundPayment(payment.id, {
+            now: NOW,
+            transport: slowTransport,
+          }),
+      ),
+    );
+
+    assert.ok(
+      run.peakInFlight >= 2,
+      `expected concurrent overlap >= 2, got ${run.peakInFlight}`,
+    );
+    assert.equal(run.unattributed, 0);
+    assert.equal(script.requests.length, 1);
+
+    const statuses = run.results.map((item) => item.status).sort();
+
+    assert.deepEqual(statuses, [
+      "in_progress",
+      "in_progress",
+      "in_progress",
+      "refunded",
+    ]);
+  });
+
+  it("handles a webhook settling the row before the outbound HTTP call returns", async () => {
+    await reset();
+
+    const booking = await addCancelledBooking(observed.inrService.id);
+    const payment = await addPaymentRow(booking.id);
+    const script = createRazorpayScript();
+
+    const racingTransport = async (request) => {
+      const response = await script.transport(request);
+      const parsed = readJson(response.body);
+
+      // Simulate the verified refund webhook settling the row before HTTP returns.
+      await db
+        .update(schema.payments)
+        .set({
+          status: "refunded",
+          refundRequired: false,
+          providerRefundId: parsed.id,
+          refundClaimedAt: null,
+          updatedAt: NOW,
+        })
+        .where(eq(schema.payments.id, payment.id));
+
