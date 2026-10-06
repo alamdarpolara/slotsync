@@ -281,3 +281,70 @@ describe("synchronous and asynchronous provider outcomes", () => {
     assert.equal(stripeStored.refundClaimedAt, null);
   });
 
+  it("records a pending refund and blocks duplicate outbound calls until the webhook arrives", async () => {
+    await reset();
+
+    const script = createRazorpayScript();
+
+    script.refundWithStatus("pending");
+
+    const booking = await addCancelledBooking(observed.inrService.id);
+    const payment = await addPaymentRow(booking.id);
+
+    const first = await refundPayment(payment.id, {
+      now: NOW,
+      transport: script.transport,
+    });
+
+    assert.equal(first.status, "pending", JSON.stringify(first));
+    assert.ok(first.payment.providerRefundId.startsWith("rfnd_"));
+    assert.equal(script.requests.length, 1);
+
+    const stored = await paymentById(payment.id);
+
+    assert.equal(stored.status, "captured");
+    assert.equal(stored.refundRequired, true);
+    assert.equal(stored.providerRefundId, first.payment.providerRefundId);
+    assert.equal(stored.refundClaimedAt, null);
+
+    // A second call must not POST a second refund while the first is pending at the bank.
+    const second = await refundPayment(payment.id, {
+      now: new Date(NOW.getTime() + 120_000),
+      transport: script.transport,
+    });
+
+    assert.equal(second.status, "in_progress");
+    assert.equal(
+      second.payment.providerRefundId,
+      first.payment.providerRefundId,
+    );
+    assert.equal(script.requests.length, 1);
+  });
+});
+
+describe("failure handling, attempt counter, and lease recovery", () => {
+  it("preserves refund_attempt across timeouts and 5xx so the retry reuses the same idempotency key", async () => {
+    await reset();
+
+    const booking = await addCancelledBooking(observed.inrService.id);
+    const payment = await addPaymentRow(booking.id);
+
+    const timeoutScript = createRazorpayScript();
+
+    timeoutScript.failWith({ reason: "timeout", message: "timed out" });
+    const timedOut = await refundPayment(payment.id, {
+      now: NOW,
+      transport: timeoutScript.transport,
+    });
+
+    assert.equal(timedOut.status, "failed");
+    assert.equal(timedOut.reason, "timeout");
+
+    const afterTimeout = await paymentById(payment.id);
+
+    assert.equal(afterTimeout.refundClaimedAt, null);
+    assert.equal(afterTimeout.refundAttempt, 1);
+    assert.equal(afterTimeout.refundRequired, true);
+
+    const fiveHundredScript = createRazorpayScript();
+
