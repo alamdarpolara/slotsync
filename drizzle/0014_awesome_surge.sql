@@ -1,0 +1,7 @@
+ALTER TABLE "payments" ADD COLUMN "provider_refund_id" text;--> statement-breakpoint
+ALTER TABLE "payments" ADD COLUMN "refund_claimed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "payments" ADD COLUMN "refund_attempt" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "payments_provider_refund_unique" ON "payments" USING btree ("provider","provider_refund_id") WHERE "payments"."provider_refund_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "payments_refund_sweep_idx" ON "payments" USING btree ("updated_at") WHERE "payments"."status" = 'captured' AND "payments"."refund_required" = true;--> statement-breakpoint
+ALTER TABLE "payments" ADD CONSTRAINT "payments_refund_attempt_positive" CHECK ("payments"."refund_attempt" >= 1);--> statement-breakpoint
+ALTER TABLE "payments" ADD CONSTRAINT "payments_refund_reference_invariant" CHECK (("payments"."status" <> 'refunded' OR ("payments"."provider_payment_id" IS NOT NULL AND "payments"."provider_refund_id" IS NOT NULL)) AND ("payments"."provider_refund_id" IS NULL OR ("payments"."provider_payment_id" IS NOT NULL AND (("payments"."status" = 'captured' AND "payments"."refund_required" = true) OR "payments"."status" = 'refunded'))) AND ("payments"."refund_claimed_at" IS NULL OR ("payments"."status" = 'captured' AND "payments"."refund_required" = true AND "payments"."provider_payment_id" IS NOT NULL AND "payments"."provider_refund_id" IS NULL)));
