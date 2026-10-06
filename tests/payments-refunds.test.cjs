@@ -417,3 +417,65 @@ describe("failure handling, attempt counter, and lease recovery", () => {
 
     assert.equal(REFUND_CLAIM_LEASE_SECONDS, 60);
 
+    const booking = await addCancelledBooking(observed.inrService.id);
+    const claimedAt = new Date(NOW.getTime() - 59_000);
+    const payment = await addPaymentRow(booking.id, {
+      refundClaimedAt: claimedAt,
+    });
+
+    const script = createRazorpayScript();
+
+    // Still inside the 60-second lease: untouched.
+    const active = await refundPayment(payment.id, {
+      now: NOW,
+      transport: script.transport,
+    });
+
+    assert.equal(active.status, "in_progress");
+    assert.equal(script.requests.length, 0);
+
+    // At 60 seconds (`claimedAt <= now - 60s`), the crashed lease is reclaimed and settled.
+    const reclaimed = await refundPayment(payment.id, {
+      now: new Date(claimedAt.getTime() + 60_000),
+      transport: script.transport,
+    });
+
+    assert.equal(reclaimed.status, "refunded");
+    assert.equal(script.requests.length, 1);
+  });
+});
+
+describe("two-transaction boundary and concurrency", () => {
+  it("runs two short transactions with the outbound HTTP call strictly between them", async () => {
+    await reset();
+
+    const booking = await addCancelledBooking(observed.inrService.id);
+    const payment = await addPaymentRow(booking.id);
+    const script = createRazorpayScript();
+
+    const { result, statements } = await countedStatements(() =>
+      refundPayment(payment.id, {
+        now: NOW,
+        transport: script.transport,
+      }),
+    );
+
+    assert.equal(result.status, "refunded");
+
+    const texts = textsOf(statements);
+    const begins = texts.filter((text) => /^begin/i.test(text)).length;
+    const commits = texts.filter((text) => /^commit/i.test(text)).length;
+
+    assert.equal(begins, 2, texts.join(" | "));
+    assert.equal(commits, 2, texts.join(" | "));
+    assert.equal(texts.length, 6, texts.join(" | "));
+    assert.match(texts[1], /^update "payments" set "refund_claimed_at"/i);
+    assert.match(texts[2], /^commit/i);
+    assert.match(texts[3], /^begin/i);
+    assert.match(
+      texts[4],
+      /^update "payments" set .*"provider_refund_id".*"status"/i,
+    );
+    assert.equal(script.requests.length, 1);
+  });
+
