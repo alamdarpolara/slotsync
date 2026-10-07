@@ -686,3 +686,52 @@
               "expression": "scheduled_at",
               "isExpression": false,
               "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"reminders\".\"sent_at\" IS NULL AND \"reminders\".\"failed_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "reminders_booking_id_bookings_id_fk": {
+          "name": "reminders_booking_id_bookings_id_fk",
+          "tableFrom": "reminders",
+          "tableTo": "bookings",
+          "columnsFrom": [
+            "booking_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "reminders_booking_type_unique": {
+          "name": "reminders_booking_type_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "booking_id",
+            "type"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "reminders_attempts_nonnegative": {
+          "name": "reminders_attempts_nonnegative",
+          "value": "\"reminders\".\"attempts\" >= 0"
+        },
+        "reminders_outcome_invariant": {
+          "name": "reminders_outcome_invariant",
+          "value": "((\"reminders\".\"sent_at\" IS NULL) = (\"reminders\".\"provider_message_id\" IS NULL)) AND NOT (\"reminders\".\"sent_at\" IS NOT NULL AND \"reminders\".\"failed_at\" IS NOT NULL) AND (\"reminders\".\"failed_at\" IS NULL OR \"reminders\".\"failure_code\" IS NOT NULL) AND (\"reminders\".\"claimed_at\" IS NULL OR (\"reminders\".\"sent_at\" IS NULL AND \"reminders\".\"failed_at\" IS NULL))"
+        }
+      },
+      "isRLSEnabled": false
+    },
