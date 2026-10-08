@@ -490,3 +490,64 @@ export async function sendDueReminders(
     }
   }
 
+  const summary: ReminderSweepSummary = {
+    attempted: 0,
+    sent: 0,
+    retryableFailed: 0,
+    permanentlyFailed: 0,
+    skipped: 0,
+    unconfiguredChannels,
+    outcomes: [],
+  };
+
+  if (configuredChannels.length === 0) {
+    return summary;
+  }
+
+  const seenIds: string[] = [];
+
+  for (let i = 0; i < limit; i += 1) {
+    const preparation = await getDb().transaction(
+      async (executor): Promise<ClaimPreparation | null> => {
+        const claimed = await claimNextDueReminder(
+          {
+            now,
+            staleBefore,
+            channels: configuredChannels,
+            excludeIds: seenIds,
+          },
+          executor,
+        );
+        if (!claimed) {
+          return null;
+        }
+        seenIds.push(claimed.id);
+        return prepareClaimedReminder(claimed, now, options, executor);
+      },
+    );
+
+    if (preparation === null) {
+      break;
+    }
+
+    summary.attempted += 1;
+    const outcome =
+      preparation.kind === "done"
+        ? preparation.outcome
+        : await finishClaimedReminder(preparation, options);
+
+    summary.outcomes.push(outcome);
+
+    if (outcome.status === "sent") {
+      summary.sent += 1;
+    } else if (outcome.status === "retryable_failure") {
+      summary.retryableFailed += 1;
+    } else if (outcome.status === "permanently_failed") {
+      summary.permanentlyFailed += 1;
+    } else if (outcome.status === "skipped") {
+      summary.skipped += 1;
+    }
+  }
+
+  return summary;
+}
