@@ -430,3 +430,63 @@ function outcomeForUnclaimedReminder(
   };
 }
 
+export async function dispatchReminder(
+  reminderId: string,
+  options: ReminderDispatchOptions = {},
+): Promise<ReminderDispatchOutcome> {
+  const now = options.now ?? new Date();
+  const staleBefore = new Date(
+    now.getTime() - REMINDER_CLAIM_LEASE_SECONDS * 1_000,
+  );
+
+  const preparation = await getDb().transaction(
+    async (executor): Promise<ClaimPreparation> => {
+      const claimed = await claimReminderById(
+        reminderId,
+        now,
+        staleBefore,
+        executor,
+      );
+      if (!claimed) {
+        const current = await findReminderById(reminderId, executor);
+        return {
+          kind: "done",
+          outcome: outcomeForUnclaimedReminder(reminderId, current, now),
+        };
+      }
+
+      return prepareClaimedReminder(claimed, now, options, executor);
+    },
+  );
+
+  if (preparation.kind === "done") {
+    return preparation.outcome;
+  }
+
+  return finishClaimedReminder(preparation, options);
+}
+
+export async function sendDueReminders(
+  options: ReminderSweepOptions = {},
+): Promise<ReminderSweepSummary> {
+  const now = options.now ?? new Date();
+  const staleBefore = new Date(
+    now.getTime() - REMINDER_CLAIM_LEASE_SECONDS * 1_000,
+  );
+  const rawLimit = options.limit ?? REMINDER_SWEEP_BATCH_LIMIT;
+  const limit =
+    Number.isInteger(rawLimit) && rawLimit > 0
+      ? Math.min(rawLimit, REMINDER_SWEEP_BATCH_LIMIT)
+      : REMINDER_SWEEP_BATCH_LIMIT;
+
+  const configuredChannels: ReminderChannelType[] = [];
+  const unconfiguredChannels: ReminderChannelType[] = [];
+
+  for (const channel of ACTIVE_REMINDER_CHANNELS) {
+    if (resolveReminderChannel(channel, options).ok) {
+      configuredChannels.push(channel);
+    } else {
+      unconfiguredChannels.push(channel);
+    }
+  }
+
