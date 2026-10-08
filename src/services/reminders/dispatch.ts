@@ -220,3 +220,77 @@ async function prepareClaimedReminder(
       kind: "done",
       outcome: {
         status: "skipped",
+        reason: "business_not_configured",
+        reminderId: claimed.id,
+        bookingId: claimed.bookingId,
+        channel: claimed.type,
+      },
+    };
+  }
+
+  const channelEnabled =
+    claimed.type === "email"
+      ? ctx.emailRemindersEnabled
+      : ctx.whatsappRemindersEnabled;
+
+  const resolved = channelEnabled
+    ? resolveReminderChannel(claimed.type, options)
+    : ({ ok: false } as const);
+  if (!resolved.ok) {
+    await releaseReminderClaim(
+      claimed.id,
+      { revertAttempt: true, now },
+      executor,
+    );
+    return {
+      kind: "done",
+      outcome: {
+        status: "skipped",
+        reason: "channel_not_configured",
+        reminderId: claimed.id,
+        bookingId: claimed.bookingId,
+        channel: claimed.type,
+      },
+    };
+  }
+
+  return {
+    kind: "ready",
+    claimed,
+    channel: resolved.channel,
+    request: {
+      reminderId: claimed.id,
+      bookingId: claimed.bookingId,
+      businessName: ctx.businessName,
+      businessTimezone: ctx.businessTimezone,
+      serviceName: ctx.serviceName,
+      startsAt: ctx.startsAt,
+      endsAt: ctx.endsAt,
+      customerName: ctx.customerName ?? "",
+      customerEmail: ctx.customerEmail ?? "",
+      customerPhone: ctx.customerPhone ?? "",
+    },
+  };
+}
+
+async function finishClaimedReminder(
+  ready: Extract<ClaimPreparation, { kind: "ready" }>,
+  options: ReminderDispatchOptions,
+): Promise<ReminderDispatchOutcome> {
+  const { claimed, channel, request } = ready;
+
+  // Send strictly outside any database transaction so no connection or row lock spans HTTP.
+  const result = await channel.sendReminder(request);
+  const finishedAt = options.now ?? new Date();
+
+  if (result.ok) {
+    const providerMessageId = result.delivery.providerMessageId;
+    await getDb().transaction(async (executor) => {
+      await markReminderSent(
+        claimed.id,
+        providerMessageId,
+        finishedAt,
+        executor,
+      );
+    });
+
