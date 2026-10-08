@@ -158,3 +158,65 @@ export function resolveReminderChannel(
     throw error;
   }
 }
+
+type ClaimPreparation =
+  | {
+      kind: "ready";
+      claimed: ReminderRow;
+      channel: ReminderChannel;
+      request: ReminderSendRequest;
+    }
+  | { kind: "done"; outcome: ReminderDispatchOutcome };
+
+async function prepareClaimedReminder(
+  claimed: ReminderRow,
+  now: Date,
+  options: ReminderDispatchOptions,
+  executor: DbExecutor,
+): Promise<ClaimPreparation> {
+  const ctx = await readReminderDispatchContext(claimed.bookingId, executor);
+
+  if (!ctx || ctx.bookingStatus !== "confirmed") {
+    await deleteUnsentRemindersForBooking(claimed.bookingId, executor);
+    return {
+      kind: "done",
+      outcome: {
+        status: "skipped",
+        reason: "booking_not_confirmed",
+        reminderId: claimed.id,
+        bookingId: claimed.bookingId,
+        channel: claimed.type,
+      },
+    };
+  }
+
+  if (ctx.startsAt.getTime() <= now.getTime()) {
+    await markReminderPermanentlyFailed(
+      claimed.id,
+      "appointment_passed",
+      now,
+      executor,
+    );
+    return {
+      kind: "done",
+      outcome: {
+        status: "permanently_failed",
+        code: "appointment_passed",
+        reminderId: claimed.id,
+        bookingId: claimed.bookingId,
+        channel: claimed.type,
+        attempts: claimed.attempts,
+      },
+    };
+  }
+
+  if (!ctx.businessName || !ctx.businessTimezone) {
+    await releaseReminderClaim(
+      claimed.id,
+      { revertAttempt: true, now },
+      executor,
+    );
+    return {
+      kind: "done",
+      outcome: {
+        status: "skipped",
