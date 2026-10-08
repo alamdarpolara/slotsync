@@ -364,3 +364,69 @@ async function finishClaimedReminder(
     };
   }
 
+  await getDb().transaction(async (executor) => {
+    await releaseReminderClaim(
+      claimed.id,
+      { revertAttempt: false, now: finishedAt },
+      executor,
+    );
+  });
+
+  return {
+    status: "retryable_failure",
+    reason: failure.reason,
+    code: failure.code,
+    reminderId: claimed.id,
+    bookingId: claimed.bookingId,
+    channel: claimed.type,
+    attempts: claimed.attempts,
+  };
+}
+
+function outcomeForUnclaimedReminder(
+  reminderId: string,
+  row: ReminderRow | undefined,
+  now: Date,
+): ReminderDispatchOutcome {
+  if (!row) {
+    return { status: "not_found", reminderId };
+  }
+
+  if (row.sentAt !== null && row.providerMessageId !== null) {
+    return {
+      status: "already_sent",
+      reminderId: row.id,
+      bookingId: row.bookingId,
+      channel: row.type,
+      providerMessageId: row.providerMessageId,
+    };
+  }
+
+  if (row.failedAt !== null && row.failureCode !== null) {
+    return {
+      status: "already_failed",
+      reminderId: row.id,
+      bookingId: row.bookingId,
+      channel: row.type,
+      code: row.failureCode,
+    };
+  }
+
+  if (row.scheduledAt.getTime() > now.getTime()) {
+    return {
+      status: "not_due",
+      reminderId: row.id,
+      bookingId: row.bookingId,
+      channel: row.type,
+      scheduledAt: row.scheduledAt,
+    };
+  }
+
+  return {
+    status: "in_progress",
+    reminderId: row.id,
+    bookingId: row.bookingId,
+    channel: row.type,
+  };
+}
+
