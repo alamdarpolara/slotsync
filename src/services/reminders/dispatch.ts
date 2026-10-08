@@ -294,3 +294,73 @@ async function finishClaimedReminder(
       );
     });
 
+    return {
+      status: "sent",
+      reminderId: claimed.id,
+      bookingId: claimed.bookingId,
+      channel: claimed.type,
+      providerMessageId,
+      attempts: claimed.attempts,
+    };
+  }
+
+  const { failure } = result;
+
+  if (failure.reason === "not_configured") {
+    await getDb().transaction(async (executor) => {
+      await releaseReminderClaim(
+        claimed.id,
+        { revertAttempt: true, now: finishedAt },
+        executor,
+      );
+    });
+    return {
+      status: "skipped",
+      reason: "channel_not_configured",
+      reminderId: claimed.id,
+      bookingId: claimed.bookingId,
+      channel: claimed.type,
+    };
+  }
+
+  if (failure.reason === "refused") {
+    await getDb().transaction(async (executor) => {
+      await markReminderPermanentlyFailed(
+        claimed.id,
+        failure.code,
+        finishedAt,
+        executor,
+      );
+    });
+    return {
+      status: "permanently_failed",
+      code: failure.code,
+      reminderId: claimed.id,
+      bookingId: claimed.bookingId,
+      channel: claimed.type,
+      attempts: claimed.attempts,
+    };
+  }
+
+  if (
+    failure.reason === "malformed" &&
+    claimed.attempts >= REMINDER_MAX_ATTEMPTS
+  ) {
+    await getDb().transaction(async (executor) => {
+      await markReminderPermanentlyFailed(
+        claimed.id,
+        "malformed_exhausted",
+        finishedAt,
+        executor,
+      );
+    });
+    return {
+      status: "permanently_failed",
+      code: "malformed_exhausted",
+      reminderId: claimed.id,
+      bookingId: claimed.bookingId,
+      channel: claimed.type,
+      attempts: claimed.attempts,
+    };
+  }
+
