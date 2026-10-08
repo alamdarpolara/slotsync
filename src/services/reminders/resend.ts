@@ -210,3 +210,14 @@ export function createResendEmailProvider(
         };
       }
 
+      return {
+        ok: false,
+        failure: {
+          reason: "unavailable",
+          code: `http_${status}`,
+          message: `Resend answered with an unavailable status (${status})`,
+        },
+      };
+    },
+  };
+}
