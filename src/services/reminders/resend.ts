@@ -144,3 +144,69 @@ export function createResendEmailProvider(
         },
       });
 
+      let response: TransportResponse;
+      try {
+        response = await transport(httpRequest);
+      } catch (error) {
+        return isTimeoutError(error)
+          ? {
+              ok: false,
+              failure: {
+                reason: "timeout",
+                code: "timeout",
+                message: "Resend did not answer in time",
+              },
+            }
+          : {
+              ok: false,
+              failure: {
+                reason: "unavailable",
+                code: "network_unreachable",
+                message: "Resend could not be reached",
+              },
+            };
+      }
+
+      const { status, body } = response;
+
+      if (status >= 200 && status < 300) {
+        const parsed = readJson(body);
+        const id =
+          typeof parsed?.id === "string" ? parsed.id.trim() : undefined;
+
+        if (!id) {
+          return {
+            ok: false,
+            failure: {
+              reason: "malformed",
+              code: "malformed_response",
+              message: "Resend answered 2xx without a message id",
+            },
+          };
+        }
+
+        return { ok: true, delivery: { providerMessageId: id } };
+      }
+
+      if (status === 429) {
+        return {
+          ok: false,
+          failure: {
+            reason: "rate_limited",
+            code: readResendErrorCode(status, body),
+            message: "Resend rate-limited the reminder request",
+          },
+        };
+      }
+
+      if (status >= 400 && status < 500) {
+        return {
+          ok: false,
+          failure: {
+            reason: "refused",
+            code: readResendErrorCode(status, body),
+            message: `Resend refused the reminder request (${status})`,
+          },
+        };
+      }
+
