@@ -83,3 +83,64 @@ function buildEmailMessage(request: ReminderSendRequest): {
 
   return { subject, text, html };
 }
+
+export type CreateResendEmailProviderOptions = {
+  apiKey?: string;
+  fromEmail?: string;
+  transport?: Transport;
+};
+
+export function createResendEmailProvider(
+  options: CreateResendEmailProviderOptions = {},
+): EmailProvider {
+  const apiKey = options.apiKey ?? env.RESEND_API_KEY;
+  const fromEmail = options.fromEmail ?? env.REMINDER_FROM_EMAIL;
+  const missing: string[] = [];
+
+  if (!apiKey) missing.push("RESEND_API_KEY");
+  if (!fromEmail) missing.push("REMINDER_FROM_EMAIL");
+
+  if (missing.length > 0) {
+    throw new ReminderConfigurationError(
+      `Email reminders are not configured: missing ${missing.join(", ")}`,
+    );
+  }
+
+  const resolvedApiKey = apiKey!;
+  const resolvedFromEmail = fromEmail!;
+  const transport = options.transport ?? fetchTransport;
+
+  return {
+    channel: "email",
+    async sendReminder(
+      request: ReminderSendRequest,
+    ): Promise<ReminderSendResult> {
+      const recipient = request.customerEmail.trim();
+      if (!hasValidEmailRecipient(recipient)) {
+        return {
+          ok: false,
+          failure: {
+            reason: "refused",
+            code: "invalid_recipient",
+            message: "Recipient email address is invalid",
+          },
+        };
+      }
+
+      const content = buildEmailMessage(request);
+      const httpRequest = jsonRequest({
+        url: RESEND_API_URL,
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${resolvedApiKey}`,
+          "idempotency-key": `reminder:${request.reminderId}`,
+        },
+        value: {
+          from: resolvedFromEmail,
+          to: [recipient],
+          subject: content.subject,
+          text: content.text,
+          html: content.html,
+        },
+      });
+
