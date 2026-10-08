@@ -91,3 +91,70 @@ export type ReminderDispatchOutcome =
       bookingId: string;
       channel: ReminderChannelType;
     }
+  | {
+      status: "retryable_failure";
+      reason: ReminderFailureReason;
+      code: string;
+      reminderId: string;
+      bookingId: string;
+      channel: ReminderChannelType;
+      attempts: number;
+    }
+  | {
+      status: "permanently_failed";
+      code: string;
+      reminderId: string;
+      bookingId: string;
+      channel: ReminderChannelType;
+      attempts: number;
+    };
+
+export type ReminderSweepSummary = {
+  attempted: number;
+  sent: number;
+  retryableFailed: number;
+  permanentlyFailed: number;
+  skipped: number;
+  unconfiguredChannels: ReminderChannelType[];
+  outcomes: ReminderDispatchOutcome[];
+};
+
+export type ResolvedReminderChannel =
+  | { ok: true; channel: ReminderChannel }
+  | { ok: false; failure: ReminderFailure };
+
+export function resolveReminderChannel(
+  type: ReminderChannelType,
+  options: ReminderDispatchOptions = {},
+): ResolvedReminderChannel {
+  const injected = options.channels?.[type];
+  if (injected) {
+    return { ok: true, channel: injected };
+  }
+
+  try {
+    if (type === "email") {
+      return {
+        ok: true,
+        channel: createResendEmailProvider({ transport: options.transport }),
+      };
+    }
+
+    return {
+      ok: true,
+      channel: createWhatsAppReminderProvider({ transport: options.transport }),
+    };
+  } catch (error) {
+    if (error instanceof ReminderConfigurationError) {
+      return {
+        ok: false,
+        failure: {
+          reason: "not_configured",
+          code: "not_configured",
+          message: error.message,
+        },
+      };
+    }
+    throw error;
+  }
+}
