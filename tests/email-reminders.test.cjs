@@ -173,3 +173,28 @@ describe("ResendEmailProvider", () => {
 
     const req = sampleRequest();
 
+    for (const scenario of scenarios) {
+      const provider = createResendEmailProvider({
+        apiKey: "re_test_ScenarioKey",
+        fromEmail: "bookings@example.com",
+        transport: scenario.transport,
+      });
+      const result = await provider.sendReminder(req);
+      assert.equal(result.ok, false, scenario.label);
+      assert.equal(
+        result.failure.reason,
+        scenario.expected.reason,
+        scenario.label,
+      );
+      assert.equal(result.failure.code, scenario.expected.code, scenario.label);
+      assert.ok(
+        !String(result.failure.message ?? "").includes("aarav@example.com"),
+        `${scenario.label} must not echo customerEmail`,
+      );
+      assert.ok(
+        !String(result.failure.message ?? "").includes("Aarav"),
+        `${scenario.label} must not echo customerName`,
+      );
+    }
+  });
+});
