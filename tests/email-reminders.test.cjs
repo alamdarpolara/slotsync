@@ -97,3 +97,79 @@ describe("ResendEmailProvider", () => {
     assert.match(payload.text, /2:30 PM – 3:15 PM \(Asia\/Kolkata\)/);
     assert.match(payload.text, new RegExp(BOOKING_ID));
 
+    // HTML escapes customer, business, and service fields so angle brackets/quotes cannot inject tags.
+    assert.ok(payload.html.includes("Aarav &quot;AJ&quot; &lt;Patel&gt;"));
+    assert.ok(payload.html.includes("Studio &lt;North &amp; Co&gt;"));
+    assert.ok(payload.html.includes("Cut &amp; Style"));
+    assert.ok(!payload.html.includes("<Patel>"));
+    assert.ok(!payload.html.includes("<North & Co>"));
+  });
+
+  it("maps 429 to retryable rate_limited, 4xx to permanent refused with safe error slug and no PII, 5xx/network to unavailable, timeout to timeout, and id-less 2xx to malformed", async () => {
+    const scenarios = [
+      {
+        label: "429 rate limit",
+        transport: async () => ({
+          status: 429,
+          body: JSON.stringify({
+            name: "rate_limit_exceeded",
+            message: "Too many emails to aarav@example.com",
+          }),
+        }),
+        expected: { reason: "rate_limited", code: "rate_limit_exceeded" },
+      },
+      {
+        label: "422 validation error with PII in upstream message",
+        transport: async () => ({
+          status: 422,
+          body: JSON.stringify({
+            name: "validation_error",
+            message: "Invalid recipient aarav@example.com for Aarav",
+          }),
+        }),
+        expected: { reason: "refused", code: "validation_error" },
+      },
+      {
+        label: "403 non-JSON body",
+        transport: async () => ({
+          status: 403,
+          body: "Forbidden for aarav@example.com",
+        }),
+        expected: { reason: "refused", code: "http_403" },
+      },
+      {
+        label: "503 server error",
+        transport: async () => ({
+          status: 503,
+          body: "Service Unavailable",
+        }),
+        expected: { reason: "unavailable", code: "http_503" },
+      },
+      {
+        label: "network rejection",
+        transport: async () => {
+          throw new Error("ECONNRESET");
+        },
+        expected: { reason: "unavailable", code: "network_unreachable" },
+      },
+      {
+        label: "AbortSignal timeout",
+        transport: async () => {
+          const err = new Error("timed out");
+          err.name = "TimeoutError";
+          throw err;
+        },
+        expected: { reason: "timeout", code: "timeout" },
+      },
+      {
+        label: "200 without id",
+        transport: async () => ({
+          status: 200,
+          body: JSON.stringify({ ok: true }),
+        }),
+        expected: { reason: "malformed", code: "malformed_response" },
+      },
+    ];
+
+    const req = sampleRequest();
+
