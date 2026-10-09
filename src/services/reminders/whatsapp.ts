@@ -14,3 +14,74 @@ import {
 import { readCustomerPhone } from "@/validation/customer";
 
 import { formatAppointmentWindow } from "./format";
+import {
+  ReminderConfigurationError,
+  type ReminderSendRequest,
+  type ReminderSendResult,
+  type WhatsAppProvider,
+} from "./provider";
+
+// Meta rejects template parameters containing newlines, tabs, or >4 consecutive spaces (#132018).
+function sanitizeTemplateParameter(value: string, fallback: string): string {
+  const collapsed = value
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return collapsed.length > 0 ? collapsed : fallback;
+}
+
+function readWhatsAppMessageId(body: string): string | undefined {
+  const parsed = readJson(body);
+  const messages = parsed?.messages;
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return undefined;
+  }
+
+  const first = messages[0];
+  if (typeof first !== "object" || first === null) {
+    return undefined;
+  }
+
+  const id = (first as { id?: unknown }).id;
+  return typeof id === "string" && id.trim().length > 0 ? id.trim() : undefined;
+}
+
+function readWhatsAppErrorCode(status: number, body: string): string {
+  const parsed = readJson(body);
+  const errorObj = parsed?.error;
+
+  if (typeof errorObj === "object" && errorObj !== null) {
+    const code = (errorObj as { code?: unknown }).code;
+    if (typeof code === "number" && Number.isInteger(code) && code >= 0) {
+      return `graph_${code}`;
+    }
+  }
+
+  return `http_${status}`;
+}
+
+export type CreateWhatsAppReminderProviderOptions = {
+  accessToken?: string;
+  phoneNumberId?: string;
+  templateName?: string;
+  templateLanguage?: string;
+  templateLang?: string;
+  transport?: Transport;
+};
+
+export function createWhatsAppReminderProvider(
+  options: CreateWhatsAppReminderProviderOptions = {},
+): WhatsAppProvider {
+  const accessToken = options.accessToken ?? env.WHATSAPP_ACCESS_TOKEN;
+  const phoneNumberId = options.phoneNumberId ?? env.WHATSAPP_PHONE_NUMBER_ID;
+  const templateName = options.templateName ?? env.WHATSAPP_TEMPLATE_NAME;
+  const templateLanguage =
+    options.templateLanguage ??
+    options.templateLang ??
+    env.WHATSAPP_TEMPLATE_LANGUAGE;
+
+  const missing: string[] = [];
+  if (!accessToken) missing.push("WHATSAPP_ACCESS_TOKEN");
+  if (!phoneNumberId) missing.push("WHATSAPP_PHONE_NUMBER_ID");
+  if (!templateName) missing.push("WHATSAPP_TEMPLATE_NAME");
+  if (!templateLanguage) missing.push("WHATSAPP_TEMPLATE_LANGUAGE");
