@@ -159,3 +159,74 @@ export function createWhatsAppReminderProvider(
                   },
                   {
                     type: "text",
+                    text: sanitizeTemplateParameter(
+                      request.serviceName,
+                      "Appointment",
+                    ),
+                  },
+                  {
+                    type: "text",
+                    text: sanitizeTemplateParameter(
+                      `${window.dateLabel}, ${window.timeRangeLabel} (${window.timezoneLabel})`,
+                      window.dateLabel,
+                    ),
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+
+      let response: TransportResponse;
+      try {
+        response = await transport(httpRequest);
+      } catch (error) {
+        return isTimeoutError(error)
+          ? {
+              ok: false,
+              failure: {
+                reason: "timeout",
+                code: "timeout",
+                message: "WhatsApp Cloud API did not answer in time",
+              },
+            }
+          : {
+              ok: false,
+              failure: {
+                reason: "unavailable",
+                code: "network_unreachable",
+                message: "WhatsApp Cloud API could not be reached",
+              },
+            };
+      }
+
+      const { status, body } = response;
+
+      if (status >= 200 && status < 300) {
+        const providerMessageId = readWhatsAppMessageId(body);
+        if (!providerMessageId) {
+          return {
+            ok: false,
+            failure: {
+              reason: "malformed",
+              code: "malformed_response",
+              message: "WhatsApp Cloud API answered 2xx without a message id",
+            },
+          };
+        }
+
+        return { ok: true, delivery: { providerMessageId } };
+      }
+
+      if (status === 429) {
+        return {
+          ok: false,
+          failure: {
+            reason: "rate_limited",
+            code: readWhatsAppErrorCode(status, body),
+            message: "WhatsApp Cloud API rate-limited the reminder request",
+          },
+        };
+      }
+
