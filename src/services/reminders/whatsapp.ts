@@ -85,3 +85,77 @@ export function createWhatsAppReminderProvider(
   if (!phoneNumberId) missing.push("WHATSAPP_PHONE_NUMBER_ID");
   if (!templateName) missing.push("WHATSAPP_TEMPLATE_NAME");
   if (!templateLanguage) missing.push("WHATSAPP_TEMPLATE_LANGUAGE");
+
+  if (missing.length > 0) {
+    throw new ReminderConfigurationError(
+      `WhatsApp reminders are not configured: missing ${missing.join(", ")}`,
+    );
+  }
+
+  const resolvedToken = accessToken!;
+  const resolvedPhoneId = phoneNumberId!;
+  const resolvedTemplateName = templateName!;
+  const resolvedTemplateLanguage = templateLanguage!;
+  const transport = options.transport ?? fetchTransport;
+  const endpointUrl = `${WHATSAPP_GRAPH_BASE_URL}/${WHATSAPP_GRAPH_API_VERSION}/${encodeURIComponent(resolvedPhoneId)}/messages`;
+
+  return {
+    channel: "whatsapp",
+    async sendReminder(
+      request: ReminderSendRequest,
+    ): Promise<ReminderSendResult> {
+      const normalizedPhone = readCustomerPhone(
+        request.customerPhone,
+        request.businessTimezone,
+      );
+      if (!normalizedPhone.ok) {
+        return {
+          ok: false,
+          failure: {
+            reason: "refused",
+            code: "invalid_recipient",
+            message: "Recipient phone number is not valid E.164",
+          },
+        };
+      }
+
+      const window = formatAppointmentWindow({
+        startsAt: request.startsAt,
+        endsAt: request.endsAt,
+        businessTimezone: request.businessTimezone,
+      });
+
+      const httpRequest = jsonRequest({
+        url: endpointUrl,
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${resolvedToken}`,
+        },
+        value: {
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: normalizedPhone.value,
+          type: "template",
+          template: {
+            name: resolvedTemplateName,
+            language: { code: resolvedTemplateLanguage },
+            components: [
+              {
+                type: "body",
+                parameters: [
+                  {
+                    type: "text",
+                    text: sanitizeTemplateParameter(
+                      request.customerName,
+                      "Customer",
+                    ),
+                  },
+                  {
+                    type: "text",
+                    text: sanitizeTemplateParameter(
+                      request.businessName,
+                      "Business",
+                    ),
+                  },
+                  {
+                    type: "text",
