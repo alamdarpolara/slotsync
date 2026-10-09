@@ -65,3 +65,76 @@ function assertValidSuccess(result) {
     "providerMessageId must be a non-empty string",
   );
 }
+
+function assertValidFailure(result, expectedReason, request) {
+  assert.equal(result.ok, false);
+  assert.equal(result.failure.reason, expectedReason);
+  assert.equal(typeof result.failure.code, "string");
+  assert.ok(
+    result.failure.code.trim().length > 0,
+    "failure.code must be non-empty",
+  );
+  assertNoPiiLeak(result.failure.code, request);
+  assertNoPiiLeak(result.failure.message, request);
+}
+
+function createFakeImplementation(channel) {
+  const fake =
+    channel === "email"
+      ? createFakeEmailProvider()
+      : createFakeReminderChannel({ channel });
+
+  return {
+    label: `fake-${channel}`,
+    channel,
+    provider: fake,
+    failNextWith: (reason) =>
+      fake.failNextWith({
+        reason,
+        code: `scripted_${reason}`,
+        message: `Scripted ${reason} failure`,
+      }),
+    invalidRecipientOverride:
+      channel === "email"
+        ? { customerEmail: "not-an-email" }
+        : { customerPhone: "abc" },
+    dispatchedCount: () => fake.sent.length,
+  };
+}
+
+function createResendImplementation() {
+  const { createResendEmailProvider } = require("@/services/reminders/resend");
+  let nextReason = null;
+  let sentCount = 0;
+  const idsByKey = new Map();
+
+  const transport = async (request) => {
+    const reason = nextReason;
+    nextReason = null;
+
+    if (reason === "timeout") {
+      const error = new Error("aborted");
+      error.name = "TimeoutError";
+      throw error;
+    }
+    if (reason === "rate_limited") {
+      return {
+        status: 429,
+        body: JSON.stringify({
+          name: "rate_limit_exceeded",
+          message: "Too many requests for priya.contract@example.com",
+        }),
+      };
+    }
+    if (reason === "unavailable") {
+      return { status: 503, body: "upstream unavailable" };
+    }
+    if (reason === "malformed") {
+      return { status: 200, body: JSON.stringify({ unexpected: true }) };
+    }
+    if (reason === "refused") {
+      return {
+        status: 422,
+        body: JSON.stringify({
+          name: "validation_error",
+          message: "Invalid to field priya.contract@example.com",
