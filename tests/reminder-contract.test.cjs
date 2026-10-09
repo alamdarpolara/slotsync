@@ -138,3 +138,67 @@ function createResendImplementation() {
         body: JSON.stringify({
           name: "validation_error",
           message: "Invalid to field priya.contract@example.com",
+        }),
+      };
+    }
+
+    const key = request.headers["idempotency-key"];
+    if (key && idsByKey.has(key)) {
+      return {
+        status: 200,
+        body: JSON.stringify({ id: idsByKey.get(key) }),
+      };
+    }
+    sentCount += 1;
+    const id = `re_msg_${sentCount}`;
+    if (key) idsByKey.set(key, id);
+    return { status: 200, body: JSON.stringify({ id }) };
+  };
+
+  const configured = createResendEmailProvider({
+    apiKey: "re_test_ContractKey",
+    fromEmail: "Acceptance Studio <bookings@example.com>",
+    transport,
+  });
+
+  let returnUnconfigured = false;
+
+  return {
+    label: "resend-email",
+    channel: "email",
+    provider: {
+      channel: "email",
+      async sendReminder(request) {
+        if (returnUnconfigured) {
+          returnUnconfigured = false;
+          return {
+            ok: false,
+            failure: {
+              reason: "not_configured",
+              code: "not_configured",
+              message: "Missing RESEND_API_KEY",
+            },
+          };
+        }
+        return configured.sendReminder(request);
+      },
+    },
+    failNextWith(reason) {
+      if (reason === "not_configured") {
+        returnUnconfigured = true;
+      } else {
+        nextReason = reason;
+      }
+    },
+    invalidRecipientOverride: { customerEmail: "invalid-address" },
+    dispatchedCount: () => sentCount,
+  };
+}
+
+function createWhatsAppImplementation() {
+  const {
+    createWhatsAppReminderProvider,
+  } = require("@/services/reminders/whatsapp");
+  let nextReason = null;
+  let sentCount = 0;
+
