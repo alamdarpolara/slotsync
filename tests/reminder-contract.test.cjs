@@ -202,3 +202,61 @@ function createWhatsAppImplementation() {
   let nextReason = null;
   let sentCount = 0;
 
+  const transport = async () => {
+    const reason = nextReason;
+    nextReason = null;
+
+    if (reason === "timeout") {
+      const error = new Error("aborted");
+      error.name = "TimeoutError";
+      throw error;
+    }
+    if (reason === "rate_limited") {
+      return {
+        status: 429,
+        body: JSON.stringify({
+          error: {
+            code: 130429,
+            message: "Rate limit hit for +919876543210",
+          },
+        }),
+      };
+    }
+    if (reason === "unavailable") {
+      return { status: 502, body: "bad gateway" };
+    }
+    if (reason === "malformed") {
+      return { status: 200, body: JSON.stringify({ messages: [] }) };
+    }
+    if (reason === "refused") {
+      return {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: 100,
+            message: "Invalid parameter +919876543210 for Priya Sharma",
+          },
+        }),
+      };
+    }
+
+    sentCount += 1;
+    return {
+      status: 200,
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        messages: [{ id: `wamid.contract_${sentCount}` }],
+      }),
+    };
+  };
+
+  const configured = createWhatsAppReminderProvider({
+    accessToken: "whatsapp_test_contract_token",
+    phoneNumberId: "123456789012345",
+    templateName: "appointment_reminder",
+    templateLang: "en",
+    transport,
+  });
+
+  let returnUnconfigured = false;
+
