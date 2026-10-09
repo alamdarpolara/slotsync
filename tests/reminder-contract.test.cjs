@@ -14,3 +14,54 @@ const {
 const { isRetryableReminderFailure } = require("@/services/reminders/provider");
 
 const ROOT = join(__dirname, "..");
+
+const REMINDER_ID_ONE = "11111111-2222-4333-8444-555555555551";
+const REMINDER_ID_TWO = "11111111-2222-4333-8444-555555555552";
+const BOOKING_ID = "3f2b8c1e-6d4a-4f5b-9c2e-8a1d0e7f6b5c";
+
+const FAILURE_REASONS = [
+  "timeout",
+  "rate_limited",
+  "unavailable",
+  "malformed",
+  "refused",
+  "not_configured",
+];
+
+function sampleRequest(overrides = {}) {
+  return {
+    reminderId: REMINDER_ID_ONE,
+    bookingId: BOOKING_ID,
+    businessName: "Acceptance Studio",
+    businessTimezone: "Asia/Kolkata",
+    serviceName: "Precision Cut",
+    startsAt: new Date("2027-11-15T09:00:00.000Z"),
+    endsAt: new Date("2027-11-15T09:30:00.000Z"),
+    customerName: "Priya Sharma",
+    customerEmail: "priya.contract@example.com",
+    customerPhone: "+919876543210",
+    ...overrides,
+  };
+}
+
+function assertNoPiiLeak(text, request) {
+  if (!text) return;
+  assert.ok(
+    !text.includes(request.customerEmail),
+    "must not leak customerEmail",
+  );
+  assert.ok(
+    !text.includes(request.customerPhone),
+    "must not leak customerPhone",
+  );
+  assert.ok(!text.includes(request.customerName), "must not leak customerName");
+}
+
+function assertValidSuccess(result) {
+  assert.equal(result.ok, true);
+  assert.equal(typeof result.delivery?.providerMessageId, "string");
+  assert.ok(
+    result.delivery.providerMessageId.trim().length > 0,
+    "providerMessageId must be a non-empty string",
+  );
+}
