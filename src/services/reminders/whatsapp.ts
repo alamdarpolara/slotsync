@@ -230,3 +230,25 @@ export function createWhatsAppReminderProvider(
         };
       }
 
+      if (status >= 400 && status < 500) {
+        return {
+          ok: false,
+          failure: {
+            reason: "refused",
+            code: readWhatsAppErrorCode(status, body),
+            message: `WhatsApp Cloud API refused the reminder request (${status})`,
+          },
+        };
+      }
+
+      return {
+        ok: false,
+        failure: {
+          reason: "unavailable",
+          code: `http_${status}`,
+          message: `WhatsApp Cloud API answered with an unavailable status (${status})`,
+        },
+      };
+    },
+  };
+}
