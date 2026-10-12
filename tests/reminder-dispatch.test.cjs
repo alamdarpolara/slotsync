@@ -156,3 +156,78 @@ describe("SKIP LOCKED reminder claim and atomic sent_at dispatch", () => {
     assert.equal(outcome.status, "sent");
     assert.equal(outcome.providerMessageId, "re_msg_committed_1");
 
+    const settled = await reminderById(reminder.id);
+    assert.equal(settled.sentAt?.toISOString(), dueNow.toISOString());
+    assert.equal(settled.providerMessageId, "re_msg_committed_1");
+    assert.equal(settled.claimedAt, null);
+    assert.equal(settled.attempts, 1);
+
+    // Re-dispatching an already-sent row is a pure read no-op.
+    const repeat = await dispatchReminder(reminder.id, {
+      now: dueNow,
+      channels: { email: provider },
+    });
+    assert.equal(repeat.status, "already_sent");
+  });
+
+  it("sweeps only due reminders in scheduled_at order and prevents duplicate sends under concurrent SKIP LOCKED sweeps", async () => {
+    // Warm pool connections so concurrent transactions contend simultaneously.
+    await Promise.all(
+      Array.from({ length: 4 }, (_, i) =>
+        db.transaction((tx) => tx.execute(sql.raw(`select ${i + 1}`))),
+      ),
+    );
+
+    const confirmedAt = new Date("2028-01-15T06:00:00.000Z");
+    const first = await confirmBookingForSlot(
+      new Date("2028-01-17T08:00:00.000Z"),
+      confirmedAt,
+    );
+    const second = await confirmBookingForSlot(
+      new Date("2028-01-17T09:00:00.000Z"),
+      confirmedAt,
+    );
+    const third = await confirmBookingForSlot(
+      new Date("2028-01-17T10:00:00.000Z"),
+      confirmedAt,
+    );
+    // Fourth booking is 2 days later -> not due at sweepNow.
+    const future = await confirmBookingForSlot(
+      new Date("2028-01-19T10:00:00.000Z"),
+      confirmedAt,
+    );
+
+    const sweepNow = new Date("2028-01-16T10:05:00.000Z");
+    const httpCalls = [];
+    const provider = createResendEmailProvider({
+      apiKey: "re_test_ConcurrentSweep",
+      fromEmail: "bookings@example.com",
+      transport: async (req) => {
+        httpCalls.push(req.headers["idempotency-key"]);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return {
+          status: 200,
+          body: JSON.stringify({ id: `re_conc_${httpCalls.length}` }),
+        };
+      },
+    });
+
+    const [sweepA, sweepB] = await Promise.all([
+      sendDueReminders({ now: sweepNow, channels: { email: provider } }),
+      sendDueReminders({ now: sweepNow, channels: { email: provider } }),
+    ]);
+
+    assert.equal(sweepA.sent + sweepB.sent, 3);
+    assert.equal(httpCalls.length, 3);
+    assert.equal(new Set(httpCalls).size, 3);
+
+    for (const due of [first, second, third]) {
+      const row = await reminderById(due.reminder.id);
+      assert.ok(row.sentAt);
+      assert.ok(row.providerMessageId);
+      assert.equal(row.claimedAt, null);
+    }
+
+    const futureRow = await reminderById(future.reminder.id);
+    assert.equal(futureRow.sentAt, null);
+
