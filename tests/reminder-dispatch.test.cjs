@@ -231,3 +231,77 @@ describe("SKIP LOCKED reminder claim and atomic sent_at dispatch", () => {
     const futureRow = await reminderById(future.reminder.id);
     assert.equal(futureRow.sentAt, null);
 
+    // Concurrent direct dispatchReminder(sameId) also lets only one caller claim.
+    const singleDue = await confirmBookingForSlot(
+      new Date("2028-01-17T11:00:00.000Z"),
+      confirmedAt,
+    );
+    let singleCalls = 0;
+    const slowFake = {
+      channel: "email",
+      async sendReminder() {
+        singleCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return {
+          ok: true,
+          delivery: { providerMessageId: "re_single_winner" },
+        };
+      },
+    };
+
+    const singleDueNow = new Date("2028-01-16T11:05:00.000Z");
+    const [one, two] = await Promise.all([
+      dispatchReminder(singleDue.reminder.id, {
+        now: singleDueNow,
+        channels: { email: slowFake },
+      }),
+      dispatchReminder(singleDue.reminder.id, {
+        now: singleDueNow,
+        channels: { email: slowFake },
+      }),
+    ]);
+
+    const statuses = [one.status, two.status].sort();
+    assert.deepEqual(statuses, ["in_progress", "sent"]);
+    assert.equal(singleCalls, 1);
+  });
+
+  it("retries 5xx/429/timeout with the same Idempotency-Key, caps malformed 2xx at REMINDER_MAX_ATTEMPTS, permanently fails 4xx, and reclaims expired leases", async () => {
+    const confirmedAt = new Date("2028-02-01T08:00:00.000Z");
+    const dueNow = new Date("2028-02-02T12:00:00.000Z");
+
+    // 1. Transient 503 -> 429 -> 200 reuses exact Idempotency-Key across sweeps.
+    const transient = await confirmBookingForSlot(
+      new Date("2028-02-03T08:00:00.000Z"),
+      confirmedAt,
+    );
+    const seenKeys = [];
+    const responses = [
+      { status: 503, body: "unavailable" },
+      { status: 429, body: JSON.stringify({ name: "rate_limit_exceeded" }) },
+      { status: 200, body: JSON.stringify({ id: "re_recovered_ok" }) },
+    ];
+    const retryProvider = createResendEmailProvider({
+      apiKey: "re_test_RetryKey",
+      fromEmail: "bookings@example.com",
+      transport: async (req) => {
+        seenKeys.push(req.headers["idempotency-key"]);
+        return responses.shift();
+      },
+    });
+
+    const firstPass = await sendDueReminders({
+      now: dueNow,
+      channels: { email: retryProvider },
+    });
+    assert.equal(firstPass.attempted, 1);
+    assert.equal(firstPass.retryableFailed, 1);
+    assert.equal((await reminderById(transient.reminder.id)).sentAt, null);
+    assert.equal((await reminderById(transient.reminder.id)).claimedAt, null);
+
+    const secondPass = await sendDueReminders({
+      now: new Date(dueNow.getTime() + MINUTE_MS),
+      channels: { email: retryProvider },
+    });
+    assert.equal(secondPass.retryableFailed, 1);
+
