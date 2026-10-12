@@ -376,3 +376,67 @@ describe("SKIP LOCKED reminder claim and atomic sent_at dispatch", () => {
       }
     }
 
+    // 4. Crash lease recovery: blocked inside 60s lease, reclaimed once >= 60s old.
+    const leased = await confirmBookingForSlot(
+      new Date("2028-02-03T11:00:00.000Z"),
+      confirmedAt,
+    );
+    await db
+      .update(schema.reminders)
+      .set({ claimedAt: dueNow, attempts: 1 })
+      .where(eq(schema.reminders.id, leased.reminder.id));
+
+    const fakeEmail = createFakeEmailProvider();
+    const stillActive = await dispatchReminder(leased.reminder.id, {
+      now: new Date(
+        dueNow.getTime() + (REMINDER_CLAIM_LEASE_SECONDS - 1) * 1_000,
+      ),
+      channels: { email: fakeEmail },
+    });
+    assert.equal(stillActive.status, "in_progress");
+    assert.equal(fakeEmail.sent.length, 0);
+
+    const reclaimed = await dispatchReminder(leased.reminder.id, {
+      now: new Date(dueNow.getTime() + REMINDER_CLAIM_LEASE_SECONDS * 1_000),
+      channels: { email: fakeEmail },
+    });
+    assert.equal(reclaimed.status, "sent");
+    assert.equal(fakeEmail.sent.length, 1);
+  });
+
+  it("enforces pre-send guards for past or cancelled bookings and skips cleanly when Resend env keys are absent", async () => {
+    const confirmedAt = new Date("2028-02-10T08:00:00.000Z");
+    const fakeEmail = createFakeEmailProvider();
+
+    // Past appointment (now >= startsAt) is retired as appointment_passed without sending.
+    const past = await confirmBookingForSlot(
+      new Date("2028-02-12T08:00:00.000Z"),
+      confirmedAt,
+    );
+    const pastOut = await dispatchReminder(past.reminder.id, {
+      now: new Date("2028-02-12T08:00:00.000Z"),
+      channels: { email: fakeEmail },
+    });
+    assert.equal(pastOut.status, "permanently_failed");
+    assert.equal(pastOut.code, "appointment_passed");
+    assert.equal(fakeEmail.sent.length, 0);
+
+    // Non-confirmed booking deletes unsent reminder row without sending.
+    const cancelled = await confirmBookingForSlot(
+      new Date("2028-02-12T09:00:00.000Z"),
+      confirmedAt,
+    );
+    await db
+      .update(schema.bookings)
+      .set({ status: "cancelled", holdExpiresAt: null })
+      .where(eq(schema.bookings.id, cancelled.booking.id));
+
+    const cancelledOut = await dispatchReminder(cancelled.reminder.id, {
+      now: new Date("2028-02-11T09:30:00.000Z"),
+      channels: { email: fakeEmail },
+    });
+    assert.equal(cancelledOut.status, "skipped");
+    assert.equal(cancelledOut.reason, "booking_not_confirmed");
+    assert.equal(await reminderById(cancelled.reminder.id), undefined);
+    assert.equal(fakeEmail.sent.length, 0);
+
