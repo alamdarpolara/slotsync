@@ -331,3 +331,58 @@ describe("ReminderChannel contract", () => {
         );
         assertValidSuccess(first);
 
+        const second = await harness.provider.sendReminder(
+          sampleRequest({ reminderId: REMINDER_ID_TWO }),
+        );
+        assertValidSuccess(second);
+        assert.notEqual(
+          first.delivery.providerMessageId,
+          second.delivery.providerMessageId,
+        );
+        assert.equal(harness.dispatchedCount(), 2);
+      });
+
+      it("maps every failure reason without throwing and never echoes customer PII", async () => {
+        const harness = build();
+        const request = sampleRequest();
+
+        for (const reason of FAILURE_REASONS) {
+          harness.failNextWith(reason);
+          const result = await harness.provider.sendReminder(request);
+          assertValidFailure(result, reason, request);
+        }
+      });
+
+      it("refuses a malformed recipient on its own channel without throwing or leaking PII", async () => {
+        const harness = build();
+        const badRequest = sampleRequest(harness.invalidRecipientOverride);
+        const result = await harness.provider.sendReminder(badRequest);
+
+        assertValidFailure(result, "refused", badRequest);
+        assert.equal(harness.dispatchedCount(), 0);
+      });
+    });
+  }
+
+  it("negative controls: contract assertions reject an empty providerMessageId and a PII-leaking failure", async () => {
+    const emptyIdResult = {
+      ok: true,
+      delivery: { providerMessageId: "   " },
+    };
+    assert.throws(() => assertValidSuccess(emptyIdResult), /non-empty string/);
+
+    const request = sampleRequest();
+    const leakyFailure = {
+      ok: false,
+      failure: {
+        reason: "refused",
+        code: "http_422",
+        message: `Rejected recipient ${request.customerEmail}`,
+      },
+    };
+    assert.throws(
+      () => assertValidFailure(leakyFailure, "refused", request),
+      /customerEmail/,
+    );
+  });
+});
