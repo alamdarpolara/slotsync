@@ -305,3 +305,74 @@ describe("SKIP LOCKED reminder claim and atomic sent_at dispatch", () => {
     });
     assert.equal(secondPass.retryableFailed, 1);
 
+    const thirdPass = await sendDueReminders({
+      now: new Date(dueNow.getTime() + 2 * MINUTE_MS),
+      channels: { email: retryProvider },
+    });
+    assert.equal(thirdPass.sent, 1);
+    assert.deepEqual(seenKeys, [
+      `reminder:${transient.reminder.id}`,
+      `reminder:${transient.reminder.id}`,
+      `reminder:${transient.reminder.id}`,
+    ]);
+    assert.equal((await reminderById(transient.reminder.id)).attempts, 3);
+
+    // 2. Permanent 422 failure sets failed_at + failure_code and is never retried.
+    const refused = await confirmBookingForSlot(
+      new Date("2028-02-03T09:00:00.000Z"),
+      confirmedAt,
+    );
+    let refusedCalls = 0;
+    const refusingProvider = createResendEmailProvider({
+      apiKey: "re_test_RefusedKey",
+      fromEmail: "bookings@example.com",
+      transport: async () => {
+        refusedCalls += 1;
+        return {
+          status: 422,
+          body: JSON.stringify({ name: "validation_error" }),
+        };
+      },
+    });
+
+    const permSweep = await sendDueReminders({
+      now: dueNow,
+      channels: { email: refusingProvider },
+    });
+    assert.equal(permSweep.permanentlyFailed, 1);
+    const failedRow = await reminderById(refused.reminder.id);
+    assert.ok(failedRow.failedAt);
+    assert.equal(failedRow.failureCode, "validation_error");
+    assert.equal(failedRow.claimedAt, null);
+
+    const nextPermSweep = await sendDueReminders({
+      now: new Date(dueNow.getTime() + 5 * MINUTE_MS),
+      channels: { email: refusingProvider },
+    });
+    assert.equal(nextPermSweep.attempted, 0);
+    assert.equal(refusedCalls, 1);
+
+    // 3. Malformed 2xx retries until REMINDER_MAX_ATTEMPTS (5), then marks malformed_exhausted.
+    const malformed = await confirmBookingForSlot(
+      new Date("2028-02-03T10:00:00.000Z"),
+      confirmedAt,
+    );
+    const malformedProvider = createResendEmailProvider({
+      apiKey: "re_test_MalformedKey",
+      fromEmail: "bookings@example.com",
+      transport: async () => ({ status: 200, body: "{}" }),
+    });
+
+    for (let attempt = 1; attempt <= REMINDER_MAX_ATTEMPTS; attempt += 1) {
+      const out = await dispatchReminder(malformed.reminder.id, {
+        now: new Date(dueNow.getTime() + attempt * MINUTE_MS),
+        channels: { email: malformedProvider },
+      });
+      if (attempt < REMINDER_MAX_ATTEMPTS) {
+        assert.equal(out.status, "retryable_failure");
+      } else {
+        assert.equal(out.status, "permanently_failed");
+        assert.equal(out.code, "malformed_exhausted");
+      }
+    }
+
