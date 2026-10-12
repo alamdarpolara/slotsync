@@ -440,3 +440,73 @@ describe("SKIP LOCKED reminder claim and atomic sent_at dispatch", () => {
     assert.equal(await reminderById(cancelled.reminder.id), undefined);
     assert.equal(fakeEmail.sent.length, 0);
 
+    // Unconfigured default Resend channel (no env keys in CI) skips without throwing or burning attempts.
+    const unconfigured = await confirmBookingForSlot(
+      new Date("2028-02-12T10:00:00.000Z"),
+      confirmedAt,
+    );
+    const sweepUnconf = await sendDueReminders({
+      now: new Date("2028-02-11T10:30:00.000Z"),
+    });
+    assert.equal(sweepUnconf.attempted, 0);
+    assert.ok(sweepUnconf.unconfiguredChannels.includes("email"));
+
+    const directUnconf = await dispatchReminder(unconfigured.reminder.id, {
+      now: new Date("2028-02-11T10:30:00.000Z"),
+    });
+    assert.equal(directUnconf.status, "skipped");
+    assert.equal(directUnconf.reason, "channel_not_configured");
+    const untouched = await reminderById(unconfigured.reminder.id);
+    assert.equal(untouched.attempts, 0);
+    assert.equal(untouched.claimedAt, null);
+    assert.equal(untouched.failedAt, null);
+  });
+
+  it("dispatches both email and whatsapp channels via the shared sweep engine and isolates per-channel failures", async () => {
+    const confirmedAt = new Date("2028-03-01T08:00:00.000Z");
+    const dueNow = new Date("2028-03-02T10:30:00.000Z");
+
+    const { booking } = await confirmBookingForSlot(
+      new Date("2028-03-03T10:00:00.000Z"),
+      confirmedAt,
+    );
+
+    const emailProvider = createResendEmailProvider({
+      apiKey: "re_test_DualSweepKey",
+      fromEmail: "bookings@example.com",
+      transport: async () => ({
+        status: 200,
+        body: JSON.stringify({ id: "re_dual_msg_101" }),
+      }),
+    });
+    const whatsappProvider = createWhatsAppReminderProvider({
+      accessToken: "whatsapp_test_dual_sweep_token",
+      phoneNumberId: "109876543210123",
+      templateName: "appointment_reminder",
+      templateLanguage: "en",
+      transport: async () => ({
+        status: 200,
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          messages: [{ id: "wamid.dual_msg_202" }],
+        }),
+      }),
+    });
+
+    const bothSweep = await sendDueReminders({
+      now: dueNow,
+      channels: { email: emailProvider, whatsapp: whatsappProvider },
+    });
+    assert.equal(bothSweep.attempted, 2);
+    assert.equal(bothSweep.sent, 2);
+    assert.deepEqual(bothSweep.unconfiguredChannels, []);
+
+    const settledRows = await db
+      .select()
+      .from(schema.reminders)
+      .where(eq(schema.reminders.bookingId, booking.id));
+    const settledEmail = settledRows.find((r) => r.type === "email");
+    const settledWa = settledRows.find((r) => r.type === "whatsapp");
+    assert.equal(settledEmail.providerMessageId, "re_dual_msg_101");
+    assert.equal(settledWa.providerMessageId, "wamid.dual_msg_202");
+
