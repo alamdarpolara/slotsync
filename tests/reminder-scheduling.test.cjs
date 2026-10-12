@@ -89,3 +89,67 @@ describe("confirmation reminder scheduling and cancellation cleanup", () => {
     return { booking, payment, orderId };
   }
 
+  async function remindersFor(bookingId) {
+    return db
+      .select()
+      .from(schema.reminders)
+      .where(eq(schema.reminders.bookingId, bookingId));
+  }
+
+  it("computes scheduled_at at starts_at - 24h when >=24h out, starts_at - 60m when 60m..24h out, and null when <60m out", () => {
+    const startsAt = new Date("2027-12-01T12:00:00.000Z");
+
+    assert.equal(
+      computeReminderScheduledAt(
+        startsAt,
+        new Date(startsAt.getTime() - 48 * HOUR_MS),
+      )?.toISOString(),
+      new Date(
+        startsAt.getTime() - REMINDER_LEAD_MINUTES * MINUTE_MS,
+      ).toISOString(),
+    );
+
+    // Exact 24h boundary schedules at startsAt - 24h (== confirmedAt).
+    assert.equal(
+      computeReminderScheduledAt(
+        startsAt,
+        new Date(startsAt.getTime() - 24 * HOUR_MS),
+      )?.toISOString(),
+      new Date(startsAt.getTime() - 24 * HOUR_MS).toISOString(),
+    );
+
+    // Between 60m and 24h schedules at startsAt - 60m.
+    assert.equal(
+      computeReminderScheduledAt(
+        startsAt,
+        new Date(startsAt.getTime() - 3 * HOUR_MS),
+      )?.toISOString(),
+      new Date(
+        startsAt.getTime() - REMINDER_MIN_LEAD_MINUTES * MINUTE_MS,
+      ).toISOString(),
+    );
+
+    // Exact 60m boundary schedules at startsAt - 60m (== confirmedAt).
+    assert.equal(
+      computeReminderScheduledAt(
+        startsAt,
+        new Date(startsAt.getTime() - 60 * MINUTE_MS),
+      )?.toISOString(),
+      new Date(startsAt.getTime() - 60 * MINUTE_MS).toISOString(),
+    );
+
+    // Strictly under 60m skips scheduling.
+    assert.equal(
+      computeReminderScheduledAt(
+        startsAt,
+        new Date(startsAt.getTime() - (60 * MINUTE_MS - 1)),
+      ),
+      null,
+    );
+  });
+
+  it("schedules an email reminder in the confirmPayment transaction and stays idempotent on webhook replays", async () => {
+    const startsAt = new Date("2027-12-10T10:00:00.000Z");
+    const confirmedAt = new Date("2027-12-08T10:00:00.000Z");
+    const { booking, orderId } = await seedPendingWithOrder({ startsAt });
+
