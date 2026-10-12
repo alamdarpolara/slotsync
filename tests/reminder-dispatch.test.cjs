@@ -510,3 +510,42 @@ describe("SKIP LOCKED reminder claim and atomic sent_at dispatch", () => {
     assert.equal(settledEmail.providerMessageId, "re_dual_msg_101");
     assert.equal(settledWa.providerMessageId, "wamid.dual_msg_202");
 
+    // Re-running is a 0-attempt no-op across both channels.
+    const secondSweep = await sendDueReminders({
+      now: dueNow,
+      channels: { email: emailProvider, whatsapp: whatsappProvider },
+    });
+    assert.equal(secondSweep.attempted, 0);
+    assert.equal(secondSweep.sent, 0);
+
+    // Independent channel failure isolation: email succeeds while whatsapp permanently fails.
+    const secondBooking = await confirmBookingForSlot(
+      new Date("2028-03-03T09:00:00.000Z"),
+      confirmedAt,
+    );
+    const fakeEmail = createFakeEmailProvider();
+    const fakeWa = createFakeWhatsAppProvider();
+    fakeWa.failNextWith({
+      reason: "refused",
+      code: "graph_132000",
+      message: "Template parameter count mismatch",
+    });
+
+    const mixedSweep = await sendDueReminders({
+      now: dueNow,
+      channels: { email: fakeEmail, whatsapp: fakeWa },
+    });
+    assert.equal(mixedSweep.sent, 1);
+    assert.equal(mixedSweep.permanentlyFailed, 1);
+
+    const mixedRows = await db
+      .select()
+      .from(schema.reminders)
+      .where(eq(schema.reminders.bookingId, secondBooking.booking.id));
+    const mixedEmail = mixedRows.find((r) => r.type === "email");
+    const mixedWa = mixedRows.find((r) => r.type === "whatsapp");
+    assert.ok(mixedEmail.sentAt);
+    assert.equal(mixedWa.sentAt, null);
+    assert.equal(mixedWa.failureCode, "graph_132000");
+  });
+});
