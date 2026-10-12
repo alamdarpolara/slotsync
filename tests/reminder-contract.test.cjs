@@ -260,3 +260,74 @@ function createWhatsAppImplementation() {
 
   let returnUnconfigured = false;
 
+  return {
+    label: "whatsapp-cloud",
+    channel: "whatsapp",
+    provider: {
+      channel: "whatsapp",
+      async sendReminder(request) {
+        if (returnUnconfigured) {
+          returnUnconfigured = false;
+          return {
+            ok: false,
+            failure: {
+              reason: "not_configured",
+              code: "not_configured",
+              message: "Missing WHATSAPP_ACCESS_TOKEN",
+            },
+          };
+        }
+        return configured.sendReminder(request);
+      },
+    },
+    failNextWith(reason) {
+      if (reason === "not_configured") {
+        returnUnconfigured = true;
+      } else {
+        nextReason = reason;
+      }
+    },
+    invalidRecipientOverride: { customerPhone: "not-a-phone" },
+    dispatchedCount: () => sentCount,
+  };
+}
+
+function enrolledImplementations() {
+  const list = [
+    () => createFakeImplementation("email"),
+    () => createFakeImplementation("whatsapp"),
+  ];
+
+  if (existsSync(join(ROOT, "src/services/reminders/resend.ts"))) {
+    list.push(() => createResendImplementation());
+  }
+  if (existsSync(join(ROOT, "src/services/reminders/whatsapp.ts"))) {
+    list.push(() => createWhatsAppImplementation());
+  }
+
+  return list;
+}
+
+describe("ReminderChannel contract", () => {
+  it("classifies retryable vs permanent reminder failure reasons unambiguously", () => {
+    assert.equal(isRetryableReminderFailure("timeout"), true);
+    assert.equal(isRetryableReminderFailure("rate_limited"), true);
+    assert.equal(isRetryableReminderFailure("unavailable"), true);
+    assert.equal(isRetryableReminderFailure("malformed"), true);
+    assert.equal(isRetryableReminderFailure("refused"), false);
+    assert.equal(isRetryableReminderFailure("not_configured"), false);
+  });
+
+  for (const build of enrolledImplementations()) {
+    const probe = build();
+
+    describe(`implementation: ${probe.label}`, () => {
+      it("delivers a valid reminder with a non-empty providerMessageId and distinct ids per reminder", async () => {
+        const harness = build();
+        assert.equal(harness.provider.channel, harness.channel);
+
+        const first = await harness.provider.sendReminder(
+          sampleRequest({ reminderId: REMINDER_ID_ONE }),
+        );
+        assertValidSuccess(first);
+
