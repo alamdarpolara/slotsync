@@ -422,3 +422,18 @@ describe("confirmation reminder scheduling and cancellation cleanup", () => {
       })
       .where(eq(schema.reminders.id, emailRow.id));
 
+    const cancelled = await cancelConfirmedBooking(
+      { bookingId: seeded.booking.id },
+      {
+        now: new Date("2027-12-19T10:05:00.000Z"),
+        resolveProvider: () => ({ ok: true, provider: fakePayments }),
+      },
+    );
+    assert.equal(cancelled.ok, true);
+
+    const remaining = await remindersFor(seeded.booking.id);
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].type, "email");
+    assert.equal(remaining[0].providerMessageId, "re_dual_sent_1");
+  });
+});
