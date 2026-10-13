@@ -1,0 +1,4 @@
+ALTER TABLE "payments" ADD COLUMN "attention_flagged_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "payments" ADD COLUMN "attention_reason" text;--> statement-breakpoint
+CREATE INDEX "payments_stuck_created_sweep_idx" ON "payments" USING btree ("created_at") WHERE "payments"."status" = 'created' AND "payments"."attention_flagged_at" IS NULL;--> statement-breakpoint
+ALTER TABLE "payments" ADD CONSTRAINT "payments_attention_invariant" CHECK ((("payments"."attention_flagged_at" IS NULL) = ("payments"."attention_reason" IS NULL)) AND ("payments"."attention_flagged_at" IS NULL OR "payments"."status" = 'created'));
