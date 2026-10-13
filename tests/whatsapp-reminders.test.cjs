@@ -112,3 +112,75 @@ describe("WhatsAppReminderProvider (Meta Graph v26.0)", () => {
     );
     assert.equal(req.headers["content-type"], "application/json");
 
+    const payload = readJson(req.body);
+    assert.equal(payload.messaging_product, "whatsapp");
+    assert.equal(payload.recipient_type, "individual");
+    assert.equal(payload.to, "+919876543210");
+    assert.equal(payload.type, "template");
+    assert.equal(payload.template.name, "appointment_reminder");
+    assert.deepEqual(payload.template.language, { code: "en_US" });
+    assert.equal(payload.template.components.length, 1);
+    assert.equal(payload.template.components[0].type, "body");
+    assert.deepEqual(payload.template.components[0].parameters, [
+      { type: "text", text: "Rohan Mehta" },
+      { type: "text", text: "Studio South" },
+      { type: "text", text: "Beard Trim" },
+      {
+        type: "text",
+        text: "Mon, Nov 15, 2027, 2:30 PM – 3:00 PM (Asia/Kolkata)",
+      },
+    ]);
+  });
+
+  it("refuses invalid phones before calling Transport and maps Graph 429/4xx/5xx/timeout/malformed without echoing PII", async () => {
+    let calls = 0;
+    const provider = createWhatsAppReminderProvider({
+      accessToken: "whatsapp_test_bearer_token_02",
+      phoneNumberId: "109876543210123",
+      templateName: "appointment_reminder",
+      templateLanguage: "en",
+      transport: async () => {
+        calls += 1;
+        return { status: 200, body: "{}" };
+      },
+    });
+
+    const invalidPhone = await provider.sendReminder(
+      sampleRequest({ customerPhone: "0000000000" }),
+    );
+    assert.equal(invalidPhone.ok, false);
+    assert.equal(invalidPhone.failure.reason, "refused");
+    assert.equal(invalidPhone.failure.code, "invalid_recipient");
+    assert.ok(!String(invalidPhone.failure.message).includes("0000000000"));
+    assert.equal(calls, 0);
+
+    const scenarios = [
+      {
+        label: "429 Graph rate limit",
+        transport: async () => ({
+          status: 429,
+          body: JSON.stringify({
+            error: {
+              message: "Rate limit hit for +919876543210",
+              code: 130429,
+            },
+          }),
+        }),
+        expected: { reason: "rate_limited", code: "graph_130429" },
+      },
+      {
+        label:
+          "400 template param mismatch (#132000) with PII in upstream error",
+        transport: async () => ({
+          status: 400,
+          body: JSON.stringify({
+            error: {
+              message:
+                "(#132000) Number of parameters does not match for Rohan Mehta +919876543210",
+              code: 132000,
+            },
+          }),
+        }),
+        expected: { reason: "refused", code: "graph_132000" },
+      },
+      {
