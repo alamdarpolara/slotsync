@@ -153,3 +153,72 @@ describe("confirmation reminder scheduling and cancellation cleanup", () => {
     const confirmedAt = new Date("2027-12-08T10:00:00.000Z");
     const { booking, orderId } = await seedPendingWithOrder({ startsAt });
 
+    const outcome = await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_sched_confirm_1",
+        eventType: "payment.captured",
+        orderId,
+        paymentId: "pay_sched_1",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: confirmedAt },
+    );
+    assert.deepEqual(outcome, { status: "confirmed" });
+
+    const rows = await remindersFor(booking.id);
+    const emailRows = rows.filter((row) => row.type === "email");
+    assert.equal(emailRows.length, 1);
+    assert.equal(
+      emailRows[0].scheduledAt.toISOString(),
+      "2027-12-09T10:00:00.000Z",
+    );
+    assert.equal(emailRows[0].sentAt, null);
+    assert.equal(emailRows[0].attempts, 0);
+
+    // Exact event replay and distinct-event already_confirmed both leave a single email row.
+    const replay = await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_sched_confirm_1",
+        eventType: "payment.captured",
+        orderId,
+        paymentId: "pay_sched_1",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: confirmedAt },
+    );
+    assert.deepEqual(replay, { status: "replay" });
+
+    const secondDelivery = await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_sched_confirm_2",
+        eventType: "payment.captured",
+        orderId,
+        paymentId: "pay_sched_1",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: confirmedAt },
+    );
+    assert.deepEqual(secondDelivery, {
+      status: "ignored",
+      reason: "already_confirmed",
+    });
+
+    const afterReplays = await remindersFor(booking.id);
+    assert.equal(afterReplays.filter((row) => row.type === "email").length, 1);
+  });
+
+  it("schedules at starts_at - 60m for short-notice (>=60m) confirmations and skips scheduling when confirmed <60m out or refused", async () => {
+    const shortStartsAt = new Date("2027-12-12T10:00:00.000Z");
+    const shortConfirmedAt = new Date("2027-12-12T07:00:00.000Z");
+    const shortNotice = await seedPendingWithOrder({ startsAt: shortStartsAt });
+
+    await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_short_notice",
