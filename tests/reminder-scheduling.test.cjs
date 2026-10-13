@@ -288,3 +288,65 @@ describe("confirmation reminder scheduling and cancellation cleanup", () => {
     const first = await seedPendingWithOrder({ startsAt: startsOne });
     await confirmPayment(
       {
+        provider: "razorpay",
+        eventId: "evt_cancel_unsent",
+        eventType: "payment.captured",
+        orderId: first.orderId,
+        paymentId: "pay_cancel_unsent",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: new Date("2027-12-13T10:00:00.000Z") },
+    );
+    assert.ok((await remindersFor(first.booking.id)).length >= 1);
+
+    const cancelledOne = await cancelConfirmedBooking(
+      { bookingId: first.booking.id },
+      {
+        now: new Date("2027-12-13T12:00:00.000Z"),
+        resolveProvider: () => ({ ok: true, provider: fakePayments }),
+      },
+    );
+    assert.equal(cancelledOne.ok, true);
+    assert.deepEqual(await remindersFor(first.booking.id), []);
+
+    // Case 2: already-sent reminder is preserved as an immutable audit record on owner cancellation.
+    const startsTwo = new Date("2027-12-16T10:00:00.000Z");
+    const second = await seedPendingWithOrder({ startsAt: startsTwo });
+    await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_cancel_sent",
+        eventType: "payment.captured",
+        orderId: second.orderId,
+        paymentId: "pay_cancel_sent",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: new Date("2027-12-14T10:00:00.000Z") },
+    );
+    const sentTimestamp = new Date("2027-12-15T10:00:05.000Z");
+    await db
+      .update(schema.reminders)
+      .set({
+        sentAt: sentTimestamp,
+        providerMessageId: "re_already_sent_audit",
+        claimedAt: null,
+        attempts: 1,
+      })
+      .where(eq(schema.reminders.bookingId, second.booking.id));
+
+    const cancelledTwo = await cancelConfirmedBooking(
+      { bookingId: second.booking.id },
+      {
+        now: new Date("2027-12-15T11:00:00.000Z"),
+        resolveProvider: () => ({ ok: true, provider: fakePayments }),
+      },
+    );
+    assert.equal(cancelledTwo.ok, true);
+    const preserved = (await remindersFor(second.booking.id)).filter(
+      (row) => row.type === "email",
+    );
+    assert.equal(preserved.length, 1);
+    assert.equal(preserved[0].providerMessageId, "re_already_sent_audit");
+
