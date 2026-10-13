@@ -184,3 +184,54 @@ describe("WhatsAppReminderProvider (Meta Graph v26.0)", () => {
         expected: { reason: "refused", code: "graph_132000" },
       },
       {
+        label: "502 gateway error",
+        transport: async () => ({ status: 502, body: "Bad Gateway" }),
+        expected: { reason: "unavailable", code: "http_502" },
+      },
+      {
+        label: "timeout",
+        transport: async () => {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          throw err;
+        },
+        expected: { reason: "timeout", code: "timeout" },
+      },
+      {
+        label: "200 with empty messages array",
+        transport: async () => ({
+          status: 200,
+          body: JSON.stringify({ messaging_product: "whatsapp", messages: [] }),
+        }),
+        expected: { reason: "malformed", code: "malformed_response" },
+      },
+    ];
+
+    const req = sampleRequest();
+    for (const scenario of scenarios) {
+      const p = createWhatsAppReminderProvider({
+        accessToken: "whatsapp_test_bearer_token_03",
+        phoneNumberId: "109876543210123",
+        templateName: "appointment_reminder",
+        templateLanguage: "en",
+        transport: scenario.transport,
+      });
+      const res = await p.sendReminder(req);
+      assert.equal(res.ok, false, scenario.label);
+      assert.equal(
+        res.failure.reason,
+        scenario.expected.reason,
+        scenario.label,
+      );
+      assert.equal(res.failure.code, scenario.expected.code, scenario.label);
+      assert.ok(
+        !String(res.failure.message ?? "").includes("+919876543210"),
+        scenario.label,
+      );
+      assert.ok(
+        !String(res.failure.message ?? "").includes("Rohan"),
+        scenario.label,
+      );
+    }
+  });
+});
