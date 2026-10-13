@@ -64,3 +64,51 @@ describe("WhatsAppReminderProvider (Meta Graph v26.0)", () => {
       (error) =>
         error instanceof ReminderConfigurationError &&
         !error.message.includes(secretToken) &&
+        error.message.includes("WHATSAPP_PHONE_NUMBER_ID"),
+    );
+  });
+
+  it("posts a Graph v26.0 template message with Bearer auth, E.164 recipient, sanitized 4-parameter body, and business-TZ time", async () => {
+    const captured = [];
+    const provider = createWhatsAppReminderProvider({
+      accessToken: "whatsapp_test_bearer_token_01",
+      phoneNumberId: "109876543210123",
+      templateName: "appointment_reminder",
+      templateLanguage: "en_US",
+      transport: async (req) => {
+        captured.push(req);
+        return {
+          status: 200,
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            contacts: [{ input: "+919876543210", wa_id: "919876543210" }],
+            messages: [{ id: "wamid.HBgMOTE5ODc2NTQzMjEwFQIAERgS" }],
+          }),
+        };
+      },
+    });
+
+    // Also verifies national number normalization in Asia/Kolkata (`09876543210` -> `+919876543210`).
+    const result = await provider.sendReminder(
+      sampleRequest({ customerPhone: "09876543210" }),
+    );
+    assert.deepEqual(result, {
+      ok: true,
+      delivery: {
+        providerMessageId: "wamid.HBgMOTE5ODc2NTQzMjEwFQIAERgS",
+      },
+    });
+
+    assert.equal(captured.length, 1);
+    const [req] = captured;
+    assert.equal(req.method, "POST");
+    assert.equal(
+      req.url,
+      `${WHATSAPP_GRAPH_BASE_URL}/${WHATSAPP_GRAPH_API_VERSION}/109876543210123/messages`,
+    );
+    assert.equal(
+      req.headers.authorization,
+      "Bearer whatsapp_test_bearer_token_01",
+    );
+    assert.equal(req.headers["content-type"], "application/json");
+
