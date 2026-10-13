@@ -350,3 +350,75 @@ describe("confirmation reminder scheduling and cancellation cleanup", () => {
     assert.equal(preserved.length, 1);
     assert.equal(preserved[0].providerMessageId, "re_already_sent_audit");
 
+    // Case 3: out-of-band provider refund webhook also deletes unsent reminders.
+    const startsThree = new Date("2027-12-17T10:00:00.000Z");
+    const third = await seedPendingWithOrder({ startsAt: startsThree });
+    await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_oob_confirm",
+        eventType: "payment.captured",
+        orderId: third.orderId,
+        paymentId: "pay_oob_refund",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: new Date("2027-12-15T10:00:00.000Z") },
+    );
+    assert.ok((await remindersFor(third.booking.id)).length >= 1);
+
+    const oob = await reconcileRefundWebhook(
+      {
+        provider: "razorpay",
+        eventId: "evt_oob_refunded",
+        eventType: "refund.processed",
+        kind: "refunded",
+        paymentId: "pay_oob_refund",
+        refundId: "rfnd_oob_1",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: new Date("2027-12-15T12:00:00.000Z") },
+    );
+    assert.deepEqual(oob, { status: "refunded" });
+    assert.deepEqual(await remindersFor(third.booking.id), []);
+  });
+
+  it("schedules both email and whatsapp rows on confirmation and deletes only unsent channels on cancel", async () => {
+    const fakePayments = createFakeProvider({ name: "razorpay" });
+    const startsAt = new Date("2027-12-20T10:00:00.000Z");
+    const confirmedAt = new Date("2027-12-18T10:00:00.000Z");
+    const seeded = await seedPendingWithOrder({ startsAt });
+
+    const outcome = await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_dual_schedule_1",
+        eventType: "payment.captured",
+        orderId: seeded.orderId,
+        paymentId: "pay_dual_schedule_1",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: confirmedAt },
+    );
+    assert.deepEqual(outcome, { status: "confirmed" });
+
+    const rows = await remindersFor(seeded.booking.id);
+    assert.deepEqual(rows.map((row) => row.type).sort(), ["email", "whatsapp"]);
+    for (const row of rows) {
+      assert.equal(row.scheduledAt.toISOString(), "2027-12-19T10:00:00.000Z");
+      assert.equal(row.sentAt, null);
+    }
+
+    // Mark email as already sent while whatsapp remains unsent, then cancel.
+    const emailRow = rows.find((row) => row.type === "email");
+    await db
+      .update(schema.reminders)
+      .set({
+        sentAt: new Date("2027-12-19T10:00:02.000Z"),
+        providerMessageId: "re_dual_sent_1",
+        attempts: 1,
+      })
+      .where(eq(schema.reminders.id, emailRow.id));
+
