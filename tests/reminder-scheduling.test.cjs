@@ -222,3 +222,69 @@ describe("confirmation reminder scheduling and cancellation cleanup", () => {
       {
         provider: "razorpay",
         eventId: "evt_short_notice",
+        eventType: "payment.captured",
+        orderId: shortNotice.orderId,
+        paymentId: "pay_short_notice",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: shortConfirmedAt },
+    );
+    const shortRows = (await remindersFor(shortNotice.booking.id)).filter(
+      (row) => row.type === "email",
+    );
+    assert.equal(shortRows.length, 1);
+    assert.equal(
+      shortRows[0].scheduledAt.toISOString(),
+      "2027-12-12T09:00:00.000Z",
+    );
+
+    const urgentStartsAt = new Date("2027-12-12T14:00:00.000Z");
+    const urgentConfirmedAt = new Date("2027-12-12T13:30:00.000Z");
+    const urgent = await seedPendingWithOrder({ startsAt: urgentStartsAt });
+
+    const urgentOutcome = await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_urgent_notice",
+        eventType: "payment.captured",
+        orderId: urgent.orderId,
+        paymentId: "pay_urgent_notice",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: urgentConfirmedAt },
+    );
+    assert.deepEqual(urgentOutcome, { status: "confirmed" });
+    assert.deepEqual(await remindersFor(urgent.booking.id), []);
+
+    // Refused mismatch and late capture on expired hold schedule zero reminders.
+    const expiredStartsAt = new Date("2027-12-13T10:00:00.000Z");
+    const expired = await seedPendingWithOrder({
+      startsAt: expiredStartsAt,
+      status: "expired",
+    });
+    const lateOutcome = await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_late_capture",
+        eventType: "payment.captured",
+        orderId: expired.orderId,
+        paymentId: "pay_late_capture",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: new Date("2027-12-11T10:00:00.000Z") },
+    );
+    assert.deepEqual(lateOutcome, { status: "refund_required" });
+    assert.deepEqual(await remindersFor(expired.booking.id), []);
+  });
+
+  it("deletes unsent reminder rows on cancellation or refund webhook while preserving already-sent audit rows", async () => {
+    const fakePayments = createFakeProvider({ name: "razorpay" });
+
+    // Case 1: unsent reminder is deleted when cancelConfirmedBooking runs.
+    const startsOne = new Date("2027-12-15T10:00:00.000Z");
+    const first = await seedPendingWithOrder({ startsAt: startsOne });
+    await confirmPayment(
+      {
