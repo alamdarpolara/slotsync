@@ -89,3 +89,57 @@ export type ScheduledSweepReport = {
   webhooksAndRefunds: WebhookRetrySweepSummary & { acquiredLock: boolean };
   paymentReconciliation: StuckPaymentSweepSummary & { acquiredLock: boolean };
 };
+
+export function serializeJobLogRecord(record: JobLogRecord): string {
+  const { level, event, timestamp, ...rest } = record;
+  return formatStructuredLog(level, event, rest, new Date(timestamp));
+}
+
+async function timedSweep<T>(
+  sweep: JobSweepName,
+  now: Date,
+  log: ((record: JobLogRecord) => void) | undefined,
+  run: () => Promise<T>,
+  countsOf: (value: T) => Record<string, number | boolean>,
+): Promise<T> {
+  const started = Date.now();
+  try {
+    const value = await run();
+    log?.({
+      level: "info",
+      event: "job.sweep.completed",
+      sweep,
+      timestamp: now.toISOString(),
+      durationMs: Math.max(0, Date.now() - started),
+      counts: countsOf(value),
+    });
+    return value;
+  } catch (error) {
+    log?.({
+      level: "error",
+      event: "job.sweep.failed",
+      sweep,
+      timestamp: now.toISOString(),
+      durationMs: Math.max(0, Date.now() - started),
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    throw error;
+  }
+}
+
+export async function runHoldExpirySweep(
+  options: Pick<ScheduledSweepOptions, "now" | "log"> = {},
+): Promise<HoldSweepSummary> {
+  const now = options.now ?? new Date();
+  return timedSweep(
+    "holds",
+    now,
+    options.log,
+    () => tryExpireStaleHoldsWithAdvisoryLock(now),
+    (summary) => ({
+      acquiredLock: summary.acquiredLock,
+      expiredCount: summary.expiredCount,
+    }),
+  );
+}
+
