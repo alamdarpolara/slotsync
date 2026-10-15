@@ -138,3 +138,64 @@ export async function flagStuckCreatedPayments(
       p.booking_id,
       p.provider,
       p.provider_order_id,
+      p.attention_reason,
+      p.created_at,
+      p.attention_flagged_at
+  `);
+
+  return (result.rows as Record<string, unknown>[]).map((row) => ({
+    paymentId: String(row.payment_id),
+    bookingId: String(row.booking_id),
+    provider: row.provider as FlaggedStuckPayment["provider"],
+    hasProviderOrder: typeof row.provider_order_id === "string",
+    reason: row.attention_reason as PaymentAttentionReason,
+    createdAt: new Date(row.created_at as string | Date),
+    flaggedAt: new Date(row.attention_flagged_at as string | Date),
+  }));
+}
+
+// Retire anomalous webhook_events rows left with processed_at IS NULL past UNPROCESSED_WEBHOOK_AGE_MS.
+export async function flagStrandedWebhookEvents(
+  options: {
+    now: Date;
+    createdBefore: Date;
+    limit: number;
+  },
+  executor: DbExecutor = getDb(),
+): Promise<FlaggedStrandedWebhook[]> {
+  const { now, createdBefore, limit } = options;
+
+  const result = await executor.execute(sql`
+    WITH candidate AS (
+      SELECT ${webhookEvents.id}
+      FROM ${webhookEvents}
+      WHERE ${webhookEvents.processedAt} IS NULL
+        AND ${webhookEvents.createdAt} <= ${createdBefore}
+      ORDER BY ${webhookEvents.createdAt} ASC, ${webhookEvents.id} ASC
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE ${webhookEvents} AS w
+    SET outcome = 'refused',
+        refusal = 'unprocessed_stranded',
+        processed_at = ${now}
+    FROM candidate
+    WHERE w.id = candidate.id
+    RETURNING
+      w.id AS webhook_event_id,
+      w.provider,
+      w.event_type,
+      w.booking_id,
+      w.created_at,
+      w.processed_at
+  `);
+
+  return (result.rows as Record<string, unknown>[]).map((row) => ({
+    webhookEventId: String(row.webhook_event_id),
+    provider: row.provider as FlaggedStrandedWebhook["provider"],
+    eventType: String(row.event_type),
+    bookingId: typeof row.booking_id === "string" ? row.booking_id : null,
+    createdAt: new Date(row.created_at as string | Date),
+    processedAt: new Date(row.processed_at as string | Date),
+  }));
+}
