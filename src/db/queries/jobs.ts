@@ -78,3 +78,63 @@ export async function withSweepAdvisoryLock<T>(
       return { acquiredLock: false };
     }
 
+    const value = await work();
+    return { acquiredLock: true, value };
+  } finally {
+    if (acquired) {
+      try {
+        await client.query("SELECT pg_advisory_unlock($1, $2)", [
+          HOLD_SWEEP_ADVISORY_LOCK_NAMESPACE,
+          lockKey,
+        ]);
+      } catch {
+        unlockFailed = true;
+      }
+    }
+    // Destroy the connection if unlocking failed so a session lock can never remain pooled.
+    client.release(unlockFailed);
+  }
+}
+
+// Flag stuck status='created' payments past the 30-minute Checkout window whose hold has ended.
+// Never confirms bookings and never transitions payment status away from 'created'.
+export async function flagStuckCreatedPayments(
+  options: {
+    now: Date;
+    createdBefore: Date;
+    limit: number;
+  },
+  executor: DbExecutor = getDb(),
+): Promise<FlaggedStuckPayment[]> {
+  const { now, createdBefore, limit } = options;
+
+  const result = await executor.execute(sql`
+    WITH candidate AS (
+      SELECT p.id
+      FROM ${payments} AS p
+      INNER JOIN ${bookings} AS b ON b.id = p.booking_id
+      WHERE p.status = 'created'
+        AND p.attention_flagged_at IS NULL
+        AND p.created_at <= ${createdBefore}
+        AND (
+          b.status IN ('expired', 'cancelled')
+          OR (b.status = 'pending' AND b.hold_expires_at <= ${now})
+        )
+      ORDER BY p.created_at ASC, p.id ASC
+      LIMIT ${limit}
+      FOR UPDATE OF p SKIP LOCKED
+    )
+    UPDATE ${payments} AS p
+    SET attention_flagged_at = ${now},
+        attention_reason = CASE
+          WHEN p.provider_order_id IS NULL THEN 'hold_ended_order_unclaimed'
+          ELSE 'hold_ended_order_unpaid'
+        END,
+        updated_at = ${now}
+    FROM candidate
+    WHERE p.id = candidate.id
+    RETURNING
+      p.id AS payment_id,
+      p.booking_id,
+      p.provider,
+      p.provider_order_id,
