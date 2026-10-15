@@ -143,3 +143,50 @@ export async function runHoldExpirySweep(
   );
 }
 
+export async function runReminderDispatchSweep(
+  options: ScheduledSweepOptions = {},
+): Promise<ReminderSweepSummary & { acquiredLock: boolean }> {
+  const now = options.now ?? new Date();
+  return timedSweep(
+    "reminders",
+    now,
+    options.log,
+    async () => {
+      const locked = await withSweepAdvisoryLock(
+        REMINDER_SWEEP_ADVISORY_LOCK_KEY,
+        () =>
+          sendDueReminders({
+            now,
+            limit: options.limit,
+            transport: options.transport,
+            channels: options.channels,
+          }),
+      );
+
+      if (!locked.acquiredLock) {
+        return {
+          acquiredLock: false,
+          attempted: 0,
+          sent: 0,
+          retryableFailed: 0,
+          permanentlyFailed: 0,
+          skipped: 0,
+          unconfiguredChannels: [],
+          outcomes: [],
+        };
+      }
+
+      return { ...locked.value, acquiredLock: true };
+    },
+    (summary) => ({
+      acquiredLock: summary.acquiredLock,
+      attempted: summary.attempted,
+      sent: summary.sent,
+      retryableFailed: summary.retryableFailed,
+      permanentlyFailed: summary.permanentlyFailed,
+      skipped: summary.skipped,
+      unconfiguredCount: summary.unconfiguredChannels.length,
+    }),
+  );
+}
+
