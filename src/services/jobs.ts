@@ -190,3 +190,63 @@ export async function runReminderDispatchSweep(
   );
 }
 
+export async function runWebhookAndRefundSweep(
+  options: ScheduledSweepOptions = {},
+): Promise<WebhookRetrySweepSummary & { acquiredLock: boolean }> {
+  const now = options.now ?? new Date();
+  return timedSweep(
+    "webhooks_and_refunds",
+    now,
+    options.log,
+    async () => {
+      const locked = await withSweepAdvisoryLock(
+        REFUND_SWEEP_ADVISORY_LOCK_KEY,
+        () =>
+          sweepWebhookRetries({
+            now,
+            limit: options.limit,
+            strandedWebhookLimit: options.limit,
+            transport: options.transport,
+            onStrandedWebhook: (entry: FlaggedStrandedWebhook) => {
+              options.log?.({
+                level: "warn",
+                event: "job.webhook.stranded",
+                timestamp: now.toISOString(),
+                webhookEventId: entry.webhookEventId,
+                provider: entry.provider,
+                eventType: entry.eventType,
+                bookingId: entry.bookingId,
+              });
+            },
+          }),
+      );
+
+      if (!locked.acquiredLock) {
+        return {
+          acquiredLock: false,
+          refunds: {
+            attempted: 0,
+            refunded: 0,
+            pending: 0,
+            inProgress: 0,
+            failed: 0,
+            outcomes: [],
+          },
+          strandedWebhooksFlagged: 0,
+          strandedWebhooks: [],
+        };
+      }
+
+      return { ...locked.value, acquiredLock: true };
+    },
+    (summary) => ({
+      acquiredLock: summary.acquiredLock,
+      refundsAttempted: summary.refunds.attempted,
+      refunded: summary.refunds.refunded,
+      refundsPending: summary.refunds.pending,
+      refundsFailed: summary.refunds.failed,
+      strandedWebhooksFlagged: summary.strandedWebhooksFlagged,
+    }),
+  );
+}
+
