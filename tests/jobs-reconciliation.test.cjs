@@ -300,3 +300,48 @@ describe("stuck-created payment reconciliation and webhook/refund retry sweeps",
       })
       .returning();
 
+    const script = createRazorpayScript();
+    const flaggedWebhooks = [];
+
+    const firstSweep = await sweepWebhookRetries({
+      now,
+      transport: script.transport,
+      onStrandedWebhook: (entry) => flaggedWebhooks.push(entry),
+    });
+
+    assert.equal(firstSweep.refunds.attempted, 1);
+    assert.equal(firstSweep.refunds.refunded, 1);
+    assert.equal(firstSweep.strandedWebhooksFlagged, 1);
+    assert.equal(flaggedWebhooks.length, 1);
+    assert.equal(flaggedWebhooks[0].webhookEventId, strandedWebhook.id);
+
+    const [settledPayment] = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.id, refundable.id));
+    assert.equal(settledPayment.status, "refunded");
+    assert.equal(settledPayment.refundRequired, false);
+
+    const [retiredWebhook] = await db
+      .select()
+      .from(schema.webhookEvents)
+      .where(eq(schema.webhookEvents.id, strandedWebhook.id));
+    assert.equal(retiredWebhook.outcome, "refused");
+    assert.equal(retiredWebhook.refusal, "unprocessed_stranded");
+    assert.equal(retiredWebhook.processedAt?.toISOString(), now.toISOString());
+
+    const [untouchedFresh] = await db
+      .select()
+      .from(schema.webhookEvents)
+      .where(eq(schema.webhookEvents.id, freshWebhook.id));
+    assert.equal(untouchedFresh.processedAt, null);
+
+    // Second pass is an idempotent no-op.
+    const secondSweep = await sweepWebhookRetries({
+      now,
+      transport: script.transport,
+    });
+    assert.equal(secondSweep.refunds.attempted, 0);
+    assert.equal(secondSweep.strandedWebhooksFlagged, 0);
+  });
+});
