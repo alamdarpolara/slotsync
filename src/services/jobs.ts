@@ -361,3 +361,62 @@ export function startScheduler(
   ): void {
     let busy = false;
 
+    const tick = (): void => {
+      if (stopped || busy) return;
+      busy = true;
+      const promise = (async () => {
+        try {
+          await task(clock());
+        } catch {
+          // Logged by timedSweep without PII; keep the scheduler loop alive.
+        } finally {
+          busy = false;
+        }
+      })();
+      activeRuns.add(promise);
+      void promise.finally(() => {
+        activeRuns.delete(promise);
+      });
+    };
+
+    if (options.runImmediately !== false) {
+      tick();
+    }
+
+    const timer = setInterval(tick, intervalMs);
+    // Allow clean Node exit when nothing else keeps the event loop open unless running in scripts/run-jobs.mjs.
+    timer.unref?.();
+    timers.push(timer);
+  }
+
+  const baseOptions = {
+    limit: options.limit,
+    transport: options.transport,
+    channels: options.channels,
+    log: options.log,
+  };
+
+  scheduleLoop(intervals.holdExpiryMs, (now) =>
+    runHoldExpirySweep({ ...baseOptions, now }),
+  );
+  scheduleLoop(intervals.reminderDispatchMs, (now) =>
+    runReminderDispatchSweep({ ...baseOptions, now }),
+  );
+  scheduleLoop(intervals.webhookRefundMs, (now) =>
+    runWebhookAndRefundSweep({ ...baseOptions, now }),
+  );
+  scheduleLoop(intervals.paymentReconciliationMs, (now) =>
+    runPaymentReconciliationSweep({ ...baseOptions, now }),
+  );
+
+  return {
+    async stop(): Promise<void> {
+      stopped = true;
+      for (const timer of timers) {
+        clearInterval(timer);
+      }
+      timers.length = 0;
+      await Promise.allSettled([...activeRuns]);
+    },
+  };
+}
