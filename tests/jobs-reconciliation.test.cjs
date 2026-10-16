@@ -86,3 +86,76 @@ describe("stuck-created payment reconciliation and webhook/refund retry sweeps",
       .values({
         bookingId: expiredBooking.id,
         provider: "razorpay",
+        providerOrderId: "order_stuck_unpaid_1",
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+        createdAt: new Date(now.getTime() - STUCK_CREATED_PAYMENT_AGE_MS),
+      })
+      .returning();
+
+    // 2. Cancelled hold + unclaimed payment (provider_order_id IS NULL) > 30m old -> hold_ended_order_unclaimed.
+    const cancelledBooking = await makeBooking({ status: "cancelled" });
+    const [unclaimedOrder] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: cancelledBooking.id,
+        provider: "stripe",
+        providerOrderId: null,
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+        createdAt: new Date(
+          now.getTime() - STUCK_CREATED_PAYMENT_AGE_MS - 5 * MINUTE_MS,
+        ),
+      })
+      .returning();
+
+    // 3. Pending hold whose hold_expires_at has already passed + created_at >= 30m old -> also flagged.
+    const lapsedPending = await makeBooking({
+      status: "pending",
+      holdExpiresAt: new Date(now.getTime() - 20 * MINUTE_MS),
+    });
+    const [lapsedPayment] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: lapsedPending.id,
+        provider: "stripe",
+        providerOrderId: "cs_test_lapsed_1",
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+        createdAt: new Date(now.getTime() - STUCK_CREATED_PAYMENT_AGE_MS),
+      })
+      .returning();
+
+    // 4. Expired 10m hold whose Checkout Session is only 29m59s old -> MUST NOT be flagged yet!
+    const withinCheckoutFloor = await makeBooking({ status: "expired" });
+    const [youngPayment] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: withinCheckoutFloor.id,
+        provider: "stripe",
+        providerOrderId: "cs_test_young_1",
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+        createdAt: new Date(
+          now.getTime() - (STUCK_CREATED_PAYMENT_AGE_MS - 1_000),
+        ),
+      })
+      .returning();
+
+    // 5. Still-live pending hold -> MUST NOT be flagged.
+    const livePending = await makeBooking({
+      status: "pending",
+      holdExpiresAt: new Date(now.getTime() + 5 * MINUTE_MS),
+    });
+    await db.insert(schema.payments).values({
+      bookingId: livePending.id,
+      provider: "razorpay",
+      providerOrderId: "order_live_hold_1",
+      amount: service.price,
+      currency: service.currency,
+      status: "created",
+      createdAt: new Date(now.getTime() - 60 * MINUTE_MS),
