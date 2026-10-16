@@ -316,3 +316,48 @@ export async function runScheduledSweeps(
     paymentReconciliation,
   };
 }
+
+export type SchedulerIntervals = {
+  holdExpiryMs?: number;
+  reminderDispatchMs?: number;
+  webhookRefundMs?: number;
+  paymentReconciliationMs?: number;
+};
+
+export type StartSchedulerOptions = Omit<ScheduledSweepOptions, "now"> & {
+  clock?: () => Date;
+  intervals?: SchedulerIntervals;
+  runImmediately?: boolean;
+};
+
+export type SchedulerHandle = {
+  stop(): Promise<void>;
+};
+
+export function startScheduler(
+  options: StartSchedulerOptions = {},
+): SchedulerHandle {
+  const clock = options.clock ?? (() => new Date());
+  const intervals = {
+    holdExpiryMs:
+      options.intervals?.holdExpiryMs ?? HOLD_EXPIRY_SWEEP_INTERVAL_MS,
+    reminderDispatchMs:
+      options.intervals?.reminderDispatchMs ??
+      REMINDER_DISPATCH_SWEEP_INTERVAL_MS,
+    webhookRefundMs:
+      options.intervals?.webhookRefundMs ?? WEBHOOK_REFUND_SWEEP_INTERVAL_MS,
+    paymentReconciliationMs:
+      options.intervals?.paymentReconciliationMs ??
+      PAYMENT_RECONCILIATION_SWEEP_INTERVAL_MS,
+  };
+
+  let stopped = false;
+  const timers: ReturnType<typeof setInterval>[] = [];
+  const activeRuns = new Set<Promise<void>>();
+
+  function scheduleLoop(
+    intervalMs: number,
+    task: (now: Date) => Promise<unknown>,
+  ): void {
+    let busy = false;
+
