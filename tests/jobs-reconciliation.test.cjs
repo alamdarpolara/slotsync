@@ -225,3 +225,78 @@ describe("stuck-created payment reconciliation and webhook/refund retry sweeps",
       ),
     );
 
+    const now = new Date("2028-05-02T12:00:00.000Z");
+    for (let i = 0; i < 4; i += 1) {
+      const b = await makeBooking({ status: "expired" });
+      await db.insert(schema.payments).values({
+        bookingId: b.id,
+        provider: "razorpay",
+        providerOrderId: `order_conc_recon_${i}`,
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+        createdAt: new Date(
+          now.getTime() - STUCK_CREATED_PAYMENT_AGE_MS - i * 1_000,
+        ),
+      });
+    }
+
+    const [runA, runB] = await Promise.all([
+      sweepStuckCreatedPayments({ now }),
+      sweepStuckCreatedPayments({ now }),
+    ]);
+
+    assert.equal(runA.flaggedCount + runB.flaggedCount, 4);
+    const seenIds = [
+      ...runA.flagged.map((f) => f.paymentId),
+      ...runB.flagged.map((f) => f.paymentId),
+    ];
+    assert.equal(new Set(seenIds).size, 4);
+  });
+
+  it("retries required refunds and retires stranded unprocessed webhook_events rows without touching recent ones", async () => {
+    const now = new Date("2028-05-03T12:00:00.000Z");
+
+    // Seed a cancelled booking with captured + refund_required=true payment.
+    const cancelled = await makeBooking({ status: "cancelled" });
+    const [refundable] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: cancelled.id,
+        provider: "razorpay",
+        providerOrderId: "order_retry_refund_1",
+        providerPaymentId: "pay_retry_refund_1",
+        amount: service.price,
+        currency: service.currency,
+        status: "captured",
+        refundRequired: true,
+      })
+      .returning();
+
+    // Seed one stranded unprocessed webhook (>=60s old) and one fresh (<60s old) unprocessed webhook.
+    const [strandedWebhook] = await db
+      .insert(schema.webhookEvents)
+      .values({
+        provider: "razorpay",
+        providerEventId: "evt_stranded_old_1",
+        eventType: "payment.captured",
+        outcome: "ignored",
+        processedAt: null,
+        createdAt: new Date(now.getTime() - UNPROCESSED_WEBHOOK_AGE_MS),
+      })
+      .returning();
+
+    const [freshWebhook] = await db
+      .insert(schema.webhookEvents)
+      .values({
+        provider: "razorpay",
+        providerEventId: "evt_fresh_inflight_1",
+        eventType: "payment.captured",
+        outcome: "ignored",
+        processedAt: null,
+        createdAt: new Date(
+          now.getTime() - (UNPROCESSED_WEBHOOK_AGE_MS - 1_000),
+        ),
+      })
+      .returning();
+
