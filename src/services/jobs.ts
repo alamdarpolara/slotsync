@@ -420,3 +420,78 @@ export function startScheduler(
     },
   };
 }
+
+const IN_APP_SCHEDULER_SYMBOL = Symbol.for("slotsync.inAppSchedulerHandle");
+
+type GlobalWithScheduler = typeof globalThis & {
+  [IN_APP_SCHEDULER_SYMBOL]?: SchedulerHandle;
+};
+
+function defaultStructuredSink(record: JobLogRecord): void {
+  const { level, event, timestamp, ...rest } = record;
+  const line = formatStructuredLog(level, event, rest, new Date(timestamp));
+  if (level === "error") {
+    loggerSink("error", line);
+  } else if (level === "warn") {
+    loggerSink("warn", line);
+  } else {
+    loggerSink("info", line);
+  }
+}
+
+import { logger } from "@/lib/logger";
+
+function loggerSink(level: JobLogRecord["level"], line: string): void {
+  // Parse fields already scrubbed or emit structured event via logger so src/lib/logger.ts remains sole console caller.
+  const parsed = JSON.parse(line) as {
+    event: string;
+    timestamp?: string;
+    level?: string;
+    [key: string]: unknown;
+  };
+  const { event, ...fields } = parsed;
+  delete fields.timestamp;
+  delete fields.level;
+  if (level === "error") {
+    logger.error(event, fields);
+  } else if (level === "warn") {
+    logger.warn(event, fields);
+  } else {
+    logger.info(event, fields);
+  }
+}
+
+// Starts the in-process scheduler at most once per Node.js process, surviving hot-reload calls.
+export function ensureInAppSchedulerStarted(
+  options: StartSchedulerOptions = {},
+): { started: boolean; handle: SchedulerHandle } {
+  const store = globalThis as GlobalWithScheduler;
+  const existing = store[IN_APP_SCHEDULER_SYMBOL];
+
+  if (existing !== undefined) {
+    return { started: false, handle: existing };
+  }
+
+  const handle = startScheduler({
+    log: defaultStructuredSink,
+    ...options,
+  });
+  store[IN_APP_SCHEDULER_SYMBOL] = handle;
+
+  return { started: true, handle };
+}
+
+export function isInAppSchedulerRunning(): boolean {
+  return (
+    (globalThis as GlobalWithScheduler)[IN_APP_SCHEDULER_SYMBOL] !== undefined
+  );
+}
+
+export async function resetInAppScheduler(): Promise<void> {
+  const store = globalThis as GlobalWithScheduler;
+  const existing = store[IN_APP_SCHEDULER_SYMBOL];
+  store[IN_APP_SCHEDULER_SYMBOL] = undefined;
+  if (existing !== undefined) {
+    await existing.stop();
+  }
+}
