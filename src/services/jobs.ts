@@ -250,3 +250,69 @@ export async function runWebhookAndRefundSweep(
   );
 }
 
+export async function runPaymentReconciliationSweep(
+  options: ScheduledSweepOptions = {},
+): Promise<StuckPaymentSweepSummary & { acquiredLock: boolean }> {
+  const now = options.now ?? new Date();
+  return timedSweep(
+    "payment_reconciliation",
+    now,
+    options.log,
+    async () => {
+      const locked = await withSweepAdvisoryLock(
+        RECONCILIATION_SWEEP_ADVISORY_LOCK_KEY,
+        () =>
+          sweepStuckCreatedPayments({
+            now,
+            limit: options.limit,
+            onAttention: (entry: FlaggedStuckPayment) => {
+              options.log?.({
+                level: "warn",
+                event: "job.payment.attention_flagged",
+                timestamp: now.toISOString(),
+                paymentId: entry.paymentId,
+                bookingId: entry.bookingId,
+                provider: entry.provider,
+                hasProviderOrder: entry.hasProviderOrder,
+                reason: entry.reason,
+              });
+            },
+          }),
+      );
+
+      if (!locked.acquiredLock) {
+        return {
+          acquiredLock: false,
+          flaggedCount: 0,
+          unpaidOrderCount: 0,
+          unclaimedOrderCount: 0,
+          flagged: [],
+        };
+      }
+
+      return { ...locked.value, acquiredLock: true };
+    },
+    (summary) => ({
+      acquiredLock: summary.acquiredLock,
+      flaggedCount: summary.flaggedCount,
+      unpaidOrderCount: summary.unpaidOrderCount,
+      unclaimedOrderCount: summary.unclaimedOrderCount,
+    }),
+  );
+}
+
+export async function runScheduledSweeps(
+  options: ScheduledSweepOptions = {},
+): Promise<ScheduledSweepReport> {
+  const holds = await runHoldExpirySweep(options);
+  const reminders = await runReminderDispatchSweep(options);
+  const webhooksAndRefunds = await runWebhookAndRefundSweep(options);
+  const paymentReconciliation = await runPaymentReconciliationSweep(options);
+
+  return {
+    holds,
+    reminders,
+    webhooksAndRefunds,
+    paymentReconciliation,
+  };
+}
