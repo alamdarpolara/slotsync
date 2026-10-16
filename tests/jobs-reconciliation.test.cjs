@@ -159,3 +159,69 @@ describe("stuck-created payment reconciliation and webhook/refund retry sweeps",
       currency: service.currency,
       status: "created",
       createdAt: new Date(now.getTime() - 60 * MINUTE_MS),
+    });
+
+    const attentionEvents = [];
+    const summary = await sweepStuckCreatedPayments({
+      now,
+      onAttention: (entry) => attentionEvents.push(entry),
+    });
+
+    assert.equal(summary.flaggedCount, 3);
+    assert.equal(summary.unpaidOrderCount, 2);
+    assert.equal(summary.unclaimedOrderCount, 1);
+    assert.equal(attentionEvents.length, 3);
+
+    // Zero PII in attention records.
+    const serialized = JSON.stringify(attentionEvents);
+    assert.ok(!serialized.includes("Secret Customer Name"));
+    assert.ok(!serialized.includes("secret.customer@example.com"));
+    assert.ok(!serialized.includes("+919876543210"));
+
+    // Verify DB rows: flagged rows keep status='created', bookings NEVER become 'confirmed', zero reminders!
+    const [afterUnpaid] = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.id, unpaidOrder.id));
+    assert.equal(afterUnpaid.status, "created");
+    assert.equal(afterUnpaid.attentionReason, "hold_ended_order_unpaid");
+    assert.equal(
+      afterUnpaid.attentionFlaggedAt?.toISOString(),
+      now.toISOString(),
+    );
+
+    const [afterUnclaimed] = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.id, unclaimedOrder.id));
+    assert.equal(afterUnclaimed.status, "created");
+    assert.equal(afterUnclaimed.attentionReason, "hold_ended_order_unclaimed");
+
+    const [afterLapsed] = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.id, lapsedPayment.id));
+    assert.equal(afterLapsed.attentionReason, "hold_ended_order_unpaid");
+
+    const [afterYoung] = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.id, youngPayment.id));
+    assert.equal(afterYoung.attentionFlaggedAt, null);
+
+    const allBookings = await db.select().from(schema.bookings);
+    assert.ok(allBookings.every((b) => b.status !== "confirmed"));
+    assert.equal((await db.select().from(schema.reminders)).length, 0);
+
+    // Second immediate run is a 0-write no-op.
+    const secondPass = await sweepStuckCreatedPayments({ now });
+    assert.equal(secondPass.flaggedCount, 0);
+  });
+
+  it("prevents duplicate flagging under concurrent SKIP LOCKED reconciliation sweeps", async () => {
+    await Promise.all(
+      Array.from({ length: 4 }, (_, i) =>
+        db.transaction((tx) => tx.execute(sql.raw(`select ${i + 1}`))),
+      ),
+    );
+
