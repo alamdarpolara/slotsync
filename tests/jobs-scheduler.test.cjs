@@ -64,3 +64,63 @@ describe("unified scheduled jobs runner and multi-instance concurrency", () => {
     await close();
   });
 
+  async function nextSlotBooking({ status, startsAt, holdExpiresAt }) {
+    seq += 1;
+    const start =
+      startsAt ??
+      new Date(Date.UTC(2028, 6, 10, 6, 0, 0) + seq * 60 * MINUTE_MS);
+    const endsAt = new Date(start.getTime() + 30 * MINUTE_MS);
+    return addBooking({
+      serviceId: service.id,
+      startsAt: start,
+      endsAt,
+      status,
+      ...(holdExpiresAt ? { holdExpiresAt } : {}),
+      customer: {
+        name: "Confidential Name",
+        email: "confidential.pii@example.com",
+        phone: "+919876543210",
+      },
+    });
+  }
+
+  it("executes all four sweeps in one pass, emits PII-free structured logs, and is a 0-write no-op on immediate repeat", async () => {
+    const now = new Date("2028-06-10T12:00:00.000Z");
+
+    // 1. Stale hold due for expiry.
+    const staleHold = await nextSlotBooking({
+      status: "pending",
+      holdExpiresAt: new Date(now.getTime() - 5 * MINUTE_MS),
+    });
+
+    // 2. Confirmed booking whose email + whatsapp reminders are due at `now`.
+    const confirmedBooking = await nextSlotBooking({
+      status: "pending",
+      startsAt: new Date(now.getTime() + 20 * HOUR_MS),
+      holdExpiresAt: new Date(now.getTime() - 2 * HOUR_MS),
+    });
+    seq += 1;
+    const orderId = `order_sched_full_${seq}`;
+    await db.insert(schema.payments).values({
+      bookingId: confirmedBooking.id,
+      provider: "razorpay",
+      providerOrderId: orderId,
+      amount: service.price,
+      currency: service.currency,
+      status: "created",
+    });
+    await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: `evt_sched_full_${seq}`,
+        eventType: "payment.captured",
+        orderId,
+        paymentId: `pay_sched_full_${seq}`,
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: new Date(now.getTime() - 25 * HOUR_MS) },
+    );
+    // Move scheduled_at to `now - 1m` so both channels are due at `now`.
+    await db
+      .update(schema.reminders)
