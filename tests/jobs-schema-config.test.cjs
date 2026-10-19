@@ -83,3 +83,58 @@ describe("scheduled jobs config and migration 0016 on payments", () => {
     assert.equal(HOLD_SWEEP_ADVISORY_LOCK_NAMESPACE, 710_401);
     assert.equal(HOLD_SWEEP_ADVISORY_LOCK_KEY, 1);
 
+    const source = readSource(join(ROOT, "src/config/jobs.ts"));
+    assert.ok(
+      source.includes("export const STUCK_CREATED_PAYMENT_AGE_MS = 1_800_000;"),
+    );
+    assert.ok(source.includes("export const JOBS_SWEEP_BATCH_LIMIT = 50;"));
+  });
+
+  it("adds migration 0016 without rewriting 0014 or 0015 and enforces payments_attention_invariant in PostgreSQL", async () => {
+    const files = readdirSync(join(ROOT, "drizzle"))
+      .filter((name) => name.endsWith(".sql"))
+      .sort();
+
+    assert.equal(files[14], "0014_awesome_surge.sql");
+    assert.equal(files[15], "0015_funny_serpent_society.sql");
+    assert.match(files[16], /^0016_.*\.sql$/);
+
+    const booking = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2028-04-10T10:00:00.000Z"),
+      endsAt: new Date("2028-04-10T10:30:00.000Z"),
+      status: "expired",
+    });
+
+    const flaggedAt = new Date("2028-04-10T09:00:00.000Z");
+
+    // Valid attention-flagged created row succeeds.
+    const [validRow] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: booking.id,
+        provider: "razorpay",
+        providerOrderId: "order_jobs_valid_1",
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+        attentionFlaggedAt: flaggedAt,
+        attentionReason: "hold_ended_order_unpaid",
+      })
+      .returning();
+    assert.equal(validRow.attentionReason, "hold_ended_order_unpaid");
+    await db.delete(schema.payments);
+
+    const badRows = [
+      {
+        label: "attention_flagged_at without attention_reason",
+        values: {
+          status: "created",
+          attentionFlaggedAt: flaggedAt,
+          attentionReason: null,
+        },
+      },
+      {
+        label: "attention_reason without attention_flagged_at",
+        values: {
+          status: "created",
