@@ -243,3 +243,75 @@ describe("unified scheduled jobs runner and multi-instance concurrency", () => {
       holdExpiresAt: new Date(now.getTime() - 2 * MINUTE_MS),
     });
 
+    // 2 confirmed bookings -> 4 due reminders (2 email + 2 whatsapp)
+    for (let i = 0; i < 2; i += 1) {
+      const b = await nextSlotBooking({
+        status: "pending",
+        startsAt: new Date(now.getTime() + (18 + i) * HOUR_MS),
+        holdExpiresAt: new Date(now.getTime() + 10 * MINUTE_MS),
+      });
+      seq += 1;
+      const oid = `order_conc_jobs_${seq}`;
+      await db.insert(schema.payments).values({
+        bookingId: b.id,
+        provider: "razorpay",
+        providerOrderId: oid,
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+      });
+      await confirmPayment(
+        {
+          provider: "razorpay",
+          eventId: `evt_conc_jobs_${seq}`,
+          eventType: "payment.captured",
+          orderId: oid,
+          paymentId: `pay_conc_jobs_${seq}`,
+          amount: service.price,
+          currency: service.currency,
+        },
+        { now: new Date(now.getTime() - 20 * HOUR_MS) },
+      );
+      await db
+        .update(schema.reminders)
+        .set({ scheduledAt: new Date(now.getTime() - MINUTE_MS) })
+        .where(eq(schema.reminders.bookingId, b.id));
+    }
+
+    // 2 required refunds + 2 stranded webhooks + 2 stuck created payments
+    for (let i = 0; i < 2; i += 1) {
+      const cancelled = await nextSlotBooking({ status: "cancelled" });
+      await db.insert(schema.payments).values({
+        bookingId: cancelled.id,
+        provider: "razorpay",
+        providerOrderId: `order_conc_ref_${i}`,
+        providerPaymentId: `pay_conc_ref_${i}`,
+        amount: service.price,
+        currency: service.currency,
+        status: "captured",
+        refundRequired: true,
+      });
+
+      await db.insert(schema.webhookEvents).values({
+        provider: "razorpay",
+        providerEventId: `evt_conc_stranded_${i}`,
+        eventType: "payment.captured",
+        outcome: "ignored",
+        processedAt: null,
+        createdAt: new Date(now.getTime() - UNPROCESSED_WEBHOOK_AGE_MS - 5_000),
+      });
+
+      const expired = await nextSlotBooking({ status: "expired" });
+      await db.insert(schema.payments).values({
+        bookingId: expired.id,
+        provider: "razorpay",
+        providerOrderId: `order_conc_stuck_${i}`,
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+        createdAt: new Date(
+          now.getTime() - STUCK_CREATED_PAYMENT_AGE_MS - 5_000,
+        ),
+      });
+    }
+
