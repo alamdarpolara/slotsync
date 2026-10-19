@@ -138,3 +138,67 @@ describe("scheduled jobs config and migration 0016 on payments", () => {
         label: "attention_reason without attention_flagged_at",
         values: {
           status: "created",
+          attentionFlaggedAt: null,
+          attentionReason: "hold_ended_order_unpaid",
+        },
+      },
+      {
+        label: "attention_flagged_at on captured row",
+        values: {
+          status: "captured",
+          providerOrderId: "order_jobs_bad_cap",
+          providerPaymentId: "pay_jobs_bad_cap",
+          attentionFlaggedAt: flaggedAt,
+          attentionReason: "hold_ended_order_unpaid",
+        },
+      },
+      {
+        label: "attention_flagged_at on failed row",
+        values: {
+          status: "failed",
+          attentionFlaggedAt: flaggedAt,
+          attentionReason: "hold_ended_order_unclaimed",
+        },
+      },
+    ];
+
+    for (const entry of badRows) {
+      await assert.rejects(
+        () =>
+          db.insert(schema.payments).values({
+            bookingId: booking.id,
+            provider: "razorpay",
+            amount: service.price,
+            currency: service.currency,
+            ...entry.values,
+          }),
+        (error) =>
+          pgCodeOf(error) === "23514" &&
+          pgConstraintOf(error) === "payments_attention_invariant",
+        entry.label,
+      );
+    }
+  });
+
+  it("clears attention_flagged_at and attention_reason when a flagged created payment later captures or fails", async () => {
+    const expiredBooking = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2028-04-12T10:00:00.000Z"),
+      endsAt: new Date("2028-04-12T10:30:00.000Z"),
+      status: "expired",
+    });
+
+    const [flaggedOrder] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: expiredBooking.id,
+        provider: "razorpay",
+        providerOrderId: "order_late_after_flag",
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+        attentionFlaggedAt: new Date("2028-04-12T08:00:00.000Z"),
+        attentionReason: "hold_ended_order_unpaid",
+      })
+      .returning();
+
