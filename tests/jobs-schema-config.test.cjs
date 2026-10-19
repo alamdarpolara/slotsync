@@ -202,3 +202,54 @@ describe("scheduled jobs config and migration 0016 on payments", () => {
       })
       .returning();
 
+    // Very late capture on expired hold transitions created -> captured (refund_required=true) and clears attention columns.
+    const lateCapture = await confirmPayment(
+      {
+        provider: "razorpay",
+        eventId: "evt_late_after_flag",
+        eventType: "payment.captured",
+        orderId: "order_late_after_flag",
+        paymentId: "pay_late_after_flag",
+        amount: service.price,
+        currency: service.currency,
+      },
+      { now: new Date("2028-04-12T08:05:00.000Z") },
+    );
+    assert.deepEqual(lateCapture, { status: "refund_required" });
+
+    const [afterCapture] = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.id, flaggedOrder.id));
+    assert.equal(afterCapture.status, "captured");
+    assert.equal(afterCapture.refundRequired, true);
+    assert.equal(afterCapture.attentionFlaggedAt, null);
+    assert.equal(afterCapture.attentionReason, null);
+
+    // Unclaimed row transitioning created -> failed via failPaymentClaim also clears attention columns.
+    const secondBooking = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2028-04-12T11:00:00.000Z"),
+      endsAt: new Date("2028-04-12T11:30:00.000Z"),
+      status: "expired",
+    });
+    const [unclaimedFlagged] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: secondBooking.id,
+        provider: "razorpay",
+        providerOrderId: null,
+        amount: service.price,
+        currency: service.currency,
+        status: "created",
+        attentionFlaggedAt: new Date("2028-04-12T08:00:00.000Z"),
+        attentionReason: "hold_ended_order_unclaimed",
+      })
+      .returning();
+
+    const failed = await failPaymentClaim(unclaimedFlagged.id);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.attentionFlaggedAt, null);
+    assert.equal(failed.attentionReason, null);
+  });
+});
