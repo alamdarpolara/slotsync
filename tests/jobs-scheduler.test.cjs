@@ -191,3 +191,55 @@ describe("unified scheduled jobs runner and multi-instance concurrency", () => {
       .where(eq(schema.bookings.id, expiredBooking.id));
     assert.equal(afterStuckBooking.status, "expired");
 
+    // Structured logs cover all 4 sweeps + warnings and contain ZERO customer PII.
+    const completedSweeps = logs
+      .filter((r) => r.event === "job.sweep.completed")
+      .map((r) => r.sweep)
+      .sort();
+    assert.deepEqual(completedSweeps, [
+      "holds",
+      "payment_reconciliation",
+      "reminders",
+      "webhooks_and_refunds",
+    ]);
+    const serializedLogs = JSON.stringify(logs);
+    assert.ok(!serializedLogs.includes("Confidential Name"));
+    assert.ok(!serializedLogs.includes("confidential.pii@example.com"));
+    assert.ok(!serializedLogs.includes("+919876543210"));
+
+    // Immediate second pass is a complete 0-effect no-op across all 4 sweeps.
+    const second = await runScheduledSweeps({
+      now,
+      transport: razorpayScript.transport,
+      channels: { email: fakeEmail, whatsapp: fakeWhatsApp },
+    });
+    assert.equal(second.holds.expiredCount, 0);
+    assert.equal(second.reminders.attempted, 0);
+    assert.equal(second.reminders.sent, 0);
+    assert.equal(second.webhooksAndRefunds.refunds.attempted, 0);
+    assert.equal(second.webhooksAndRefunds.strandedWebhooksFlagged, 0);
+    assert.equal(second.paymentReconciliation.flaggedCount, 0);
+    assert.equal(fakeEmail.sent.length, 1);
+    assert.equal(fakeWhatsApp.sent.length, 1);
+    assert.equal(razorpayScript.requests.length, 1);
+  });
+
+  it("runs two concurrent runScheduledSweeps instances safely with SKIP LOCKED and non-blocking advisory locks", async () => {
+    await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        db.transaction((tx) => tx.execute(sql.raw(`select ${i + 1}`))),
+      ),
+    );
+
+    const now = new Date("2028-06-12T12:00:00.000Z");
+
+    // 2 stale holds
+    await nextSlotBooking({
+      status: "pending",
+      holdExpiresAt: new Date(now.getTime() - MINUTE_MS),
+    });
+    await nextSlotBooking({
+      status: "pending",
+      holdExpiresAt: new Date(now.getTime() - 2 * MINUTE_MS),
+    });
+
