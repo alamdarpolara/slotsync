@@ -315,3 +315,72 @@ describe("unified scheduled jobs runner and multi-instance concurrency", () => {
       });
     }
 
+    let emailSends = 0;
+    let waSends = 0;
+    const slowEmail = {
+      channel: "email",
+      async sendReminder() {
+        emailSends += 1;
+        await new Promise((r) => setTimeout(r, 10));
+        return {
+          ok: true,
+          delivery: { providerMessageId: `re_conc_${emailSends}` },
+        };
+      },
+    };
+    const slowWa = {
+      channel: "whatsapp",
+      async sendReminder() {
+        waSends += 1;
+        await new Promise((r) => setTimeout(r, 10));
+        return {
+          ok: true,
+          delivery: { providerMessageId: `wamid.conc_${waSends}` },
+        };
+      },
+    };
+    const razorpayScript = createRazorpayScript();
+
+    const [a, b] = await Promise.all([
+      runScheduledSweeps({
+        now,
+        transport: razorpayScript.transport,
+        channels: { email: slowEmail, whatsapp: slowWa },
+      }),
+      runScheduledSweeps({
+        now,
+        transport: razorpayScript.transport,
+        channels: { email: slowEmail, whatsapp: slowWa },
+      }),
+    ]);
+
+    assert.equal(a.holds.expiredCount + b.holds.expiredCount, 2);
+    assert.equal(a.reminders.sent + b.reminders.sent, 4);
+    assert.equal(emailSends, 2);
+    assert.equal(waSends, 2);
+    const newlyRefunded = [
+      ...a.webhooksAndRefunds.refunds.outcomes,
+      ...b.webhooksAndRefunds.refunds.outcomes,
+    ].filter((o) => o.status === "refunded").length;
+    assert.equal(newlyRefunded, 2);
+    assert.equal(razorpayScript.requests.length, 2);
+    assert.equal(
+      a.webhooksAndRefunds.strandedWebhooksFlagged +
+        b.webhooksAndRefunds.strandedWebhooksFlagged,
+      2,
+    );
+    assert.equal(
+      a.paymentReconciliation.flaggedCount +
+        b.paymentReconciliation.flaggedCount,
+      2,
+    );
+
+    // Also prove non-blocking advisory-lock skip when another session holds the hold-sweep advisory lock.
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(${HOLD_SWEEP_ADVISORY_LOCK_NAMESPACE}, ${HOLD_SWEEP_ADVISORY_LOCK_KEY})`,
+      );
+      const contended = await runScheduledSweeps({
+        now,
+        transport: razorpayScript.transport,
+        channels: { email: slowEmail, whatsapp: slowWa },
