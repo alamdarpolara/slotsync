@@ -384,3 +384,50 @@ describe("unified scheduled jobs runner and multi-instance concurrency", () => {
         now,
         transport: razorpayScript.transport,
         channels: { email: slowEmail, whatsapp: slowWa },
+      });
+      assert.deepEqual(contended.holds, {
+        acquiredLock: false,
+        expiredCount: 0,
+      });
+    });
+  });
+
+  it("starts and stops periodic scheduler loops cleanly and runs scripts/run-jobs.mjs --once with exit 0", async () => {
+    const events = [];
+    const handle = startScheduler({
+      clock: () => new Date("2028-06-15T12:00:00.000Z"),
+      intervals: {
+        holdExpiryMs: 25,
+        reminderDispatchMs: 25,
+        webhookRefundMs: 25,
+        paymentReconciliationMs: 25,
+      },
+      channels: {
+        email: createFakeEmailProvider(),
+        whatsapp: createFakeWhatsAppProvider(),
+      },
+      log: (record) => events.push(record),
+    });
+
+    await new Promise((r) => setTimeout(r, 65));
+    await handle.stop();
+    const countAfterStop = events.length;
+    assert.ok(countAfterStop >= 4);
+
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(events.length, countAfterStop);
+
+    const cliRun = spawnSync(
+      process.execPath,
+      ["--env-file-if-exists=.env", "scripts/run-jobs.mjs", "--once"],
+      { cwd: ROOT, encoding: "utf8" },
+    );
+    assert.equal(cliRun.status, 0, cliRun.stderr);
+    const lines = cliRun.stdout.trim().split("\n").filter(Boolean);
+    assert.equal(lines.length, 4);
+    for (const line of lines) {
+      const parsed = JSON.parse(line);
+      assert.equal(parsed.event, "job.sweep.completed");
+    }
+  });
+});
