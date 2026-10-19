@@ -124,3 +124,70 @@ describe("unified scheduled jobs runner and multi-instance concurrency", () => {
     // Move scheduled_at to `now - 1m` so both channels are due at `now`.
     await db
       .update(schema.reminders)
+      .set({ scheduledAt: new Date(now.getTime() - MINUTE_MS) })
+      .where(eq(schema.reminders.bookingId, confirmedBooking.id));
+
+    // 3. Cancelled booking owing a refund + stranded unprocessed webhook.
+    const cancelledBooking = await nextSlotBooking({ status: "cancelled" });
+    await db.insert(schema.payments).values({
+      bookingId: cancelledBooking.id,
+      provider: "razorpay",
+      providerOrderId: "order_sched_refund_1",
+      providerPaymentId: "pay_sched_refund_1",
+      amount: service.price,
+      currency: service.currency,
+      status: "captured",
+      refundRequired: true,
+    });
+    await db.insert(schema.webhookEvents).values({
+      provider: "razorpay",
+      providerEventId: "evt_sched_stranded_1",
+      eventType: "payment.captured",
+      outcome: "ignored",
+      processedAt: null,
+      createdAt: new Date(now.getTime() - UNPROCESSED_WEBHOOK_AGE_MS - 1_000),
+    });
+
+    // 4. Expired booking with a >30m stuck `created` payment.
+    const expiredBooking = await nextSlotBooking({ status: "expired" });
+    await db.insert(schema.payments).values({
+      bookingId: expiredBooking.id,
+      provider: "razorpay",
+      providerOrderId: "order_sched_stuck_1",
+      amount: service.price,
+      currency: service.currency,
+      status: "created",
+      createdAt: new Date(now.getTime() - STUCK_CREATED_PAYMENT_AGE_MS - 1_000),
+    });
+
+    const fakeEmail = createFakeEmailProvider();
+    const fakeWhatsApp = createFakeWhatsAppProvider();
+    const razorpayScript = createRazorpayScript();
+    const logs = [];
+
+    const first = await runScheduledSweeps({
+      now,
+      transport: razorpayScript.transport,
+      channels: { email: fakeEmail, whatsapp: fakeWhatsApp },
+      log: (record) => logs.push(record),
+    });
+
+    assert.deepEqual(first.holds, { acquiredLock: true, expiredCount: 1 });
+    assert.equal(first.reminders.sent, 2);
+    assert.equal(first.webhooksAndRefunds.refunds.refunded, 1);
+    assert.equal(first.webhooksAndRefunds.strandedWebhooksFlagged, 1);
+    assert.equal(first.paymentReconciliation.flaggedCount, 1);
+
+    // Expired hold transitioned cleanly; stuck payment booking was NEVER confirmed.
+    const [afterHold] = await db
+      .select()
+      .from(schema.bookings)
+      .where(eq(schema.bookings.id, staleHold.id));
+    assert.equal(afterHold.status, "expired");
+
+    const [afterStuckBooking] = await db
+      .select()
+      .from(schema.bookings)
+      .where(eq(schema.bookings.id, expiredBooking.id));
+    assert.equal(afterStuckBooking.status, "expired");
+
