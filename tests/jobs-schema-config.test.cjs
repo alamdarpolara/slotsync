@@ -19,3 +19,67 @@ const {
   UNPROCESSED_WEBHOOK_AGE_MS,
   WEBHOOK_REFUND_SWEEP_INTERVAL_MS,
 } = require("@/config/jobs");
+const { STRIPE_SESSION_EXPIRY_SECONDS } = require("@/config/payments");
+const { failPaymentClaim } = require("@/db/queries/payments");
+const { confirmPayment } = require("@/services/payments/confirmation");
+const {
+  addBooking,
+  addService,
+  close,
+  db,
+  emptyEveryTable,
+  schema,
+  seedBusiness,
+} = require("./support/harness.cjs");
+const { readSource } = require("./support/sources.cjs");
+
+const ROOT = join(__dirname, "..");
+
+function pgCodeOf(error) {
+  return error?.cause?.code ?? error?.code ?? null;
+}
+
+function pgConstraintOf(error) {
+  return error?.cause?.constraint ?? error?.constraint ?? null;
+}
+
+describe("scheduled jobs config and migration 0016 on payments", () => {
+  let service;
+
+  before(async () => {
+    await emptyEveryTable();
+    await seedBusiness("Asia/Kolkata", 30);
+    service = await addService({
+      name: "Jobs Schema Service",
+      durationMinutes: 30,
+      price: 55000,
+      currency: "INR",
+    });
+  });
+
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.reminders);
+    await db.delete(schema.webhookEvents);
+    await db.delete(schema.bookings);
+  });
+
+  after(async () => {
+    await emptyEveryTable();
+    await close();
+  });
+
+  it("pins sweep intervals, batch limit, advisory lock keys, and 30-minute Checkout floor in src/config/jobs.ts", () => {
+    assert.equal(HOLD_EXPIRY_SWEEP_INTERVAL_MS, 60_000);
+    assert.equal(REMINDER_DISPATCH_SWEEP_INTERVAL_MS, 60_000);
+    assert.equal(WEBHOOK_REFUND_SWEEP_INTERVAL_MS, 60_000);
+    assert.equal(PAYMENT_RECONCILIATION_SWEEP_INTERVAL_MS, 300_000);
+    assert.equal(
+      STUCK_CREATED_PAYMENT_AGE_MS,
+      STRIPE_SESSION_EXPIRY_SECONDS * 1_000,
+    );
+    assert.equal(UNPROCESSED_WEBHOOK_AGE_MS, 60_000);
+    assert.equal(JOBS_SWEEP_BATCH_LIMIT, 50);
+    assert.equal(HOLD_SWEEP_ADVISORY_LOCK_NAMESPACE, 710_401);
+    assert.equal(HOLD_SWEEP_ADVISORY_LOCK_KEY, 1);
+
