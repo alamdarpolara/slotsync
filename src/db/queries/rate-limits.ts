@@ -74,3 +74,14 @@ export async function clearRateLimitBuckets(
   await executor.delete(rateLimitBuckets);
 }
 
+export async function pruneExpiredRateLimitBuckets(
+  expiredAtOrBefore: Date,
+  executor: DbExecutor = getDb(),
+): Promise<number> {
+  const removed = await executor
+    .delete(rateLimitBuckets)
+    .where(lte(rateLimitBuckets.windowStartedAt, expiredAtOrBefore))
+    .returning({ key: rateLimitBuckets.key });
+
+  return removed.length;
+}
