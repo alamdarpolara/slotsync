@@ -3,6 +3,7 @@ export * from "./availability";
 export * from "./bookings";
 export * from "./helpers";
 export * from "./payments";
+export * from "./rate-limits";
 export * from "./relations";
 export * from "./reminders";
 export * from "./services";
