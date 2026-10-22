@@ -380,3 +380,68 @@ describe("PostgreSQL rate_limit_buckets store, pruning, non-eviction, and multi-
     );
   });
 
+  it("counts concurrent multi-instance requests atomically in PostgreSQL with zero over-admission", async () => {
+    await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        db.transaction((tx) => tx.execute(sql.raw(`select ${i + 1}`))),
+      ),
+    );
+
+    const key = "198.51.100.99:hold";
+    const now = 10_000;
+    const verdicts = await Promise.all(
+      Array.from({ length: 30 }, () => takeRequest(key, now)),
+    );
+
+    const allowed = verdicts.filter((v) => v.status === "allowed").length;
+    const limited = verdicts.filter((v) => v.status === "limited").length;
+    assert.equal(allowed, RATE_LIMIT_MAX_REQUESTS);
+    assert.equal(limited, 30 - RATE_LIMIT_MAX_REQUESTS);
+
+    const [stored] = await db
+      .select()
+      .from(schema.rateLimitBuckets)
+      .where(eq(schema.rateLimitBuckets.key, key));
+    assert.equal(stored.count, RATE_LIMIT_MAX_REQUESTS + 1);
+  });
+});
+
+describe("which paths count against it, asserted over the source", () => {
+  const callers = () =>
+    sourcesInSrc()
+      .filter((file) => /takeRequest\(/.test(stripComments(readSource(file))))
+      .map(repoRelative)
+      .filter(
+        (relative) =>
+          relative !== "src/proxy.ts" &&
+          relative !== "src/services/rate-limit.ts",
+      );
+
+  it("is re-exported from src/proxy.ts over src/services/rate-limit.ts and imported by all three write classes", () => {
+    const proxy = readSource("src/proxy.ts");
+    const service = readSource("src/services/rate-limit.ts");
+
+    assert.match(proxy, /from "@\/services\/rate-limit"/);
+    assert.match(service, /export async function takeRequest\(/);
+    assert.match(service, /export function rateLimitKeyFor\(/);
+    assert.match(service, /export function clientAddressFor\(/);
+
+    for (const relative of [
+      "src/app/book/actions/hold.ts",
+      "src/app/book/actions/pay.ts",
+      "src/app/book/actions/resume.ts",
+      "src/app/dashboard/actions/guard.ts",
+    ]) {
+      const source = readSource(relative);
+
+      assert.match(
+        source,
+        /import \{[\s\S]*?rateLimitKeyFor[\s\S]*?takeRequest[\s\S]*?\} from "@\/proxy";/,
+        `${relative} does not import the bucket from the proxy`,
+      );
+      assert.match(
+        source,
+        /await takeRequest\(\s*rateLimitKeyFor\(await headers\(\)/,
+      );
+    }
+
