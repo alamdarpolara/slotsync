@@ -307,3 +307,76 @@ describe("the key a request is counted under", () => {
     );
   });
 
+  it("gives two addresses two budgets, which is what makes the key a key", async () => {
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      await take(`${ONE}:hold`, 0);
+    }
+
+    assert.equal((await take(`${ONE}:hold`, 1)).status, "limited");
+    assert.equal((await take(`${TWO}:hold`, 1)).status, "allowed");
+    assert.equal(await budgetOf(`${TWO}:hold`, 2), RATE_LIMIT_MAX_REQUESTS - 1);
+  });
+});
+
+describe("PostgreSQL rate_limit_buckets store, pruning, non-eviction, and multi-instance concurrency", () => {
+  beforeEach(async () => {
+    await resetRateLimits();
+  });
+
+  it("ships migration 0017 with rate_limit_buckets_window_started_idx and rate_limit_buckets_count_positive", async () => {
+    const migrations = readdirSync(join(ROOT, "drizzle")).filter((f) =>
+      /^0017_.*\.sql$/.test(f),
+    );
+    assert.equal(migrations.length, 1);
+
+    await assert.rejects(
+      () =>
+        db.insert(schema.rateLimitBuckets).values({
+          key: "zero-count:hold",
+          windowStartedAt: new Date(0),
+          count: 0,
+        }),
+      (err) =>
+        (err?.cause?.code ?? err?.code) === "23514" &&
+        String(err?.cause?.constraint ?? err?.constraint).includes(
+          "rate_limit_buckets_count_positive",
+        ),
+    );
+  });
+
+  it("keeps one row per live key and prunes expired windows automatically", async () => {
+    for (let index = 0; index < 10; index += 1) {
+      await take(`203.0.113.${index}:hold`, 0);
+    }
+    assert.equal(await rateLimitBucketCount(), 10);
+
+    await take("203.0.113.7:hold", 0);
+    assert.equal(await rateLimitBucketCount(), 10);
+
+    await take("198.51.100.23:hold", RATE_LIMIT_WINDOW_MS);
+    assert.equal(
+      await rateLimitBucketCount(),
+      1,
+      "ten expired windows were pruned when the new window began",
+    );
+  });
+
+  it("retains >256 active keys in PostgreSQL without failing open on the oldest exhausted address", async () => {
+    const oldest = "203.0.113.1:hold";
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      await take(oldest, 0);
+    }
+    assert.equal((await take(oldest, 1)).status, "limited");
+
+    for (let index = 2; index <= 300; index += 1) {
+      await take(`198.51.100.${index}:hold`, index);
+    }
+
+    assert.equal(await rateLimitBucketCount(), 300);
+    assert.equal(
+      (await take(oldest, 500)).status,
+      "limited",
+      "oldest exhausted bucket survived 299 additional active addresses without failing open",
+    );
+  });
+
