@@ -656,3 +656,75 @@ describe("the two write paths, posted for real", () => {
     );
   });
 
+  it("sends the twenty-first payment request back to the hold, in the limiter's own channel", async () => {
+    const booking = await addBooking({
+      serviceId: observed.haircut.id,
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+      status: "pending",
+      holdExpiresAt: new Date(Date.now() + 600_000),
+      customer: null,
+    });
+    const scope = {
+      path: holdPath(booking.id),
+      requestHeaders: headersFor(ONE),
+    };
+    let location = null;
+
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      const posted = await postedTo(() =>
+        inActionScope(scope, () =>
+          pay(payForm(booking.id)).then(
+            () => null,
+            (thrown) => thrown,
+          ),
+        ),
+      );
+
+      location = posted.location;
+    }
+
+    assert.equal(location, holdHref(booking.id, { limited: true }));
+    assert.match(location, /[?&]limited=1$/);
+    assert.ok(!location.includes("pay="));
+  });
+
+  it("counts the two paths separately, so a customer who held a time can still pay for it", async () => {
+    const token = randomUUID();
+    const scope = { requestHeaders: headersFor(TWO) };
+
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      await postedTo(() =>
+        inActionScope(scope, () =>
+          hold(holdForm(token)).then(
+            () => null,
+            (thrown) => thrown,
+          ),
+        ),
+      );
+    }
+
+    const booking = await addBooking({
+      serviceId: observed.haircut.id,
+      startsAt: STARTS_AT,
+      endsAt: ENDS_AT,
+      status: "pending",
+      holdExpiresAt: new Date(Date.now() + 600_000),
+      customer: null,
+    });
+
+    const posted = await postedTo(() =>
+      inActionScope({ ...scope, path: holdPath(booking.id) }, () =>
+        pay(payForm(booking.id)).then(
+          () => null,
+          (thrown) => thrown,
+        ),
+      ),
+    );
+
+    assert.ok(
+      !posted.location.includes("limited"),
+      `${posted.location} was the limiter's`,
+    );
+  });
+
