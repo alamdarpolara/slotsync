@@ -92,3 +92,75 @@ after(async () => {
   await close();
 });
 
+describe("the budget one key gets", () => {
+  beforeEach(async () => {
+    await resetRateLimits();
+  });
+
+  it("is twenty requests, which is the constant and not a mood", async () => {
+    assert.equal(RATE_LIMIT_MAX_REQUESTS, 20);
+    assert.equal(
+      await budgetOf("203.0.113.7:hold", 0),
+      RATE_LIMIT_MAX_REQUESTS,
+    );
+  });
+
+  it("answers allowed under the limit and on the request that reaches it", async () => {
+    const key = `${ONE}:hold`;
+
+    for (let request = 1; request < RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      assert.deepEqual(
+        await take(key, request),
+        { status: "allowed" },
+        `#${request}`,
+      );
+    }
+
+    assert.deepEqual(await take(key, RATE_LIMIT_MAX_REQUESTS), {
+      status: "allowed",
+    });
+  });
+
+  it("refuses the one past it, and says how long is left of the window", async () => {
+    const key = `${ONE}:hold`;
+
+    for (let request = 0; request < RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      await take(key, 0);
+    }
+
+    const refused = await take(key, 1_000);
+
+    assert.equal(refused.status, "limited");
+    assert.equal(refused.retryAfterMs, RATE_LIMIT_WINDOW_MS - 1_000);
+
+    assert.equal((await take(key, 2_000)).status, "limited");
+    assert.equal((await take(key, RATE_LIMIT_WINDOW_MS - 1)).status, "limited");
+  });
+
+  it("is the hold's own window, and expires with it", async () => {
+    assert.equal(RATE_LIMIT_WINDOW_MS, HOLD_MINUTES * 60_000);
+
+    const key = `${ONE}:order`;
+
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      await take(key, 0);
+    }
+
+    assert.equal((await take(key, RATE_LIMIT_WINDOW_MS - 1)).status, "limited");
+
+    const after = await take(key, RATE_LIMIT_WINDOW_MS);
+
+    assert.deepEqual(after, { status: "allowed" });
+    assert.equal(
+      await budgetOf(key, RATE_LIMIT_WINDOW_MS),
+      RATE_LIMIT_MAX_REQUESTS - 1,
+    );
+  });
+
+  it("counts no request it refused, so waiting out the window is not made longer by asking", async () => {
+    const key = `${ONE}:hold`;
+
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      await take(key, 0);
+    }
+
