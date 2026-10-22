@@ -728,3 +728,32 @@ describe("the two write paths, posted for real", () => {
     );
   });
 
+  it("counts a second address separately, end to end", async () => {
+    const token = randomUUID();
+
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      await postedTo(() =>
+        inActionScope({ requestHeaders: headersFor(ONE) }, () =>
+          hold(holdForm(token)).then(
+            () => null,
+            (thrown) => thrown,
+          ),
+        ),
+      );
+    }
+
+    const other = await postedTo(() =>
+      inActionScope({ requestHeaders: headersFor(TWO) }, () =>
+        hold(holdForm(randomUUID())).then(
+          () => null,
+          (thrown) => thrown,
+        ),
+      ),
+    );
+
+    assert.ok(
+      !other.location.includes("too_many_attempts"),
+      `${other.location} refused a different address`,
+    );
+  });
+});
