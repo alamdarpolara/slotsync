@@ -582,3 +582,77 @@ describe("the two write paths, posted for real", () => {
     const warnings = [];
     const reported = console.warn;
 
+    console.warn = (...parts) => warnings.push(parts.join(" "));
+
+    try {
+      const { result: error } = await run();
+
+      assert.ok(error !== null, "the action returned instead of redirecting");
+
+      const digest = String(error.digest);
+
+      assert.match(digest, /^NEXT_REDIRECT;/, digest);
+
+      return { location: digest.split(";")[2], warnings };
+    } finally {
+      console.warn = reported;
+    }
+  }
+
+  const holdForm = (token) => {
+    const form = new FormData();
+
+    form.set("serviceId", observed.haircut.id);
+    form.set("holdToken", token);
+    form.set("date", DATE);
+    form.set("startsAt", STARTS_AT.toISOString());
+
+    return form;
+  };
+
+  const payForm = (holdId) => {
+    const form = new FormData();
+
+    form.set("holdId", holdId);
+    form.set("serviceId", observed.haircut.id);
+    form.set("date", DATE);
+
+    for (const field of PAY_FIELDS) {
+      form.set(field.name, "call me");
+    }
+
+    return form;
+  };
+
+  it("sends the twenty-first hold request to the picker with the seventh notice", async () => {
+    const token = randomUUID();
+    const scope = { requestHeaders: headersFor(ONE) };
+    const locations = [];
+
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      const posted = await postedTo(() =>
+        inActionScope(scope, () =>
+          hold(holdForm(token)).then(
+            () => null,
+            (thrown) => thrown,
+          ),
+        ),
+      );
+
+      locations.push(posted.location);
+    }
+
+    assert.equal(locations.length, RATE_LIMIT_MAX_REQUESTS + 1);
+    assert.equal(
+      locations.at(-1),
+      bookHref({ notice: "too_many_attempts" }),
+      "the twenty-first request was not the limiter's",
+    );
+    assert.ok(
+      locations
+        .slice(0, RATE_LIMIT_MAX_REQUESTS)
+        .every((location) => !location.includes("too_many_attempts")),
+      locations.join(" | "),
+    );
+  });
+
