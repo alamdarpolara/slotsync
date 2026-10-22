@@ -164,3 +164,75 @@ describe("the budget one key gets", () => {
       await take(key, 0);
     }
 
+    for (let request = 0; request < 30; request += 1) {
+      assert.equal((await take(key, 10 + request)).status, "limited");
+    }
+
+    assert.equal((await take(key, RATE_LIMIT_WINDOW_MS)).status, "allowed");
+    assert.equal(
+      await budgetOf(key, RATE_LIMIT_WINDOW_MS),
+      RATE_LIMIT_MAX_REQUESTS - 1,
+      "the refusals extended the window they were refused in",
+    );
+  });
+
+  it("gives one key per class, so paying for a hold does not spend the budget for holding one", async () => {
+    const holding = `${ONE}:hold`;
+    const paying = `${ONE}:order`;
+
+    assert.notEqual(holding, paying);
+
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      await take(holding, 0);
+    }
+
+    assert.equal((await take(holding, 1)).status, "limited");
+    assert.equal(
+      (await take(paying, 1)).status,
+      "allowed",
+      "one budget covered both kinds of write",
+    );
+    assert.equal(await budgetOf(paying, 2), RATE_LIMIT_MAX_REQUESTS - 1);
+  });
+
+  it("gives the owner class sixty requests per window in its own key, isolated from hold and order", async () => {
+    assert.equal(OWNER_RATE_LIMIT_MAX_REQUESTS, 60);
+
+    const header = new Headers({ "x-forwarded-for": ONE });
+    const ownerKey = rateLimitKeyFor(header, "owner");
+    const holdKey = rateLimitKeyFor(header, "hold");
+    const orderKey = rateLimitKeyFor(header, "order");
+
+    assert.equal(ownerKey, `${ONE}:owner`);
+    assert.equal(new Set([ownerKey, holdKey, orderKey]).size, 3);
+
+    for (let request = 0; request <= RATE_LIMIT_MAX_REQUESTS; request += 1) {
+      await take(holdKey, 0);
+      await take(orderKey, 0);
+    }
+
+    assert.equal((await take(holdKey, 1)).status, "limited");
+    assert.equal((await take(orderKey, 1)).status, "limited");
+
+    for (
+      let request = 1;
+      request <= OWNER_RATE_LIMIT_MAX_REQUESTS;
+      request += 1
+    ) {
+      assert.deepEqual(
+        await takeRequest(ownerKey, request, OWNER_RATE_LIMIT_MAX_REQUESTS),
+        { status: "allowed" },
+      );
+    }
+
+    const sixtyFirst = await takeRequest(
+      ownerKey,
+      1_500,
+      OWNER_RATE_LIMIT_MAX_REQUESTS,
+    );
+
+    assert.equal(sixtyFirst.status, "limited");
+    assert.equal(sixtyFirst.retryAfterMs, RATE_LIMIT_WINDOW_MS - 1_499);
+  });
+});
+
