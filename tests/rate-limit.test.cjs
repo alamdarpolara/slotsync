@@ -236,3 +236,74 @@ describe("the budget one key gets", () => {
   });
 });
 
+describe("the key a request is counted under", () => {
+  beforeEach(async () => {
+    await resetRateLimits();
+  });
+
+  it("is the first entry of x-forwarded-for, which is the client and not the proxies", () => {
+    const header = new Headers({
+      "x-forwarded-for": `${ONE}, 70.41.3.18, 150.172.238.178`,
+    });
+
+    assert.equal(clientAddressFor(header), ONE);
+    assert.equal(rateLimitKeyFor(header, "hold"), `${ONE}:hold`);
+  });
+
+  it("falls back to x-real-ip when nothing forwarded the request", () => {
+    const header = new Headers({ "x-real-ip": TWO });
+
+    assert.equal(clientAddressFor(header), TWO);
+    assert.equal(rateLimitKeyFor(header, "order"), `${TWO}:order`);
+  });
+
+  it("prefers the forwarded entry when both are present", () => {
+    const header = new Headers({ "x-forwarded-for": ONE, "x-real-ip": TWO });
+
+    assert.equal(clientAddressFor(header), ONE);
+  });
+
+  it("puts every request with no address in one named shared bucket", () => {
+    const header = new Headers();
+
+    assert.equal(clientAddressFor(header), null);
+    assert.equal(
+      rateLimitKeyFor(header, "hold"),
+      `${SHARED_RATE_LIMIT_KEY}:hold`,
+    );
+    assert.equal(SHARED_RATE_LIMIT_KEY, "shared");
+  });
+
+  it("reads an empty or whitespace entry as no address at all", () => {
+    for (const forwarded of ["", "   ", ", ", " ,"]) {
+      const header = new Headers({ "x-forwarded-for": forwarded });
+
+      assert.equal(
+        clientAddressFor(header),
+        null,
+        `"${forwarded}" was read as an address`,
+      );
+    }
+
+    assert.equal(
+      clientAddressFor(new Headers({ "x-forwarded-for": ` ${ONE} , ${TWO}` })),
+      ONE,
+    );
+  });
+
+  it("carries no hold token, so one address is one budget however many holds it posts", () => {
+    const header = new Headers({ "x-forwarded-for": ONE });
+
+    assert.equal(rateLimitKeyFor(header, "hold"), `${ONE}:hold`);
+    assert.ok(!rateLimitKeyFor(header, "hold").includes("hold:"));
+
+    assert.equal(
+      new Set([
+        rateLimitKeyFor(header, "hold"),
+        rateLimitKeyFor(new Headers({ "x-forwarded-for": ONE }), "hold"),
+      ]).size,
+      1,
+      "the same address was counted twice",
+    );
+  });
+
