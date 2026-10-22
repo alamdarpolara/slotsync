@@ -445,3 +445,72 @@ describe("which paths count against it, asserted over the source", () => {
       );
     }
 
+    assert.deepEqual(callers().sort(), [
+      "src/app/book/actions/hold.ts",
+      "src/app/book/actions/pay.ts",
+      "src/app/book/actions/resume.ts",
+      "src/app/dashboard/actions/guard.ts",
+    ]);
+  });
+
+  it("keeps zero in-memory rate-limit Maps in src/ now that PostgreSQL backs the store", () => {
+    const maps = sourcesInSrc()
+      .filter((file) => /new Map[<(]/.test(stripComments(readSource(file))))
+      .map(repoRelative);
+
+    assert.deepEqual(
+      maps.filter(
+        (relative) =>
+          relative === "src/proxy.ts" ||
+          /rate|limit|bucket|window/i.test(relative),
+      ),
+      [],
+      "a rate-limit module still keeps an in-memory Map",
+    );
+  });
+
+  it("keys the three write classes differently, so none spends another's budget", () => {
+    assert.match(readSource("src/app/book/actions/hold.ts"), /"hold"\),/);
+    assert.match(readSource("src/app/book/actions/pay.ts"), /"order"\),/);
+    assert.match(
+      readSource("src/app/dashboard/actions/guard.ts"),
+      /"owner"\),\s*Date\.now\(\),\s*OWNER_RATE_LIMIT_MAX_REQUESTS/,
+    );
+  });
+
+  it("exempts both webhook paths, and every route handler with them", () => {
+    const webhooks = [
+      "src/app/api/webhooks/razorpay",
+      "src/app/api/webhooks/stripe",
+    ];
+
+    const handlers = sourcesUnder(join(ROOT, "src", "app"))
+      .filter((file) => file.endsWith("route.ts"))
+      .map(repoRelative);
+
+    for (const relative of handlers) {
+      assert.ok(
+        !callers().includes(relative),
+        `${relative} counts against the limiter`,
+      );
+      assert.ok(
+        !readSource(relative).includes("@/proxy"),
+        `${relative} imports the proxy`,
+      );
+      assert.ok(
+        !readSource(relative).includes("@/services/rate-limit"),
+        `${relative} imports the rate-limit service`,
+      );
+    }
+
+    assert.deepEqual(
+      webhooks.filter((relative) => callers().includes(`${relative}/route.ts`)),
+      [],
+    );
+  });
+});
+
+describe("what a customer is told when the budget runs out", () => {
+  it("is a seventh notice with its own sentence, and the notice is in the booking vocabulary", () => {
+    assert.equal(BOOK_NOTICES.length, 7);
+    assert.ok(BOOK_NOTICES.includes("too_many_attempts"));
