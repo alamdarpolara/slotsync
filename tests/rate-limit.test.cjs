@@ -514,3 +514,71 @@ describe("what a customer is told when the budget runs out", () => {
   it("is a seventh notice with its own sentence, and the notice is in the booking vocabulary", () => {
     assert.equal(BOOK_NOTICES.length, 7);
     assert.ok(BOOK_NOTICES.includes("too_many_attempts"));
+
+    const copy = noticeCopyFor("too_many_attempts");
+
+    assert.ok(copy.title.length > 0);
+    assert.ok(copy.description.length > 0);
+  });
+
+  it("shares no sentence with the six refusals that were already there", () => {
+    const seventh = noticeCopyFor("too_many_attempts");
+    const others = BOOK_NOTICES.filter(
+      (notice) => notice !== "too_many_attempts",
+    ).flatMap((notice) => [
+      noticeCopyFor(notice).title,
+      noticeCopyFor(notice).description,
+    ]);
+
+    assert.ok(!others.includes(seventh.title), seventh.title);
+    assert.ok(!others.includes(seventh.description), seventh.description);
+
+    const payments = [
+      "timeout",
+      "refused",
+      "unavailable",
+      "malformed",
+      "duplicate",
+      "not_configured",
+    ].flatMap((notice) => [
+      payNoticeCopyFor(notice).title,
+      payNoticeCopyFor(notice).description,
+    ]);
+
+    assert.ok(!payments.includes(seventh.title));
+    assert.ok(!payments.includes(seventh.description));
+  });
+
+  it("names a rate rather than a person, and claims nothing about the time", () => {
+    const copy = noticeCopyFor("too_many_attempts");
+
+    for (const sentence of [copy.title, copy.description]) {
+      assert.ok(!/\byou\b|\byour\b/i.test(sentence), sentence);
+      assert.ok(!/\d/.test(sentence), sentence);
+      assert.ok(
+        !/\b(invalid|illegal|malformed|error|incorrect|wrong|bad|failed|failure)\b/i.test(
+          sentence,
+        ),
+        sentence,
+      );
+      assert.ok(
+        !/\b(taken|somebody|another person|no longer free|is free)\b/i.test(
+          sentence,
+        ),
+        sentence,
+      );
+    }
+  });
+});
+
+describe("the two write paths, posted for real", () => {
+  beforeEach(async () => {
+    await resetRateLimits();
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+  });
+
+  async function postedTo(run) {
+    const warnings = [];
+    const reported = console.warn;
+
