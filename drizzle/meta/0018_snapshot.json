@@ -324,3 +324,75 @@
               "asc": true,
               "nulls": "last"
             }
+          ],
+          "isUnique": true,
+          "where": "\"bookings\".\"status\" = 'pending' AND \"bookings\".\"hold_token\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "bookings_service_id_services_id_fk": {
+          "name": "bookings_service_id_services_id_fk",
+          "tableFrom": "bookings",
+          "tableTo": "services",
+          "columnsFrom": [
+            "service_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "bookings_ends_after_starts": {
+          "name": "bookings_ends_after_starts",
+          "value": "\"bookings\".\"ends_at\" > \"bookings\".\"starts_at\""
+        },
+        "bookings_hold_invariant": {
+          "name": "bookings_hold_invariant",
+          "value": "(\"bookings\".\"status\" = 'pending') = (\"bookings\".\"hold_expires_at\" IS NOT NULL)"
+        },
+        "bookings_confirmed_has_customer": {
+          "name": "bookings_confirmed_has_customer",
+          "value": "(\"bookings\".\"status\" <> 'confirmed') OR (\n        \"bookings\".\"customer_name\" IS NOT NULL AND\n        \"bookings\".\"customer_email\" IS NOT NULL AND\n        \"bookings\".\"customer_phone\" IS NOT NULL\n      )"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.payments": {
+      "name": "payments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "booking_id": {
+          "name": "booking_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "payment_provider",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_order_id": {
+          "name": "provider_order_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
