@@ -516,3 +516,63 @@
           "isUnique": true,
           "where": "\"payments\".\"provider_refund_id\" IS NOT NULL",
           "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "payments_booking_id_idx": {
+          "name": "payments_booking_id_idx",
+          "columns": [
+            {
+              "expression": "booking_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "payments_refund_sweep_idx": {
+          "name": "payments_refund_sweep_idx",
+          "columns": [
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"payments\".\"status\" = 'captured' AND \"payments\".\"refund_required\" = true",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "payments_stuck_created_sweep_idx": {
+          "name": "payments_stuck_created_sweep_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"payments\".\"status\" = 'created' AND \"payments\".\"attention_flagged_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "payments_booking_live_unique": {
+          "name": "payments_booking_live_unique",
+          "columns": [
+            {
+              "expression": "booking_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
