@@ -576,3 +576,61 @@
               "nulls": "last"
             }
           ],
+          "isUnique": true,
+          "where": "\"payments\".\"status\" <> 'failed'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "payments_booking_id_bookings_id_fk": {
+          "name": "payments_booking_id_bookings_id_fk",
+          "tableFrom": "payments",
+          "tableTo": "bookings",
+          "columnsFrom": [
+            "booking_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "payments_provider_order_unique": {
+          "name": "payments_provider_order_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "provider",
+            "provider_order_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "payments_amount_positive": {
+          "name": "payments_amount_positive",
+          "value": "\"payments\".\"amount\" > 0"
+        },
+        "payments_attention_invariant": {
+          "name": "payments_attention_invariant",
+          "value": "((\"payments\".\"attention_flagged_at\" IS NULL) = (\"payments\".\"attention_reason\" IS NULL)) AND (\"payments\".\"attention_flagged_at\" IS NULL OR \"payments\".\"status\" = 'created')"
+        },
+        "payments_refund_only_when_captured": {
+          "name": "payments_refund_only_when_captured",
+          "value": "\"payments\".\"refund_required\" = false OR \"payments\".\"status\" = 'captured'"
+        },
+        "payments_refund_attempt_positive": {
+          "name": "payments_refund_attempt_positive",
+          "value": "\"payments\".\"refund_attempt\" >= 1"
+        },
+        "payments_refund_reference_invariant": {
+          "name": "payments_refund_reference_invariant",
+          "value": "(\"payments\".\"status\" <> 'refunded' OR (\"payments\".\"provider_payment_id\" IS NOT NULL AND \"payments\".\"provider_refund_id\" IS NOT NULL)) AND (\"payments\".\"provider_refund_id\" IS NULL OR (\"payments\".\"provider_payment_id\" IS NOT NULL AND ((\"payments\".\"status\" = 'captured' AND \"payments\".\"refund_required\" = true) OR \"payments\".\"status\" = 'refunded'))) AND (\"payments\".\"refund_claimed_at\" IS NULL OR (\"payments\".\"status\" = 'captured' AND \"payments\".\"refund_required\" = true AND \"payments\".\"provider_payment_id\" IS NOT NULL AND \"payments\".\"provider_refund_id\" IS NULL))"
+        }
+      },
+      "isRLSEnabled": false
+    },
