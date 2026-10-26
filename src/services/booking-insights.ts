@@ -141,3 +141,73 @@ export type SmartSlotRecommendations = {
   quietestPeriod: "morning" | "afternoon" | "evening" | null;
   eveningOpenSlots: number;
 };
+
+export type BookingExperienceSettings = {
+  businessTagline: string;
+  contactEmail: string;
+  contactPhone: string;
+  studioLocationText: string;
+  bookingBannerText: string;
+  studioClosed: boolean;
+  studioClosureMessage: string;
+  defaultClockFormat: ClockFormat;
+  minBookingNoticeMinutes: number;
+  maxBookingHorizonDays: number;
+  showBookingInsights: boolean;
+  showVisitorTimezoneToggle: boolean;
+  cancellationPolicyText: string;
+};
+
+export type BookingInsights = {
+  referenceServiceId: string;
+  referenceServiceName: string;
+  anchorDate: string;
+  today: string;
+  horizonLimitDate: string;
+  experience: BookingExperienceSettings;
+  forecast: DayAvailabilityForecastPoint[];
+  days30: DayAvailabilityForecastPoint[];
+  thirtyDaySummary: ThirtyDayScheduleSummary;
+  serviceSessions30d: ServiceThirtyDaySessionStat[];
+  hourlyCurve: HourlyOpennessPoint[];
+  periodBreakdown: PeriodCapacityPoint[];
+  serviceComparison: ServiceComparisonPoint[];
+  recommendations: SmartSlotRecommendations;
+};
+
+type LocalWindow = { opensAt: number; closesAt: number };
+
+type ActiveBlockingSpan = {
+  serviceId: string;
+  status: "confirmed" | "pending";
+  rawStartsAt: Date;
+  rawEndsAt: Date;
+  startsAt: Date;
+  endsAt: Date;
+};
+
+function minutesOf(wallClock: string): number {
+  const [hours, minutes] = wallClock.split(":");
+  return Number(hours) * MINUTES_PER_HOUR + Number(minutes);
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function timeOf(minutesFromMidnight: number): string {
+  const h = Math.floor(minutesFromMidnight / MINUTES_PER_HOUR);
+  const m = minutesFromMidnight % MINUTES_PER_HOUR;
+  return `${pad2(h)}:${pad2(m)}`;
+}
+
+function shortDateLabelFor(date: string): string {
+  const wd = SHORT_WEEKDAYS[weekdayOf(date)] ?? "Day";
+  return `${wd} ${Number(date.slice(8, 10))}`;
+}
+
+function monthShortFor(date: string): string {
+  const monthIdx = Number(date.slice(5, 7)) - 1;
+  return SHORT_MONTHS[monthIdx] ?? "Mon";
+}
+
