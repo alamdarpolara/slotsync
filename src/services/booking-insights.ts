@@ -72,3 +72,72 @@ export type DayAvailabilityForecastPoint = {
   isSelected: boolean;
   isToday: boolean;
 };
+
+export type ThirtyDayScheduleSummary = {
+  windowDays: number;
+  totalSessions: number;
+  openSessions: number;
+  bookedSessions: number;
+  lockedSessions: number;
+  cancelledSessions: number;
+  openDaysCount: number;
+};
+
+export type ServiceThirtyDaySessionStat = {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  formattedPrice: string;
+  totalSessions30d: number;
+  openSessions30d: number;
+  bookings30d: number;
+  locked30d: number;
+  dotTone: CalendarDotTone;
+  isSelected: boolean;
+};
+
+export type HourlyOpennessPoint = {
+  hour24: number;
+  hourLabel: string;
+  openCount: number;
+  busyCount: number;
+  opennessPct: number;
+};
+
+export type PeriodCapacityPoint = {
+  id: "morning" | "afternoon" | "evening";
+  label: string;
+  rangeLabel: string;
+  openSlots: number;
+  totalSlots: number;
+  sharePct: number;
+};
+
+export type ServiceComparisonPoint = {
+  id: string;
+  name: string;
+  shortName: string;
+  durationMinutes: number;
+  openSlotsOnDate: number;
+  priceMinorUnits: number;
+  formattedPrice: string;
+  isSelected: boolean;
+};
+
+export type SmartSlotRecommendations = {
+  earliestOpen: {
+    date: string;
+    shortDateLabel: string;
+    startsIso: string;
+    starts24: string;
+    ends24: string;
+    isSelectedDate: boolean;
+  } | null;
+  mostOpenDay: {
+    date: string;
+    shortLabel: string;
+    openSlots: number;
+  } | null;
+  quietestPeriod: "morning" | "afternoon" | "evening" | null;
+  eveningOpenSlots: number;
+};
