@@ -83,3 +83,28 @@ export function formatIcsCalendar(options: {
     `X-WR-TIMEZONE:${escapeIcsText(options.timezone)}`,
   ];
 
+  for (const event of options.events) {
+    lines.push("BEGIN:VEVENT");
+    lines.push(`UID:${escapeIcsText(event.uid)}`);
+    lines.push(
+      `DTSTAMP:${formatIcsTimestamp(event.updatedAt ?? options.generatedAt)}`,
+    );
+    lines.push(`DTSTART:${formatIcsTimestamp(event.startsAt)}`);
+    lines.push(`DTEND:${formatIcsTimestamp(event.endsAt)}`);
+    lines.push(`SUMMARY:${escapeIcsText(event.summary)}`);
+    if (event.description !== undefined && event.description.trim() !== "") {
+      lines.push(`DESCRIPTION:${escapeIcsText(event.description)}`);
+    }
+    if (event.location !== undefined && event.location.trim() !== "") {
+      lines.push(`LOCATION:${escapeIcsText(event.location)}`);
+    }
+    if (event.status !== undefined) {
+      lines.push(`STATUS:${event.status}`);
+    }
+    lines.push("END:VEVENT");
+  }
+
+  lines.push("END:VCALENDAR");
+
+  return `${lines.map(foldIcsLine).join("\r\n")}\r\n`;
+}
