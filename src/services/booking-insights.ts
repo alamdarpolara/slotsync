@@ -14,3 +14,61 @@ import { formatPrice } from "@/lib/format";
 import { rangesOverlap, shiftByMinutes } from "@/lib/ranges";
 
 import type { OfferedService } from "./booking";
+import { readBusinessContext } from "./business";
+import { localToUtc, utcToLocal } from "./time";
+
+const FORECAST_DAYS = 14;
+const CALENDAR_THIRTY_DAYS = 30;
+const MINUTES_PER_HOUR = 60;
+const MAX_DISPLAY_DOTS_PER_DAY = 8;
+const SHORT_WEEKDAYS = [
+  "Sun",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+] as const;
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+export type CalendarDayStatus =
+  "no_period" | "booked" | "cancelled" | "taken_or_locked" | "open";
+
+export type CalendarDotTone = "neutral" | "booked" | "taken";
+
+export type DayAvailabilityForecastPoint = {
+  date: string;
+  shortLabel: string;
+  monthShort: string;
+  weekdayIndex: number;
+  weekdayLabel: string;
+  dayNumber: string;
+  openSlots: number;
+  bookedOrHeldSlots: number;
+  bookedCount: number;
+  confirmedCount: number;
+  lockedCount: number;
+  cancelledCount: number;
+  totalCapacity: number;
+  opennessPct: number;
+  calendarStatus: CalendarDayStatus;
+  dotTone: CalendarDotTone;
+  sessionDots: CalendarDotTone[];
+  status: "open" | "limited" | "full" | "closed";
+  isSelected: boolean;
+  isToday: boolean;
+};
