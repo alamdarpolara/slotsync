@@ -211,3 +211,68 @@ function monthShortFor(date: string): string {
   return SHORT_MONTHS[monthIdx] ?? "Mon";
 }
 
+function resolveDayWindows(
+  date: string,
+  timezone: string,
+  weekly: readonly WeeklyHoursRow[],
+  exceptionsByDate: ReadonlyMap<string, readonly DateExceptionRow[]>,
+  studioClosed: boolean,
+): { closed: boolean; windows: LocalWindow[] } {
+  if (studioClosed) {
+    return { closed: true, windows: [] };
+  }
+
+  const exceptions = exceptionsByDate.get(date);
+  if (exceptions && exceptions.length > 0) {
+    if (
+      exceptions.some((row) => row.startsAt === null || row.endsAt === null)
+    ) {
+      return { closed: true, windows: [] };
+    }
+
+    const windows: LocalWindow[] = [];
+    for (const row of exceptions) {
+      if (!row.startsAt || !row.endsAt) {
+        continue;
+      }
+      const opens = utcToLocal(timezone, row.startsAt);
+      const closes = utcToLocal(timezone, row.endsAt);
+      if (opens.date !== date) {
+        continue;
+      }
+      if (closes.date !== date) {
+        if (closes.date === addDays(date, 1) && closes.time === "00:00") {
+          windows.push({ opensAt: minutesOf(opens.time), closesAt: 1440 });
+        }
+        continue;
+      }
+      windows.push({
+        opensAt: minutesOf(opens.time),
+        closesAt: minutesOf(closes.time),
+      });
+    }
+    return { closed: false, windows };
+  }
+
+  const wd = weekdayOf(date);
+  return {
+    closed: false,
+    windows: weekly
+      .filter((row) => row.weekday === wd)
+      .map((row) => ({
+        opensAt: minutesOf(row.opens),
+        closesAt: minutesOf(row.closes),
+      })),
+  };
+}
+
+type EvaluatedCandidate = {
+  startsAt: Date;
+  endsAt: Date;
+  starts24: string;
+  ends24: string;
+  hour24: number;
+  isOpen: boolean;
+  dotTone: CalendarDotTone;
+};
+
