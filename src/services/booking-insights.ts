@@ -276,3 +276,53 @@ type EvaluatedCandidate = {
   dotTone: CalendarDotTone;
 };
 
+function evaluateDayGrid(options: {
+  date: string;
+  referenceServiceId: string;
+  durationMinutes: number;
+  slotIntervalMinutes: number;
+  timezone: string;
+  earliestBookableInstant: Date;
+  windows: readonly LocalWindow[];
+  occupied: readonly ActiveBlockingSpan[];
+}): EvaluatedCandidate[] {
+  const {
+    date,
+    referenceServiceId,
+    durationMinutes,
+    slotIntervalMinutes,
+    timezone,
+    earliestBookableInstant,
+    windows,
+    occupied,
+  } = options;
+
+  const seen = new Map<number, EvaluatedCandidate>();
+
+  for (const window of windows) {
+    const first =
+      Math.ceil(window.opensAt / slotIntervalMinutes) * slotIntervalMinutes;
+
+    for (
+      let start = first;
+      start + durationMinutes <= window.closesAt;
+      start += slotIntervalMinutes
+    ) {
+      const begins = localToUtc(timezone, date, timeOf(start));
+      if (begins.status === "missing") {
+        continue;
+      }
+
+      const startsAt = begins.instant;
+      const endsAt = shiftByMinutes(startsAt, durationMinutes);
+      const startsMs = startsAt.getTime();
+      if (seen.has(startsMs)) {
+        continue;
+      }
+
+      const overlapping = occupied.filter((busy) =>
+        rangesOverlap(startsAt, endsAt, busy.startsAt, busy.endsAt),
+      );
+      const inFuture = startsAt >= earliestBookableInstant;
+      const free = inFuture && overlapping.length === 0;
+
