@@ -747,3 +747,64 @@ export async function readBookingInsights(input: {
     exceptionsByDate,
     studioClosed,
   );
+  const anchorEvaluated =
+    anchorWindows.closed || anchorWindows.windows.length === 0
+      ? []
+      : evaluateDayGrid({
+          date: anchorDate,
+          referenceServiceId: referenceService.id,
+          durationMinutes: referenceService.durationMinutes,
+          slotIntervalMinutes,
+          timezone,
+          earliestBookableInstant,
+          windows: anchorWindows.windows,
+          occupied,
+        });
+
+  const hourlyMap = new Map<number, { open: number; busy: number }>();
+  for (const item of anchorEvaluated) {
+    const entry = hourlyMap.get(item.hour24) ?? { open: 0, busy: 0 };
+    if (item.isOpen) {
+      entry.open += 1;
+    } else {
+      entry.busy += 1;
+    }
+    hourlyMap.set(item.hour24, entry);
+  }
+
+  const sortedHours = [...hourlyMap.keys()].sort((a, b) => a - b);
+  const hourlyCurve: HourlyOpennessPoint[] = sortedHours.map((hour24) => {
+    const counts = hourlyMap.get(hour24) ?? { open: 0, busy: 0 };
+    const total = counts.open + counts.busy;
+    return {
+      hour24,
+      hourLabel: `${pad2(hour24)}:00`,
+      openCount: counts.open,
+      busyCount: counts.busy,
+      opennessPct: total > 0 ? Math.round((counts.open / total) * 100) : 0,
+    };
+  });
+
+  const periodBuckets: Record<
+    "morning" | "afternoon" | "evening",
+    { open: number; total: number }
+  > = {
+    morning: { open: 0, total: 0 },
+    afternoon: { open: 0, total: 0 },
+    evening: { open: 0, total: 0 },
+  };
+
+  for (const item of anchorEvaluated) {
+    const key =
+      item.hour24 < 12 ? "morning" : item.hour24 < 17 ? "afternoon" : "evening";
+    periodBuckets[key].total += 1;
+    if (item.isOpen) {
+      periodBuckets[key].open += 1;
+    }
+  }
+
+  const totalOpenOnAnchor =
+    periodBuckets.morning.open +
+    periodBuckets.afternoon.open +
+    periodBuckets.evening.open;
+
