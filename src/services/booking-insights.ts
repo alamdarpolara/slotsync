@@ -673,3 +673,77 @@ export async function readBookingInsights(input: {
     bookedSessions: days30.reduce((sum, day) => sum + day.bookedCount, 0),
     lockedSessions: days30.reduce((sum, day) => sum + day.lockedCount, 0),
     cancelledSessions: days30.reduce((sum, day) => sum + day.cancelledCount, 0),
+    openDaysCount: days30.filter((day) => day.openSlots > 0).length,
+  };
+
+  const serviceSessions30d: ServiceThirtyDaySessionStat[] = bookableServices
+    .slice(0, 6)
+    .map((svc) => {
+      let totalSessions30d = 0;
+      let openSessions30d = 0;
+
+      if (svc.id === referenceService.id && windowStart === todayIso) {
+        totalSessions30d = thirtyDaySummary.totalSessions;
+        openSessions30d = thirtyDaySummary.openSessions;
+      } else {
+        for (let i = 0; i < CALENDAR_THIRTY_DAYS; i += 1) {
+          const dayIso = addDays(todayIso, i);
+          if (dayIso > horizonLimitDate) {
+            break;
+          }
+          const resolved = resolveDayWindows(
+            dayIso,
+            timezone,
+            weekly,
+            exceptionsByDate,
+            studioClosed,
+          );
+          if (resolved.closed || resolved.windows.length === 0) {
+            continue;
+          }
+          const grid = evaluateDayGrid({
+            date: dayIso,
+            referenceServiceId: svc.id,
+            durationMinutes: svc.durationMinutes,
+            slotIntervalMinutes,
+            timezone,
+            earliestBookableInstant,
+            windows: resolved.windows,
+            occupied,
+          });
+          totalSessions30d += grid.length;
+          openSessions30d += grid.filter((item) => item.isOpen).length;
+        }
+      }
+
+      const bookings30d = confirmed30dByService.get(svc.id) ?? 0;
+      const locked30d = locked30dByService.get(svc.id) ?? 0;
+      const svcDotTone: CalendarDotTone =
+        locked30d > 0 || (totalSessions30d > 0 && openSessions30d === 0)
+          ? "taken"
+          : bookings30d > 0
+            ? "booked"
+            : "neutral";
+
+      return {
+        id: svc.id,
+        name: svc.name,
+        durationMinutes: svc.durationMinutes,
+        formattedPrice:
+          formatPrice(svc.price, svc.currency) ?? "Price unavailable",
+        totalSessions30d,
+        openSessions30d,
+        bookings30d,
+        locked30d,
+        dotTone: svcDotTone,
+        isSelected: svc.id === referenceService.id,
+      };
+    });
+
+  const anchorWindows = resolveDayWindows(
+    anchorDate,
+    timezone,
+    weekly,
+    exceptionsByDate,
+    studioClosed,
+  );
