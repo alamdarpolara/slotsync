@@ -394,3 +394,77 @@ function summarizeSessionDots(
   }
   return sampled;
 }
+
+function isLivePendingHold(row: CalendarWindowBooking, now: Date): boolean {
+  return (
+    row.status === "pending" &&
+    row.holdExpiresAt !== null &&
+    row.holdExpiresAt > now
+  );
+}
+
+export async function readBookingInsights(input: {
+  services: readonly OfferedService[];
+  selectedServiceId: string | null;
+  date: string | null;
+  today: string | null;
+  now?: Date;
+}): Promise<BookingInsights | null> {
+  const context = await readBusinessContext();
+  if (!context.ok || input.today === null) {
+    return null;
+  }
+  const todayIso = input.today;
+
+  const bookableServices = input.services.filter((svc) => svc.bookable);
+  const referenceService =
+    bookableServices.find((svc) => svc.id === input.selectedServiceId) ??
+    bookableServices[0];
+
+  if (!referenceService) {
+    return null;
+  }
+
+  const now = input.now ?? new Date();
+  const {
+    timezone,
+    slotIntervalMinutes,
+    minBookingNoticeMinutes,
+    maxBookingHorizonDays,
+    businessTagline,
+    contactEmail,
+    contactPhone,
+    studioLocationText,
+    bookingBannerText,
+    studioClosed,
+    studioClosureMessage,
+    defaultClockFormat,
+    showBookingInsights,
+    showVisitorTimezoneToggle,
+    cancellationPolicyText,
+  } = context.settings;
+
+  const anchorDate =
+    input.date && input.date >= input.today ? input.date : input.today;
+  const horizonLimitDate = addDays(input.today, maxBookingHorizonDays);
+
+  const unclampedStart =
+    anchorDate <= addDays(input.today, FORECAST_DAYS - 1)
+      ? input.today
+      : anchorDate;
+  const windowStart =
+    unclampedStart <= horizonLimitDate ? unclampedStart : input.today;
+
+  const rawEnd30 = addDays(windowStart, CALENDAR_THIRTY_DAYS - 1);
+  const windowEnd30 =
+    rawEnd30 <= horizonLimitDate ? rawEnd30 : horizonLimitDate;
+  const thirtyFromTodayEnd = addDays(input.today, CALENDAR_THIRTY_DAYS - 1);
+
+  const minQueryDate = input.today < windowStart ? input.today : windowStart;
+  const maxCandidate = anchorDate > windowEnd30 ? anchorDate : windowEnd30;
+  const maxQueryDate =
+    thirtyFromTodayEnd > maxCandidate ? thirtyFromTodayEnd : maxCandidate;
+
+  const rangeStartUtc = new Date(`${minQueryDate}T00:00:00.000Z`);
+  const rangeEndUtc = new Date(`${addDays(maxQueryDate, 2)}T00:00:00.000Z`);
+
