@@ -864,3 +864,45 @@ export async function readBookingInsights(input: {
     .filter((p) => p.openSlots > 0)
     .sort((a, b) => b.openSlots - a.openSlots);
 
+  return {
+    referenceServiceId: referenceService.id,
+    referenceServiceName: referenceService.name,
+    anchorDate,
+    today: input.today,
+    horizonLimitDate,
+    experience: {
+      businessTagline,
+      contactEmail,
+      contactPhone,
+      studioLocationText,
+      bookingBannerText,
+      studioClosed,
+      studioClosureMessage,
+      defaultClockFormat,
+      minBookingNoticeMinutes,
+      maxBookingHorizonDays,
+      showBookingInsights,
+      showVisitorTimezoneToggle,
+      cancellationPolicyText,
+    },
+    forecast,
+    days30,
+    thirtyDaySummary,
+    serviceSessions30d,
+    hourlyCurve,
+    periodBreakdown,
+    serviceComparison,
+    recommendations: {
+      earliestOpen,
+      mostOpenDay: mostOpenCandidate
+        ? {
+            date: mostOpenCandidate.date,
+            shortLabel: mostOpenCandidate.shortLabel,
+            openSlots: mostOpenCandidate.openSlots,
+          }
+        : null,
+      quietestPeriod: nonZeroPeriods[0]?.id ?? null,
+      eveningOpenSlots: periodBuckets.evening.open,
+    },
+  };
+}
