@@ -326,3 +326,71 @@ function evaluateDayGrid(options: {
       const inFuture = startsAt >= earliestBookableInstant;
       const free = inFuture && overlapping.length === 0;
 
+      // Session dot tone:
+      // - Active pending hold lock OR blocked by another service/buffer -> "taken" (distinct amber)
+      // - Confirmed booking matching this service directly -> "booked" (green)
+      // - Open unbooked, cancelled, or past notice -> "neutral" (normal neutral color)
+      let dotTone: CalendarDotTone = "neutral";
+      if (overlapping.some((busy) => busy.status === "pending")) {
+        dotTone = "taken";
+      } else if (
+        overlapping.some(
+          (busy) =>
+            busy.status === "confirmed" &&
+            busy.serviceId === referenceServiceId &&
+            rangesOverlap(startsAt, endsAt, busy.rawStartsAt, busy.rawEndsAt),
+        )
+      ) {
+        dotTone = "booked";
+      } else if (overlapping.length > 0) {
+        dotTone = "taken";
+      }
+
+      const endMinutes = start + durationMinutes;
+      seen.set(startsMs, {
+        startsAt,
+        endsAt,
+        starts24: timeOf(start),
+        ends24: timeOf(endMinutes % 1440),
+        hour24: Math.floor(start / 60),
+        isOpen: free,
+        dotTone,
+      });
+    }
+  }
+
+  return [...seen.values()].sort(
+    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+  );
+}
+
+function summarizeSessionDots(
+  candidates: readonly EvaluatedCandidate[],
+): CalendarDotTone[] {
+  if (candidates.length === 0) {
+    return [];
+  }
+  if (candidates.length <= MAX_DISPLAY_DOTS_PER_DAY) {
+    return candidates.map((c) => c.dotTone);
+  }
+
+  const sampled: CalendarDotTone[] = [];
+  for (let idx = 0; idx < MAX_DISPLAY_DOTS_PER_DAY; idx += 1) {
+    const start = Math.floor(
+      (idx * candidates.length) / MAX_DISPLAY_DOTS_PER_DAY,
+    );
+    const end = Math.max(
+      start + 1,
+      Math.floor(((idx + 1) * candidates.length) / MAX_DISPLAY_DOTS_PER_DAY),
+    );
+    const slice = candidates.slice(start, end);
+    if (slice.some((item) => item.dotTone === "taken")) {
+      sampled.push("taken");
+    } else if (slice.some((item) => item.dotTone === "booked")) {
+      sampled.push("booked");
+    } else {
+      sampled.push("neutral");
+    }
+  }
+  return sampled;
+}
