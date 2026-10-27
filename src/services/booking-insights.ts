@@ -468,3 +468,67 @@ export async function readBookingInsights(input: {
   const rangeStartUtc = new Date(`${minQueryDate}T00:00:00.000Z`);
   const rangeEndUtc = new Date(`${addDays(maxQueryDate, 2)}T00:00:00.000Z`);
 
+  const [weekly, exceptions, windowBookings] = await Promise.all([
+    listWeeklyHours(),
+    listExceptionBlocksBetween(minQueryDate, maxQueryDate),
+    listCalendarWindowBookings(
+      shiftByMinutes(rangeStartUtc, -1440),
+      shiftByMinutes(rangeEndUtc, 1440),
+    ),
+  ]);
+
+  const exceptionsByDate = new Map<string, DateExceptionRow[]>();
+  for (const row of exceptions) {
+    const bucket = exceptionsByDate.get(row.date) ?? [];
+    bucket.push(row);
+    exceptionsByDate.set(row.date, bucket);
+  }
+
+  const occupied: ActiveBlockingSpan[] = [];
+  const confirmedByDate = new Map<string, number>();
+  const confirmedForRefByDate = new Map<string, number>();
+  const lockedByDate = new Map<string, number>();
+  const cancelledByDate = new Map<string, number>();
+  const confirmed30dByService = new Map<string, number>();
+  const locked30dByService = new Map<string, number>();
+
+  const thirtyDayWindowEnd =
+    thirtyFromTodayEnd <= horizonLimitDate
+      ? thirtyFromTodayEnd
+      : horizonLimitDate;
+
+  for (const row of windowBookings) {
+    const localDate = utcToLocal(timezone, row.startsAt).date;
+    const inThirtyWindow =
+      localDate >= input.today && localDate <= thirtyDayWindowEnd;
+
+    if (row.status === "confirmed") {
+      occupied.push({
+        serviceId: row.serviceId,
+        status: "confirmed",
+        rawStartsAt: row.startsAt,
+        rawEndsAt: row.endsAt,
+        startsAt: shiftByMinutes(row.startsAt, -row.bufferMinutes),
+        endsAt: shiftByMinutes(row.endsAt, row.bufferMinutes),
+      });
+      confirmedByDate.set(localDate, (confirmedByDate.get(localDate) ?? 0) + 1);
+      if (row.serviceId === referenceService.id) {
+        confirmedForRefByDate.set(
+          localDate,
+          (confirmedForRefByDate.get(localDate) ?? 0) + 1,
+        );
+      }
+      if (inThirtyWindow) {
+        confirmed30dByService.set(
+          row.serviceId,
+          (confirmed30dByService.get(row.serviceId) ?? 0) + 1,
+        );
+      }
+    } else if (isLivePendingHold(row, now)) {
+      occupied.push({
+        serviceId: row.serviceId,
+        status: "pending",
+        rawStartsAt: row.startsAt,
+        rawEndsAt: row.endsAt,
+        startsAt: shiftByMinutes(row.startsAt, -row.bufferMinutes),
+        endsAt: shiftByMinutes(row.endsAt, row.bufferMinutes),
