@@ -808,3 +808,59 @@ export async function readBookingInsights(input: {
     periodBuckets.afternoon.open +
     periodBuckets.evening.open;
 
+  const periodBreakdown: PeriodCapacityPoint[] = (
+    [
+      { id: "morning", label: "Morning", rangeLabel: "Before 12:00" },
+      { id: "afternoon", label: "Afternoon", rangeLabel: "12:00–16:59" },
+      { id: "evening", label: "Evening", rangeLabel: "17:00+" },
+    ] as const
+  ).map((meta) => ({
+    ...meta,
+    openSlots: periodBuckets[meta.id].open,
+    totalSlots: periodBuckets[meta.id].total,
+    sharePct:
+      totalOpenOnAnchor > 0
+        ? Math.round((periodBuckets[meta.id].open / totalOpenOnAnchor) * 100)
+        : 0,
+  }));
+
+  const serviceComparison: ServiceComparisonPoint[] = bookableServices
+    .slice(0, 6)
+    .map((svc) => {
+      const grid =
+        anchorWindows.closed || anchorWindows.windows.length === 0
+          ? []
+          : evaluateDayGrid({
+              date: anchorDate,
+              referenceServiceId: svc.id,
+              durationMinutes: svc.durationMinutes,
+              slotIntervalMinutes,
+              timezone,
+              earliestBookableInstant,
+              windows: anchorWindows.windows,
+              occupied,
+            });
+      const openSlotsOnDate = grid.filter((c) => c.isOpen).length;
+
+      return {
+        id: svc.id,
+        name: svc.name,
+        shortName:
+          svc.name.length > 18 ? `${svc.name.slice(0, 16)}…` : svc.name,
+        durationMinutes: svc.durationMinutes,
+        openSlotsOnDate,
+        priceMinorUnits: svc.price,
+        formattedPrice:
+          formatPrice(svc.price, svc.currency) ?? "Price unavailable",
+        isSelected: svc.id === referenceService.id,
+      };
+    });
+
+  const mostOpenCandidate = [...forecast]
+    .filter((pt) => pt.openSlots > 0)
+    .sort((a, b) => b.openSlots - a.openSlots)[0];
+
+  const nonZeroPeriods = periodBreakdown
+    .filter((p) => p.openSlots > 0)
+    .sort((a, b) => b.openSlots - a.openSlots);
+
