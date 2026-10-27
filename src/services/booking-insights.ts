@@ -604,3 +604,72 @@ export async function readBookingInsights(input: {
 
     const hasOccupiedCandidate = evaluated.some((c) => c.dotTone !== "neutral");
 
+    // Status-based calendar color classification:
+    // 1. No booking period (closed weekday, closed exception, studio closed, 0 windows) -> neutral
+    // 2. Already taken (0 open slots left due to bookings/holds) or currently locked (live hold) -> taken_or_locked (amber)
+    // 3. Booked (confirmed bookings on this date while open slots remain) -> booked (green)
+    // 4. Cancelled (cancelled bookings with no active confirmed/locked bookings) -> cancelled (neutral)
+    // 5. Open with no bookings yet -> open (neutral)
+    let calendarStatus: CalendarDayStatus;
+    let dotTone: CalendarDotTone;
+
+    if (resolved.closed || totalCapacity === 0) {
+      calendarStatus = "no_period";
+      dotTone = "neutral";
+    } else if (lockedCount > 0 || (openSlots === 0 && hasOccupiedCandidate)) {
+      calendarStatus = "taken_or_locked";
+      dotTone = "taken";
+    } else if (confirmedCount > 0) {
+      calendarStatus = "booked";
+      dotTone = "booked";
+    } else if (cancelledCount > 0) {
+      calendarStatus = "cancelled";
+      dotTone = "neutral";
+    } else {
+      calendarStatus = "open";
+      dotTone = "neutral";
+    }
+
+    const status: DayAvailabilityForecastPoint["status"] =
+      resolved.closed || totalCapacity === 0
+        ? "closed"
+        : openSlots === 0
+          ? "full"
+          : opennessPct <= 35
+            ? "limited"
+            : "open";
+    const wdIndex = weekdayOf(dayIso);
+
+    days30.push({
+      date: dayIso,
+      shortLabel: shortDateLabelFor(dayIso),
+      monthShort: monthShortFor(dayIso),
+      weekdayIndex: wdIndex,
+      weekdayLabel: SHORT_WEEKDAYS[wdIndex] ?? "Day",
+      dayNumber: dayIso.slice(8, 10),
+      openSlots,
+      bookedOrHeldSlots,
+      bookedCount,
+      confirmedCount,
+      lockedCount,
+      cancelledCount,
+      totalCapacity,
+      opennessPct,
+      calendarStatus,
+      dotTone,
+      sessionDots: summarizeSessionDots(evaluated),
+      status,
+      isSelected: dayIso === anchorDate,
+      isToday: dayIso === input.today,
+    });
+  }
+
+  const forecast = days30.slice(0, FORECAST_DAYS);
+
+  const thirtyDaySummary: ThirtyDayScheduleSummary = {
+    windowDays: days30.length,
+    totalSessions: days30.reduce((sum, day) => sum + day.totalCapacity, 0),
+    openSessions: days30.reduce((sum, day) => sum + day.openSlots, 0),
+    bookedSessions: days30.reduce((sum, day) => sum + day.bookedCount, 0),
+    lockedSessions: days30.reduce((sum, day) => sum + day.lockedCount, 0),
+    cancelledSessions: days30.reduce((sum, day) => sum + day.cancelledCount, 0),
