@@ -89,3 +89,25 @@ export async function removeExceptionBlock(
     return ok(removed.data);
   });
 }
+
+export async function updateExceptionBlock(
+  input: unknown,
+): Promise<ActionOutcome<AddedExceptionBlock>> {
+  return asOwner(async () => {
+    const parsed = parseWith(updateExceptionBlockSchema, input);
+
+    if (!parsed.ok) {
+      return invalid(parsed.issues);
+    }
+
+    const updated = await availability.updateExceptionBlock(parsed.data);
+
+    if (!updated.ok) {
+      return invalid(updated.issues);
+    }
+
+    revalidateOwnerArea();
+
+    return ok(updated.data);
+  });
+}
