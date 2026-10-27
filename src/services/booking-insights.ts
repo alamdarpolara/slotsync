@@ -532,3 +532,75 @@ export async function readBookingInsights(input: {
         rawEndsAt: row.endsAt,
         startsAt: shiftByMinutes(row.startsAt, -row.bufferMinutes),
         endsAt: shiftByMinutes(row.endsAt, row.bufferMinutes),
+      });
+      lockedByDate.set(localDate, (lockedByDate.get(localDate) ?? 0) + 1);
+      if (inThirtyWindow) {
+        locked30dByService.set(
+          row.serviceId,
+          (locked30dByService.get(row.serviceId) ?? 0) + 1,
+        );
+      }
+    } else if (row.status === "cancelled") {
+      cancelledByDate.set(localDate, (cancelledByDate.get(localDate) ?? 0) + 1);
+    }
+  }
+
+  const earliestBookableInstant =
+    minBookingNoticeMinutes > 0
+      ? shiftByMinutes(now, minBookingNoticeMinutes)
+      : now;
+
+  const days30: DayAvailabilityForecastPoint[] = [];
+  let earliestOpen: SmartSlotRecommendations["earliestOpen"] = null;
+
+  for (let i = 0; i < CALENDAR_THIRTY_DAYS; i += 1) {
+    const dayIso = addDays(windowStart, i);
+    if (dayIso > horizonLimitDate) {
+      break;
+    }
+
+    const resolved = resolveDayWindows(
+      dayIso,
+      timezone,
+      weekly,
+      exceptionsByDate,
+      studioClosed,
+    );
+    const evaluated =
+      resolved.closed || resolved.windows.length === 0
+        ? []
+        : evaluateDayGrid({
+            date: dayIso,
+            referenceServiceId: referenceService.id,
+            durationMinutes: referenceService.durationMinutes,
+            slotIntervalMinutes,
+            timezone,
+            earliestBookableInstant,
+            windows: resolved.windows,
+            occupied,
+          });
+
+    const totalCapacity = evaluated.length;
+    const openCandidates = evaluated.filter((c) => c.isOpen);
+    const openSlots = openCandidates.length;
+    const bookedOrHeldSlots = Math.max(0, totalCapacity - openSlots);
+    const confirmedCount = confirmedByDate.get(dayIso) ?? 0;
+    const lockedCount = lockedByDate.get(dayIso) ?? 0;
+    const cancelledCount = cancelledByDate.get(dayIso) ?? 0;
+    const bookedCount = confirmedForRefByDate.get(dayIso) ?? 0;
+    const opennessPct =
+      totalCapacity > 0 ? Math.round((openSlots / totalCapacity) * 100) : 0;
+
+    if (earliestOpen === null && openCandidates[0]) {
+      earliestOpen = {
+        date: dayIso,
+        shortDateLabel: shortDateLabelFor(dayIso),
+        startsIso: openCandidates[0].startsAt.toISOString(),
+        starts24: openCandidates[0].starts24,
+        ends24: openCandidates[0].ends24,
+        isSelectedDate: dayIso === anchorDate,
+      };
+    }
+
+    const hasOccupiedCandidate = evaluated.some((c) => c.dotTone !== "neutral");
+
