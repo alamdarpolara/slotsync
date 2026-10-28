@@ -85,3 +85,25 @@ export async function toggleServiceActive(
     return ok(toggled.data);
   });
 }
+
+export async function deleteService(
+  input: unknown,
+): Promise<ActionOutcome<DeletedService>> {
+  return asOwner(async () => {
+    const parsed = parseWith(deleteServiceSchema, input);
+
+    if (!parsed.ok) {
+      return invalid(parsed.issues);
+    }
+
+    const deleted = await catalogue.deleteService(parsed.data);
+
+    if (!deleted.ok) {
+      return invalid(deleted.issues);
+    }
+
+    revalidateOwnerArea();
+
+    return ok(deleted.data);
+  });
+}
