@@ -160,3 +160,35 @@ export async function saveBookingNotes(
     return ok(saved.data);
   });
 }
+
+export async function deleteTerminalBooking(
+  input: unknown,
+): Promise<ActionOutcome<DeletedTerminalBooking>> {
+  return asOwner(async () => {
+    const parsed = parseWith(deleteTerminalBookingSchema, input);
+
+    if (!parsed.ok) {
+      return invalid(parsed.issues);
+    }
+
+    const deleted = await bookings.deleteExpiredBooking(parsed.data);
+
+    if (!deleted.ok) {
+      return invalid(deleted.issues);
+    }
+
+    revalidateOwnerArea();
+
+    return ok(deleted.data);
+  });
+}
+
+export async function purgeExpiredBookings(): Promise<
+  ActionOutcome<{ purgedCount: number }>
+> {
+  return asOwner(async () => {
+    const summary = await bookings.purgeExpiredUnpaidBookings();
+    revalidateOwnerArea();
+    return ok(summary);
+  });
+}
