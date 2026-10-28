@@ -94,3 +94,69 @@ export async function retryBookingReminder(
     return ok(retried.data);
   });
 }
+
+export async function createManualBooking(
+  input: unknown,
+): Promise<ActionOutcome<CreatedManualBooking>> {
+  return asOwner(async () => {
+    const parsed = parseWith(createManualBookingSchema, input);
+
+    if (!parsed.ok) {
+      return invalid(parsed.issues);
+    }
+
+    const created = await bookings.createOwnerManualBooking(parsed.data);
+
+    if (!created.ok) {
+      return invalid(created.issues);
+    }
+
+    revalidateOwnerArea();
+
+    return ok(created.data);
+  });
+}
+
+export async function rescheduleBooking(
+  input: unknown,
+): Promise<ActionOutcome<RescheduledBooking>> {
+  return asOwner(async () => {
+    const parsed = parseWith(rescheduleBookingSchema, input);
+
+    if (!parsed.ok) {
+      return invalid(parsed.issues);
+    }
+
+    const updated = await bookings.rescheduleOwnerBooking(parsed.data);
+
+    if (!updated.ok) {
+      return invalid(updated.issues);
+    }
+
+    revalidateOwnerArea();
+
+    return ok(updated.data);
+  });
+}
+
+export async function saveBookingNotes(
+  input: unknown,
+): Promise<ActionOutcome<UpdatedBookingNotes>> {
+  return asOwner(async () => {
+    const parsed = parseWith(updateBookingNotesSchema, input);
+
+    if (!parsed.ok) {
+      return invalid(parsed.issues);
+    }
+
+    const saved = await bookings.saveOwnerBookingNotes(parsed.data);
+
+    if (!saved.ok) {
+      return invalid(saved.issues);
+    }
+
+    revalidateOwnerArea();
+
+    return ok(saved.data);
+  });
+}
