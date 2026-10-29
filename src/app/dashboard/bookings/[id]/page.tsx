@@ -18,3 +18,26 @@ export const metadata: Metadata = {
     "Owner booking record, customer contact details, reminders, and refund status.",
   robots: { index: false, follow: false },
 };
+
+type BookingDetailPageProps = Readonly<{
+  params: Promise<{ id: string }>;
+}>;
+
+export default async function BookingDetailPage({
+  params,
+}: BookingDetailPageProps) {
+  await connection();
+
+  return (
+    <OwnerBookingDetailRoute
+      params={params}
+      accountControl={<UserButton />}
+      onCancel={cancelBooking}
+      onRetryRefund={retryBookingRefund}
+      onRetryReminder={retryBookingReminder}
+      onReschedule={rescheduleBooking}
+      onSaveNotes={saveBookingNotes}
+      onDeleteExpired={deleteTerminalBooking}
+    />
+  );
+}
