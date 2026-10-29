@@ -80,3 +80,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       { status: 400, headers: { "Cache-Control": "no-store, max-age=0" } },
     );
   }
+
+  return new NextResponse(exported.content, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/calendar; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${exported.filename}"`,
+      "Cache-Control": "no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
