@@ -86,3 +86,48 @@ export function ActionOutcomeBanner<T>({
     );
   }
 
+  if (outcome.status === "invalid") {
+    return (
+      <div
+        role="alert"
+        data-action-outcome="invalid"
+        className="rounded-xl border border-destructive bg-card p-3 text-sm text-foreground"
+      >
+        <p className="font-medium text-destructive">
+          The request could not be completed.
+        </p>
+        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-foreground">
+          {outcome.issues.map((issue, index) => (
+            <li key={`${issue.code}-${index}`}>
+              {issue.path ? `${issue.path}: ${issue.message}` : issue.message}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  const summary = describeSuccess(outcome.data);
+
+  if (summary.tone === "warning") {
+    return (
+      <div
+        role="alert"
+        data-action-outcome="warning"
+        className="rounded-xl border border-destructive bg-card p-3 text-sm font-medium text-destructive"
+      >
+        {summary.message}
+      </div>
+    );
+  }
+
+  return (
+    <output
+      aria-live="polite"
+      data-action-outcome="ok"
+      className="block rounded-xl border border-border bg-secondary p-3 text-sm font-medium text-secondary-foreground"
+    >
+      {summary.message}
+    </output>
+  );
+}
