@@ -79,3 +79,76 @@ function DailyChartTooltip({
     return null;
   }
 
+  return (
+    <div className="rounded-xl border border-border bg-popover/95 px-3.5 py-2.5 text-xs text-popover-foreground shadow-xl backdrop-blur-md">
+      <p className="font-semibold text-foreground">
+        {point.shortLabel}{" "}
+        <span className="font-mono font-normal text-muted-foreground">
+          ({point.date})
+        </span>
+      </p>
+      <div className="mt-1.5 flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-5">
+          <span className="text-muted-foreground">Net settled</span>
+          <span className="font-mono font-semibold text-foreground">
+            {point.settledLabel}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-5">
+          <span className="text-muted-foreground">Confirmed</span>
+          <span className="font-mono font-medium text-foreground">
+            {point.confirmedCount}
+          </span>
+        </div>
+        {point.pendingCount > 0 ? (
+          <div className="flex items-center justify-between gap-5">
+            <span className="text-muted-foreground">Pending holds</span>
+            <span className="font-mono text-foreground">
+              {point.pendingCount}
+            </span>
+          </div>
+        ) : null}
+        {point.cancelledCount > 0 ? (
+          <div className="flex items-center justify-between gap-5">
+            <span className="text-muted-foreground">Cancelled</span>
+            <span className="font-mono text-foreground">
+              {point.cancelledCount}
+            </span>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+type ServiceTooltipPayloadItem = {
+  payload?: {
+    serviceName: string;
+    confirmedCount: number;
+    settledLabel: string;
+  };
+};
+
+function ServiceMixTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: ServiceTooltipPayloadItem[];
+}) {
+  const item = payload?.[0]?.payload;
+  if (!active || !item) {
+    return null;
+  }
+
+  return (
+    <div className="rounded-xl border border-border bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-xl backdrop-blur-md">
+      <p className="font-semibold text-foreground">{item.serviceName}</p>
+      <p className="mt-1 font-mono text-muted-foreground">
+        <strong className="text-foreground">{item.confirmedCount}</strong>{" "}
+        confirmed · {item.settledLabel}
+      </p>
+    </div>
+  );
+}
+
