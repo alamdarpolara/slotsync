@@ -152,3 +152,64 @@ function ServiceMixTooltip({
   );
 }
 
+export function AnalyticsCharts({
+  analytics,
+  timezone,
+}: {
+  analytics: OwnerAnalyticsSummary;
+  from?: string;
+  to?: string;
+  timezone: string;
+}) {
+  const hydrated = useIsHydrated();
+  const { dailySeries, statusBreakdown, topServices, peakHeatmap } = analytics;
+
+  const totalSettledMinor = dailySeries.reduce(
+    (sum, item) => sum + item.settledMinorUnits,
+    0,
+  );
+  const hasDailyActivity =
+    totalSettledMinor > 0 || statusBreakdown.totalWindowCount > 0;
+
+  let busiestSlotSummary: string | null = null;
+  let busiestCount = 0;
+  for (const band of peakHeatmap.bands) {
+    band.countsByWeekday.forEach((count, weekdayIdx) => {
+      if (count > busiestCount) {
+        busiestCount = count;
+        const day = peakHeatmap.weekdayLabels[weekdayIdx] ?? "Day";
+        busiestSlotSummary = `${day} ${band.label} (${count})`;
+      }
+    });
+  }
+
+  const funnelSlices = [
+    {
+      key: "confirmed",
+      name: "Confirmed",
+      value: statusBreakdown.confirmedCount,
+      color: "var(--chart-2)",
+      dotClass: "bg-chart-2",
+    },
+    {
+      key: "pending",
+      name: "Pending hold",
+      value: statusBreakdown.pendingCount,
+      color: "var(--chart-3)",
+      dotClass: "bg-chart-3",
+    },
+    {
+      key: "cancelled",
+      name: "Cancelled",
+      value: statusBreakdown.cancelledCount,
+      color: "var(--chart-5)",
+      dotClass: "bg-chart-5",
+    },
+    {
+      key: "expired",
+      name: "Expired hold",
+      value: statusBreakdown.expiredCount,
+      color: "var(--muted-foreground)",
+      dotClass: "bg-muted-foreground",
+    },
+  ];
