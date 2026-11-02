@@ -525,3 +525,62 @@ export function AnalyticsCharts({
               <span>Peak booking hours ({timezone})</span>
             </CardTitle>
 
+            {busiestSlotSummary ? (
+              <Badge
+                variant="outline"
+                className="gap-1 font-mono text-[10px] text-foreground"
+              >
+                <Sparkles aria-hidden="true" className="size-3 text-chart-4" />
+                Peak: {busiestSlotSummary}
+              </Badge>
+            ) : null}
+          </div>
+        </CardHeader>
+
+        <CardContent className="pt-4">
+          <div className="overflow-x-auto pb-1">
+            <div
+              data-peak-heatmap="true"
+              className="flex min-w-[20rem] flex-col gap-1.5"
+            >
+              <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] items-center gap-1.5 text-center text-[10px] font-medium text-muted-foreground">
+                <span className="text-left">Hours</span>
+                {peakHeatmap.weekdayLabels.map((day) => (
+                  <span key={day}>{day}</span>
+                ))}
+              </div>
+
+              {peakHeatmap.bands.map((band) => (
+                <div
+                  key={band.id}
+                  className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] items-center gap-1.5"
+                >
+                  <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                    {band.label}
+                  </span>
+                  {band.countsByWeekday.map((count, weekdayIdx) => {
+                    const dayLabel =
+                      peakHeatmap.weekdayLabels[weekdayIdx] ?? "Day";
+                    const summary = `${dayLabel} ${band.label}: ${count} ${count === 1 ? "booking" : "bookings"}`;
+                    return (
+                      <div
+                        key={`${band.id}-${dayLabel}`}
+                        title={summary}
+                        className={`flex h-7 items-center justify-center rounded-md border font-mono text-[10px] tabular-nums transition-all ${heatmapCellClass(
+                          count,
+                          peakHeatmap.maxCellCount,
+                        )}`}
+                      >
+                        {count > 0 ? count : "·"}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
