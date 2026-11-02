@@ -398,3 +398,63 @@ export function AnalyticsCharts({
               const share =
                 statusBreakdown.totalWindowCount > 0
                   ? Math.round(
+                      (slice.value / statusBreakdown.totalWindowCount) * 100,
+                    )
+                  : 0;
+              return (
+                <div
+                  key={slice.key}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/50 px-2.5 py-2 text-xs transition-colors hover:bg-muted/40"
+                >
+                  <dt className="inline-flex items-center gap-2 text-muted-foreground">
+                    <span
+                      aria-hidden="true"
+                      className={`size-2 rounded-full ${slice.dotClass}`}
+                    />
+                    <span>{slice.name}</span>
+                  </dt>
+                  <dd className="flex items-center gap-2 font-mono tabular-nums">
+                    <span className="text-[10px] text-muted-foreground">
+                      {share}%
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {slice.value}
+                    </span>
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </CardContent>
+      </Card>
+
+      {/* 3. Service Performance Mix (6 cols on wide desktop) */}
+      <Card
+        size="sm"
+        className="border-border bg-card shadow-2xs transition-shadow hover:shadow-sm xl:col-span-6"
+      >
+        <CardHeader className="border-b border-border pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <BarChart3 aria-hidden="true" className="size-4 text-chart-3" />
+              <span>Service mix</span>
+            </CardTitle>
+            {topServices[0] ? (
+              <Badge variant="outline" className="font-mono text-[10px]">
+                Top: {topServices[0].serviceName}
+              </Badge>
+            ) : null}
+          </div>
+        </CardHeader>
+
+        <CardContent className="pt-4">
+          {topServices.length === 0 ? (
+            <div className="flex h-48 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border bg-muted/20 px-4 text-center">
+              <p className="text-xs font-medium text-foreground">
+                No service bookings in this window
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3.5">
+              {hydrated ? (
+                <div className="h-36 w-full">
