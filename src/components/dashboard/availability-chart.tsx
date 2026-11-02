@@ -230,3 +230,36 @@ export function AvailabilityCapacityChart({
           </CardTitle>
         </CardHeader>
 
+        <CardContent className="grid grid-cols-1 gap-2.5 pt-4 sm:grid-cols-2 xl:grid-cols-1">
+          <div className="flex items-center justify-between rounded-xl border border-border bg-background px-3 py-2.5 text-xs">
+            <span className="text-muted-foreground">Open weekdays</span>
+            <span className="font-mono font-semibold text-foreground">
+              {openDaysCount} of 7 days
+            </span>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border border-border bg-background px-3 py-2.5 text-xs">
+            <span className="text-muted-foreground">Weekly open span</span>
+            <span className="font-mono font-semibold text-foreground">
+              {totalWeeklyHours} hours
+            </span>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border border-border bg-background px-3 py-2.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <Clock aria-hidden="true" className="size-3.5" />
+              Grid step
+            </span>
+            <span className="font-mono font-semibold text-foreground">
+              Every {slotIntervalMinutes} min
+            </span>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border border-border bg-background px-3 py-2.5 text-xs">
+            <span className="text-muted-foreground">Date exceptions</span>
+            <span className="font-mono font-semibold text-foreground">
+              {exceptionCount} scheduled
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
