@@ -458,3 +458,70 @@ export function AnalyticsCharts({
             <div className="flex flex-col gap-3.5">
               {hydrated ? (
                 <div className="h-36 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={topServices}
+                      layout="vertical"
+                      margin={{ top: 0, right: 14, left: 0, bottom: 0 }}
+                    >
+                      <XAxis type="number" allowDecimals={false} hide />
+                      <YAxis
+                        type="category"
+                        dataKey="serviceName"
+                        width={132}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fill: "var(--foreground)", fontSize: 11 }}
+                      />
+                      <Tooltip
+                        content={<ServiceMixTooltip />}
+                        cursor={{ fill: "var(--muted)", opacity: 0.25 }}
+                      />
+                      <Bar
+                        dataKey="confirmedCount"
+                        fill="var(--chart-1)"
+                        radius={[0, 6, 6, 0]}
+                        barSize={16}
+                        isAnimationActive={true}
+                        animationDuration={400}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : null}
+
+              <ul className="divide-y divide-border/60 rounded-xl border border-border/60 bg-background/40">
+                {topServices.slice(0, 4).map((svc) => (
+                  <li
+                    key={svc.serviceId}
+                    className="flex items-center justify-between gap-3 px-3 py-2 text-xs transition-colors hover:bg-muted/30"
+                  >
+                    <span className="truncate font-medium text-foreground">
+                      {svc.serviceName}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                      <strong className="text-foreground">
+                        {svc.confirmedCount}
+                      </strong>{" "}
+                      confirmed · {svc.settledLabel}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* 4. Peak Day × Hour Utilization Heatmap (6 cols on wide desktop) */}
+      <Card
+        size="sm"
+        className="border-border bg-card shadow-2xs transition-shadow hover:shadow-sm xl:col-span-6"
+      >
+        <CardHeader className="border-b border-border pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Flame aria-hidden="true" className="size-4 text-chart-4" />
+              <span>Peak booking hours ({timezone})</span>
+            </CardTitle>
+
