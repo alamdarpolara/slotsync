@@ -213,3 +213,63 @@ export function AnalyticsCharts({
       dotClass: "bg-muted-foreground",
     },
   ];
+  const nonZeroSlices = funnelSlices.filter((slice) => slice.value > 0);
+
+  return (
+    <section
+      aria-label="Schedule and revenue analytics"
+      data-analytics-charts="true"
+      className="grid gap-4 xl:grid-cols-12"
+    >
+      {/* 1. Daily Revenue & Confirmed Volume (7 cols on wide desktop) */}
+      <Card
+        size="sm"
+        className="border-border bg-card shadow-2xs transition-shadow hover:shadow-sm xl:col-span-7"
+      >
+        <CardHeader className="border-b border-border pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <TrendingUp aria-hidden="true" className="size-4 text-chart-1" />
+              <span>Settled revenue &amp; volume</span>
+            </CardTitle>
+            <div className="flex items-center gap-1.5">
+              <Badge variant="muted" className="font-mono text-[10px]">
+                {statusBreakdown.confirmedCount} confirmed
+              </Badge>
+              <Badge variant="outline" className="font-mono text-[10px]">
+                {dailySeries.length}d
+              </Badge>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="pt-4">
+          {!hasDailyActivity ? (
+            <div className="flex h-56 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/20 px-4 text-center">
+              <Activity
+                aria-hidden="true"
+                className="size-5 text-muted-foreground"
+              />
+              <p className="text-xs font-medium text-foreground">
+                No booking activity in this window
+              </p>
+            </div>
+          ) : !hydrated ? (
+            <div
+              aria-hidden="true"
+              className="h-56 w-full animate-pulse rounded-xl bg-muted/30"
+            />
+          ) : (
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart
+                  data={dailySeries}
+                  margin={{ top: 8, right: 10, left: -16, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient
+                      id="ssRevenueFill"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
