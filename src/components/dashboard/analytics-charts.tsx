@@ -273,3 +273,68 @@ export function AnalyticsCharts({
                       y1="0"
                       x2="0"
                       y2="1"
+                    >
+                      <stop
+                        offset="5%"
+                        stopColor="var(--chart-1)"
+                        stopOpacity={0.38}
+                      />
+                      <stop
+                        offset="95%"
+                        stopColor="var(--chart-1)"
+                        stopOpacity={0.02}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="var(--border)"
+                  />
+                  <XAxis
+                    dataKey="shortLabel"
+                    tickLine={false}
+                    axisLine={false}
+                    minTickGap={20}
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  />
+                  <YAxis yAxisId="revenue" hide domain={[0, "auto"]} />
+                  <YAxis
+                    yAxisId="count"
+                    allowDecimals={false}
+                    tickLine={false}
+                    axisLine={false}
+                    width={32}
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  />
+                  <Tooltip
+                    content={<DailyChartTooltip />}
+                    cursor={{ fill: "var(--muted)", opacity: 0.25 }}
+                  />
+                  <Area
+                    yAxisId="revenue"
+                    type="monotone"
+                    dataKey="settledMinorUnits"
+                    stroke="var(--chart-1)"
+                    strokeWidth={2.25}
+                    fill="url(#ssRevenueFill)"
+                    activeDot={{ r: 4, strokeWidth: 0, fill: "var(--chart-1)" }}
+                    isAnimationActive={true}
+                    animationDuration={420}
+                  />
+                  <Bar
+                    yAxisId="count"
+                    dataKey="confirmedCount"
+                    fill="var(--chart-2)"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={22}
+                    isAnimationActive={true}
+                    animationDuration={420}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
