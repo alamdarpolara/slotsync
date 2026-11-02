@@ -94,3 +94,59 @@ export async function runUpdateWeeklyHoursForm(
     return outcome;
   }
 
+  return {
+    status: "invalid",
+    issues: outcome.issues.map((issue) => ({
+      ...issue,
+      path: humanizeWeeklyIssuePath(issue.path),
+    })),
+  };
+}
+
+export async function runAddExceptionBlockForm(
+  onAddExceptionBlock: AddExceptionBlockAction,
+  _previous: OwnerActionOutcome<AddedExceptionBlock> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<AddedExceptionBlock>> {
+  const date = String(formData.get("date") ?? "").trim();
+  const mode = String(formData.get("mode") ?? "hours");
+  const startsAt = String(formData.get("startsAt") ?? "").trim();
+  const endsAt = String(formData.get("endsAt") ?? "").trim();
+
+  if (mode === "closed") {
+    return onAddExceptionBlock({ date });
+  }
+
+  if (startsAt.length === 0 && endsAt.length === 0) {
+    return onAddExceptionBlock({ date, startsAt: "", endsAt: "" });
+  }
+
+  return onAddExceptionBlock({
+    date,
+    ...(startsAt.length > 0 ? { startsAt } : {}),
+    ...(endsAt.length > 0 ? { endsAt } : {}),
+  });
+}
+
+export async function runUpdateExceptionBlockForm(
+  onUpdateExceptionBlock: UpdateExceptionBlockAction,
+  _previous: OwnerActionOutcome<UpdatedExceptionBlock> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<UpdatedExceptionBlock>> {
+  const id = String(formData.get("exceptionId") ?? "").trim();
+  const date = String(formData.get("date") ?? "").trim();
+  const mode = String(formData.get("mode") ?? "hours");
+  const startsAt = String(formData.get("startsAt") ?? "").trim();
+  const endsAt = String(formData.get("endsAt") ?? "").trim();
+
+  if (mode === "closed") {
+    return onUpdateExceptionBlock({ id, date });
+  }
+
+  return onUpdateExceptionBlock({
+    id,
+    date,
+    startsAt,
+    endsAt,
+  });
+}
