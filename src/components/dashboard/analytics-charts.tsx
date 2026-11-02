@@ -338,3 +338,63 @@ export function AnalyticsCharts({
         </CardContent>
       </Card>
 
+      {/* 2. Status Funnel & Conversion Rate (5 cols on wide desktop) */}
+      <Card
+        size="sm"
+        className="border-border bg-card shadow-2xs transition-shadow hover:shadow-sm xl:col-span-5"
+      >
+        <CardHeader className="border-b border-border pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <PieChartIcon
+                aria-hidden="true"
+                className="size-4 text-chart-2"
+              />
+              <span>Conversion funnel</span>
+            </CardTitle>
+            <Badge variant="secondary" className="font-mono text-[11px]">
+              {statusBreakdown.conversionRatePct}% converted
+            </Badge>
+          </div>
+        </CardHeader>
+
+        <CardContent className="grid items-center gap-4 pt-4 sm:grid-cols-[10.5rem_1fr]">
+          <div className="relative mx-auto flex size-40 items-center justify-center">
+            {hydrated && nonZeroSlices.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={nonZeroSlices}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={48}
+                    outerRadius={70}
+                    paddingAngle={nonZeroSlices.length > 1 ? 3 : 0}
+                    strokeWidth={0}
+                    isAnimationActive={true}
+                    animationDuration={420}
+                  >
+                    {nonZeroSlices.map((slice) => (
+                      <Cell key={slice.key} fill={slice.color} />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="size-36 rounded-full border-8 border-muted/50" />
+            )}
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span className="font-mono text-xl font-semibold tabular-nums text-foreground">
+                {statusBreakdown.conversionRatePct}%
+              </span>
+              <span className="text-[10px] text-muted-foreground">
+                Confirmed
+              </span>
+            </div>
+          </div>
+
+          <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-1">
+            {funnelSlices.map((slice) => {
+              const share =
+                statusBreakdown.totalWindowCount > 0
+                  ? Math.round(
