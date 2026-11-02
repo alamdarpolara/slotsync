@@ -87,3 +87,75 @@ export function AvailabilityCapacityChart({
 }) {
   const hydrated = useIsHydrated();
 
+  const series: DayCapacityPoint[] = week.map((day) => {
+    if (!day.isOpen || !day.opens || !day.closes) {
+      return {
+        weekday: day.weekday,
+        shortDay: day.dayName.slice(0, 3),
+        label: day.dayName,
+        open: false,
+        hoursOpen: 0,
+        gridIntervals: 0,
+        rangeText: "Closed",
+      };
+    }
+
+    const spanMinutes = Math.max(
+      0,
+      parseMinutes(day.closes) - parseMinutes(day.opens),
+    );
+    const hoursOpen = Math.round((spanMinutes / 60) * 10) / 10;
+    const gridIntervals =
+      slotIntervalMinutes > 0
+        ? Math.floor(spanMinutes / slotIntervalMinutes)
+        : 0;
+
+    return {
+      weekday: day.weekday,
+      shortDay: day.dayName.slice(0, 3),
+      label: day.dayName,
+      open: true,
+      hoursOpen,
+      gridIntervals,
+      rangeText: `${day.opens}–${day.closes}`,
+    };
+  });
+
+  const totalWeeklyHours =
+    Math.round(series.reduce((sum, pt) => sum + pt.hoursOpen, 0) * 10) / 10;
+  const totalWeeklySlots = series.reduce(
+    (sum, pt) => sum + pt.gridIntervals,
+    0,
+  );
+  const openDaysCount = series.filter((pt) => pt.open).length;
+
+  return (
+    <section
+      aria-label="Weekly capacity overview"
+      data-availability-capacity-chart="true"
+      className="grid gap-4 xl:grid-cols-12"
+    >
+      <Card
+        size="sm"
+        className="border-border bg-card shadow-2xs xl:col-span-8"
+      >
+        <CardHeader className="border-b border-border pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <BarChart3 aria-hidden="true" className="size-4 text-chart-1" />
+              <span>Weekly capacity ({timezone})</span>
+            </CardTitle>
+            <div className="flex items-center gap-1.5">
+              <Badge variant="secondary" className="font-mono text-[11px]">
+                {totalWeeklyHours}h / wk
+              </Badge>
+              <Badge variant="outline" className="font-mono text-[11px]">
+                {totalWeeklySlots} grid slots
+              </Badge>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="pt-4">
+          {!hydrated ? (
+            <div
