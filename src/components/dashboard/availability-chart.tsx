@@ -159,3 +159,74 @@ export function AvailabilityCapacityChart({
         <CardContent className="pt-4">
           {!hydrated ? (
             <div
+              aria-hidden="true"
+              className="h-48 w-full animate-pulse rounded-xl bg-muted/30"
+            />
+          ) : (
+            <div className="h-48 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart
+                  data={series}
+                  margin={{ top: 6, right: 12, left: -16, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="var(--border)"
+                  />
+                  <XAxis
+                    dataKey="shortDay"
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  />
+                  <YAxis
+                    yAxisId="slots"
+                    allowDecimals={false}
+                    tickLine={false}
+                    axisLine={false}
+                    width={32}
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  />
+                  <YAxis yAxisId="hours" orientation="right" hide />
+                  <Tooltip
+                    content={<CapacityTooltip />}
+                    cursor={{ fill: "var(--muted)", opacity: 0.25 }}
+                  />
+                  <Bar
+                    yAxisId="slots"
+                    dataKey="gridIntervals"
+                    fill="var(--chart-1)"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={32}
+                    isAnimationActive={true}
+                    animationDuration={400}
+                  />
+                  <Line
+                    yAxisId="hours"
+                    type="monotone"
+                    dataKey="hoursOpen"
+                    stroke="var(--chart-2)"
+                    strokeWidth={2.25}
+                    dot={{ r: 3.5, fill: "var(--chart-2)", strokeWidth: 0 }}
+                    isAnimationActive={true}
+                    animationDuration={400}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card
+        size="sm"
+        className="border-border bg-card shadow-2xs xl:col-span-4"
+      >
+        <CardHeader className="border-b border-border pb-3">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <CalendarClock aria-hidden="true" className="size-4 text-chart-2" />
+            <span>Schedule summary</span>
+          </CardTitle>
+        </CardHeader>
+
