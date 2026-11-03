@@ -586,3 +586,65 @@ export function AddExceptionForm({
   );
 }
 
+export function ExceptionRowControls({
+  item,
+  onUpdateExceptionBlock,
+  onRemoveExceptionBlock,
+}: {
+  item: OwnerExceptionItem;
+  onUpdateExceptionBlock?: UpdateExceptionBlockAction;
+  onRemoveExceptionBlock: RemoveExceptionBlockAction;
+}) {
+  const [editing, setEditing] = useState(false);
+
+  const [removeOutcome, submitRemove, removePending] = useActionState(
+    (
+      previous: OwnerActionOutcome<RemovedExceptionBlock> | null,
+      formData: FormData,
+    ) =>
+      runRemoveExceptionBlockForm(onRemoveExceptionBlock, previous, formData),
+    null,
+  );
+
+  const [updateOutcome, submitUpdate, updatePending] = useActionState(
+    (
+      previous: OwnerActionOutcome<UpdatedExceptionBlock> | null,
+      formData: FormData,
+    ) =>
+      onUpdateExceptionBlock
+        ? runUpdateExceptionBlockForm(
+            onUpdateExceptionBlock,
+            previous,
+            formData,
+          )
+        : Promise.resolve({
+            status: "denied",
+          } as OwnerActionOutcome<UpdatedExceptionBlock>),
+    null,
+  );
+
+  const summary = item.isClosed
+    ? `${formatDate(item.date)} full-day closure`
+    : `${formatDate(item.date)} ${item.localStartsAt} to ${item.localEndsAt}`;
+
+  const dateId = `edit-exception-${item.id}-date`;
+  const modeId = `edit-exception-${item.id}-mode`;
+  const startsId = `edit-exception-${item.id}-starts`;
+  const endsId = `edit-exception-${item.id}-ends`;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {onUpdateExceptionBlock ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setEditing(true)}
+            aria-expanded={editing}
+            aria-label={`Edit ${summary}`}
+          >
+            Edit
+          </Button>
+        ) : null}
+
