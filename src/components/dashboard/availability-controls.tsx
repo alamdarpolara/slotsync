@@ -264,3 +264,76 @@ function WeekdayRowEditor({ day }: { day: OwnerWeekdaySchedule }) {
       ? "Set hours"
       : "Closed";
 
+  return (
+    <div
+      data-weekday-row={day.weekday}
+      className={`flex flex-col gap-3 p-4 transition-colors ${
+        isOpen ? "bg-card" : "bg-muted/45"
+      }`}
+    >
+      <div className="grid gap-3 sm:grid-cols-[11.5rem_minmax(0,1fr)_minmax(0,1fr)] sm:items-end">
+        <div className="flex flex-col gap-1.5">
+          <Badge
+            variant={isOpen ? "default" : "muted"}
+            className="w-fit font-mono text-[10px]"
+          >
+            {durationHoursLabel}
+          </Badge>
+          <label
+            htmlFor={openId}
+            className="inline-flex min-h-8 cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"
+          >
+            <input
+              id={openId}
+              name={`weekday_${day.weekday}_open`}
+              type="checkbox"
+              checked={isOpen}
+              onChange={(event) => setIsOpen(event.target.checked)}
+              aria-label={`Open ${day.dayName}`}
+              className="size-4 rounded border border-input bg-background accent-primary outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
+            />
+            <span>Open {day.dayName}</span>
+          </label>
+        </div>
+
+        <label
+          htmlFor={opensId}
+          className={`flex flex-col gap-1.5 transition-opacity ${
+            isOpen ? "" : "opacity-55"
+          }`}
+        >
+          <span className="text-xs font-medium text-muted-foreground">
+            {`${day.dayName} opens (24h HH:MM)`}
+          </span>
+          <Input
+            id={opensId}
+            name={`weekday_${day.weekday}_opens`}
+            type="text"
+            inputMode="numeric"
+            placeholder={isOpen ? "09:00" : "Closed"}
+            value={opens}
+            onChange={(event) => setOpens(event.target.value)}
+          />
+        </label>
+
+        <label
+          htmlFor={closesId}
+          className={`flex flex-col gap-1.5 transition-opacity ${
+            isOpen ? "" : "opacity-55"
+          }`}
+        >
+          <span className="text-xs font-medium text-muted-foreground">
+            {`${day.dayName} closes (24h HH:MM)`}
+          </span>
+          <Input
+            id={closesId}
+            name={`weekday_${day.weekday}_closes`}
+            type="text"
+            inputMode="numeric"
+            placeholder={isOpen ? "17:00" : "Closed"}
+            value={closes}
+            onChange={(event) => setCloses(event.target.value)}
+          />
+        </label>
+      </div>
+
