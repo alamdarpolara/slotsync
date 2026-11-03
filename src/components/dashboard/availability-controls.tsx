@@ -648,3 +648,76 @@ export function ExceptionRowControls({
           </Button>
         ) : null}
 
+        <form action={submitRemove} data-remove-exception-form="">
+          <input type="hidden" name="exceptionId" value={item.id} />
+          <Button
+            type="submit"
+            variant="outline"
+            size="sm"
+            disabled={removePending}
+            aria-label={`Remove ${summary}`}
+          >
+            {removePending ? "Removing…" : "Remove"}
+          </Button>
+        </form>
+      </div>
+
+      <ActionOutcomeBanner
+        outcome={removeOutcome}
+        describeSuccess={describeRemoveExceptionSuccess}
+      />
+      <ActionOutcomeBanner
+        outcome={updateOutcome}
+        describeSuccess={describeUpdateExceptionSuccess}
+      />
+
+      {onUpdateExceptionBlock ? (
+        <Sheet open={editing} onOpenChange={setEditing}>
+          <SheetContent side="right" className="overflow-y-auto">
+            <SheetHeader>
+              <SheetTitle>Edit date exception</SheetTitle>
+              <SheetDescription className="sr-only">
+                Edit date exception form
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="flex flex-col gap-4 px-5 pb-6">
+              <ActionOutcomeBanner
+                outcome={updateOutcome}
+                describeSuccess={describeUpdateExceptionSuccess}
+              />
+
+              <form
+                action={submitUpdate}
+                data-update-exception-form=""
+                className="flex flex-col gap-4"
+              >
+                <input type="hidden" name="exceptionId" value={item.id} />
+
+                <label htmlFor={dateId} className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Date (YYYY-MM-DD)
+                  </span>
+                  <Input
+                    id={dateId}
+                    name="date"
+                    type="text"
+                    defaultValue={item.date}
+                  />
+                </label>
+
+                <label htmlFor={modeId} className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Exception type
+                  </span>
+                  <select
+                    id={modeId}
+                    name="mode"
+                    defaultValue={item.isClosed ? "closed" : "hours"}
+                    className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
+                  >
+                    <option value="hours">Custom hours</option>
+                    <option value="closed">Closed all day</option>
+                  </select>
+                </label>
+
