@@ -389,3 +389,71 @@ export function WeeklyHoursEditor({
         describeSuccess={describeWeeklySuccess}
       />
 
+      <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+        <div
+          aria-hidden="true"
+          className="flex items-center justify-between bg-muted/30 px-4 py-2 font-mono text-[10px] text-muted-foreground"
+        >
+          <span>00:00</span>
+          <span>06:00</span>
+          <span>12:00</span>
+          <span>18:00</span>
+          <span>24:00</span>
+        </div>
+        {week.map((day) => (
+          <WeekdayRowEditor
+            key={`${day.weekday}-${day.isOpen}-${day.opens}-${day.closes}`}
+            day={day}
+          />
+        ))}
+      </div>
+
+      <div>
+        <Button type="submit" size="lg" disabled={pending}>
+          {pending ? "Saving weekly hours…" : "Save weekly hours"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function AddExceptionForm({
+  today,
+  onAddExceptionBlock,
+}: {
+  today: string;
+  onAddExceptionBlock: AddExceptionBlockAction;
+}) {
+  const [mode, setMode] = useState<"hours" | "closed">("hours");
+  const [outcome, submitAction, pending] = useActionState(
+    (
+      previous: OwnerActionOutcome<AddedExceptionBlock> | null,
+      formData: FormData,
+    ) => runAddExceptionBlockForm(onAddExceptionBlock, previous, formData),
+    null,
+  );
+
+  const issues = outcome?.status === "invalid" ? outcome.issues : null;
+  const dateIssue = fieldIssueFor(issues, "date");
+  const startsIssue = fieldIssueFor(issues, "startsAt");
+  const endsIssue = fieldIssueFor(issues, "endsAt");
+  const ambiguousSaved =
+    outcome?.status === "ok" && outcome.data.ambiguousLocalTime;
+  const isClosingAllDay = mode === "closed";
+
+  return (
+    <form
+      action={submitAction}
+      data-add-exception-form=""
+      className="flex flex-col gap-4 rounded-xl border border-border bg-background p-4"
+    >
+      <div
+        data-ambiguous-local-time={ambiguousSaved ? "true" : undefined}
+        className="contents"
+      >
+        <ActionOutcomeBanner
+          outcome={outcome}
+          describeSuccess={describeAddExceptionSuccess}
+        />
+      </div>
+
