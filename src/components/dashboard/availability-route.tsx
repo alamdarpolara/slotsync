@@ -149,3 +149,55 @@ export async function OwnerAvailabilityRoute({
                     No upcoming date exceptions.
                   </p>
                 ) : (
+                  <ul
+                    data-exceptions-list=""
+                    className="divide-y divide-border rounded-xl border border-border bg-card"
+                  >
+                    {exceptions.map((item) => (
+                      <li
+                        key={item.id}
+                        data-exception-row={item.id}
+                        className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-foreground">
+                              <time dateTime={item.date}>
+                                {formatDate(item.date)}
+                              </time>
+                            </span>
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {item.date}
+                            </span>
+                            {item.isClosed ? (
+                              <Badge
+                                data-exception-closed="true"
+                                variant="destructive"
+                              >
+                                Studio closed all day
+                              </Badge>
+                            ) : (
+                              <Badge variant="secondary">
+                                {`${item.localStartsAt}–${item.localEndsAt} (${item.zoneLabel})`}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <ExceptionRowControls
+                          item={item}
+                          onUpdateExceptionBlock={onUpdateExceptionBlock}
+                          onRemoveExceptionBlock={onRemoveExceptionBlock}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </DashboardShell>
+  );
+}
