@@ -78,3 +78,74 @@ export async function OwnerAvailabilityRoute({
   }
 
   const { business, week, exceptions } = read;
+
+  return (
+    <DashboardShell
+      current="availability"
+      title="Availability"
+      ownerEmail={gate.owner.email}
+      businessName={business.name}
+      timezoneLabel={`${business.timezone} (${business.zoneLabel})`}
+      accountControl={accountControl}
+    >
+      <div className="flex flex-col gap-6">
+        <AvailabilityCapacityChart
+          week={week}
+          slotIntervalMinutes={business.slotIntervalMinutes}
+          exceptionCount={exceptions.length}
+          timezone={business.timezone}
+        />
+
+        <div className="grid items-start gap-6 xl:grid-cols-12">
+          <Card
+            aria-labelledby="weekly-hours-heading"
+            className="xl:col-span-7"
+          >
+            <CardHeader>
+              <CardTitle>
+                <h2
+                  id="weekly-hours-heading"
+                  className="text-base font-medium text-foreground"
+                >
+                  Weekly hours
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <WeeklyHoursEditor
+                week={week}
+                onUpdateWeeklyHours={onUpdateWeeklyHours}
+              />
+            </CardContent>
+          </Card>
+
+          <Card
+            aria-labelledby="date-exceptions-heading"
+            className="xl:col-span-5"
+          >
+            <CardHeader>
+              <CardTitle>
+                <h2
+                  id="date-exceptions-heading"
+                  className="text-base font-medium text-foreground"
+                >
+                  Date exceptions
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-6">
+              <AddExceptionForm
+                today={business.today}
+                onAddExceptionBlock={onAddExceptionBlock}
+              />
+
+              <div className="flex flex-col gap-3 border-t border-border pt-6">
+                <h3 className="text-sm font-medium text-foreground">
+                  {`Scheduled exceptions (${exceptions.length})`}
+                </h3>
+
+                {exceptions.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No upcoming date exceptions.
+                  </p>
+                ) : (
