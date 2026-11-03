@@ -517,3 +517,72 @@ export function AddExceptionForm({
           >
             <span className="text-sm font-medium text-foreground">
               Starts at (24h HH:MM)
+            </span>
+            <Input
+              id="exception-starts-at"
+              name="startsAt"
+              type="text"
+              inputMode="numeric"
+              disabled={isClosingAllDay}
+              placeholder={isClosingAllDay ? "Closed all day" : "10:00"}
+              aria-invalid={startsIssue !== null ? true : undefined}
+              aria-describedby={
+                startsIssue !== null ? "exception-starts-error" : undefined
+              }
+            />
+          </label>
+          {startsIssue !== null ? (
+            <p id="exception-starts-error" className="text-xs text-destructive">
+              {startsIssue}
+            </p>
+          ) : null}
+        </div>
+
+        <div
+          className={`flex flex-col gap-1.5 transition-opacity ${
+            isClosingAllDay ? "opacity-50" : ""
+          }`}
+        >
+          <label htmlFor="exception-ends-at" className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-foreground">
+              Ends at (24h HH:MM)
+            </span>
+            <Input
+              id="exception-ends-at"
+              name="endsAt"
+              type="text"
+              inputMode="numeric"
+              disabled={isClosingAllDay}
+              placeholder={isClosingAllDay ? "Closed all day" : "14:00"}
+              aria-invalid={endsIssue !== null ? true : undefined}
+              aria-describedby={
+                endsIssue !== null ? "exception-ends-error" : undefined
+              }
+            />
+          </label>
+          {endsIssue !== null ? (
+            <p id="exception-ends-error" className="text-xs text-destructive">
+              {endsIssue}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div>
+        <Button
+          type="submit"
+          variant={isClosingAllDay ? "destructive" : "default"}
+          size="lg"
+          disabled={pending}
+        >
+          {pending
+            ? "Saving exception…"
+            : isClosingAllDay
+              ? "Close studio for date"
+              : "Add exception"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
