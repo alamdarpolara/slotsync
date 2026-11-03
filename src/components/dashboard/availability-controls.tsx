@@ -150,3 +150,64 @@ export async function runUpdateExceptionBlockForm(
     endsAt,
   });
 }
+
+export async function runRemoveExceptionBlockForm(
+  onRemoveExceptionBlock: RemoveExceptionBlockAction,
+  _previous: OwnerActionOutcome<RemovedExceptionBlock> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<RemovedExceptionBlock>> {
+  const exceptionId = formData.get("exceptionId");
+
+  return onRemoveExceptionBlock(
+    typeof exceptionId === "string" ? exceptionId : "",
+  );
+}
+
+function describeWeeklySuccess(rows: WeeklyHoursRow[]): SuccessFeedback {
+  return {
+    tone: "ok",
+    message:
+      rows.length === 0
+        ? "Weekly hours saved. Every weekday is currently closed."
+        : `Weekly hours saved (${rows.length} ${rows.length === 1 ? "open day" : "open days"}).`,
+  };
+}
+
+function describeAddExceptionSuccess(
+  added: AddedExceptionBlock,
+): SuccessFeedback {
+  if (added.ambiguousLocalTime) {
+    return {
+      tone: "warning",
+      message: `Exception block saved for ${added.block.date}. One of the entered times occurs twice during the daylight-saving fall-back transition, so the earlier occurrence was stored.`,
+    };
+  }
+
+  if (added.block.startsAt === null) {
+    return {
+      tone: "ok",
+      message: `Date ${added.block.date} marked closed all day.`,
+    };
+  }
+
+  return {
+    tone: "ok",
+    message: `Opening hours block added for ${added.block.date}.`,
+  };
+}
+
+function describeUpdateExceptionSuccess(
+  updated: UpdatedExceptionBlock,
+): SuccessFeedback {
+  if (updated.ambiguousLocalTime) {
+    return {
+      tone: "warning",
+      message: `Exception block updated for ${updated.block.date}. One of the entered times occurs twice during fall-back, so the earlier occurrence was stored.`,
+    };
+  }
+
+  return {
+    tone: "ok",
+    message: `Updated exception for ${updated.block.date}.`,
+  };
+}
