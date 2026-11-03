@@ -211,3 +211,56 @@ function describeUpdateExceptionSuccess(
     message: `Updated exception for ${updated.block.date}.`,
   };
 }
+
+function describeRemoveExceptionSuccess(): SuccessFeedback {
+  return {
+    tone: "ok",
+    message: "Exception block removed.",
+  };
+}
+
+function fieldIssueFor(
+  issues: ValidationIssue[] | null,
+  fieldName: string,
+): string | null {
+  if (issues === null) {
+    return null;
+  }
+
+  const matched = issues.find((issue) => issue.path === fieldName);
+
+  return matched ? matched.message : null;
+}
+
+const TIMELINE_HOURS = Array.from({ length: 24 }, (_, idx) => idx);
+
+function parseMinutesOrNull(hhmm: string): number | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  if (!match) {
+    return null;
+  }
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function WeekdayRowEditor({ day }: { day: OwnerWeekdaySchedule }) {
+  const [isOpen, setIsOpen] = useState(day.isOpen);
+  const [opens, setOpens] = useState(day.opens);
+  const [closes, setCloses] = useState(day.closes);
+
+  const openId = `weekday-${day.weekday}-open`;
+  const opensId = `weekday-${day.weekday}-opens`;
+  const closesId = `weekday-${day.weekday}-closes`;
+
+  const openMinutes = parseMinutesOrNull(opens);
+  const closeMinutes = parseMinutesOrNull(closes);
+  const validSpan =
+    isOpen &&
+    openMinutes !== null &&
+    closeMinutes !== null &&
+    closeMinutes > openMinutes;
+  const durationHoursLabel = validSpan
+    ? `${Math.round(((closeMinutes - openMinutes) / 60) * 10) / 10}h open`
+    : isOpen
+      ? "Set hours"
+      : "Closed";
+
