@@ -721,3 +721,67 @@ export function ExceptionRowControls({
                   </select>
                 </label>
 
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label htmlFor={startsId} className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Starts (24h HH:MM)
+                    </span>
+                    <Input
+                      id={startsId}
+                      name="startsAt"
+                      type="text"
+                      defaultValue={item.localStartsAt ?? ""}
+                      placeholder="09:00"
+                    />
+                  </label>
+
+                  <label htmlFor={endsId} className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Ends (24h HH:MM)
+                    </span>
+                    <Input
+                      id={endsId}
+                      name="endsAt"
+                      type="text"
+                      defaultValue={item.localEndsAt ?? ""}
+                      placeholder="17:00"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setEditing(false)}
+                  >
+                    Close
+                  </Button>
+                  <Button type="submit" disabled={updatePending}>
+                    {updatePending ? "Saving…" : "Save exception"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </SheetContent>
+        </Sheet>
+      ) : null}
+    </div>
+  );
+}
+
+// Preserved alias for backwards-compatible callers.
+export function RemoveExceptionForm({
+  item,
+  onRemoveExceptionBlock,
+}: {
+  item: OwnerExceptionItem;
+  onRemoveExceptionBlock: RemoveExceptionBlockAction;
+}) {
+  return (
+    <ExceptionRowControls
+      item={item}
+      onRemoveExceptionBlock={onRemoveExceptionBlock}
+    />
+  );
+}
