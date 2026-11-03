@@ -337,3 +337,55 @@ function WeekdayRowEditor({ day }: { day: OwnerWeekdaySchedule }) {
         </label>
       </div>
 
+      {/* 24-hour visual availability timeline */}
+      <div
+        aria-hidden="true"
+        data-weekday-timeline={day.weekday}
+        className="grid grid-cols-24 gap-0.5 pt-0.5"
+      >
+        {TIMELINE_HOURS.map((hour) => {
+          const hourStart = hour * 60;
+          const hourEnd = (hour + 1) * 60;
+          const active =
+            validSpan && closeMinutes > hourStart && openMinutes < hourEnd;
+
+          return (
+            <span
+              key={hour}
+              className={`h-1.5 rounded-xs transition-colors ${
+                active ? "bg-primary/80" : "bg-muted/60"
+              }`}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function WeeklyHoursEditor({
+  week,
+  onUpdateWeeklyHours,
+}: {
+  week: OwnerWeekdaySchedule[];
+  onUpdateWeeklyHours: UpdateWeeklyHoursAction;
+}) {
+  const [outcome, submitAction, pending] = useActionState(
+    (
+      previous: OwnerActionOutcome<WeeklyHoursRow[]> | null,
+      formData: FormData,
+    ) => runUpdateWeeklyHoursForm(onUpdateWeeklyHours, previous, formData),
+    null,
+  );
+
+  return (
+    <form
+      action={submitAction}
+      data-weekly-hours-form=""
+      className="flex flex-col gap-4"
+    >
+      <ActionOutcomeBanner
+        outcome={outcome}
+        describeSuccess={describeWeeklySuccess}
+      />
+
