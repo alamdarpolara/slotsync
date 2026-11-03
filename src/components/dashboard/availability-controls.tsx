@@ -457,3 +457,63 @@ export function AddExceptionForm({
         />
       </div>
 
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="exception-date" className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-foreground">
+              Date (YYYY-MM-DD)
+            </span>
+            <Input
+              id="exception-date"
+              name="date"
+              type="text"
+              inputMode="numeric"
+              placeholder="YYYY-MM-DD"
+              defaultValue={today}
+              aria-invalid={dateIssue !== null ? true : undefined}
+              aria-describedby={
+                dateIssue !== null ? "exception-date-error" : undefined
+              }
+            />
+          </label>
+          {dateIssue !== null ? (
+            <p id="exception-date-error" className="text-xs text-destructive">
+              {dateIssue}
+            </p>
+          ) : null}
+        </div>
+
+        <label htmlFor="exception-mode" className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-foreground">
+            Exception mode
+          </span>
+          <select
+            id="exception-mode"
+            name="mode"
+            defaultValue="hours"
+            onInput={(event) =>
+              setMode(
+                event.currentTarget.value === "closed" ? "closed" : "hours",
+              )
+            }
+            onBlur={(event) =>
+              setMode(event.target.value === "closed" ? "closed" : "hours")
+            }
+            className="h-9 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground shadow-2xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
+          >
+            <option value="hours">Custom opening hours block</option>
+            <option value="closed">Close studio all day</option>
+          </select>
+        </label>
+
+        <div
+          className={`flex flex-col gap-1.5 transition-opacity ${
+            isClosingAllDay ? "opacity-50" : ""
+          }`}
+        >
+          <label
+            htmlFor="exception-starts-at"
+            className="flex flex-col gap-1.5"
+          >
+            <span className="text-sm font-medium text-foreground">
+              Starts at (24h HH:MM)
