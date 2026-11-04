@@ -75,3 +75,60 @@ function reminderStatusLabel(
       return "Scheduled";
   }
 }
+
+function refundStateText(payment: OwnerBookingPaymentDetail): string {
+  if (payment.status === "refunded") {
+    return "Refunded";
+  }
+
+  if (payment.refundRequired && payment.providerRefundId !== null) {
+    return "Refund initiated (awaiting settlement)";
+  }
+
+  if (payment.refundRequired) {
+    return payment.refundAttempt > 0
+      ? `Refund required (${payment.refundAttempt} ${payment.refundAttempt === 1 ? "attempt" : "attempts"} so far)`
+      : "Refund required";
+  }
+
+  return "Not required";
+}
+
+function inactiveActionsExplanation(booking: OwnerBookingDetail): string {
+  if (booking.status === "confirmed" && booking.hasStarted) {
+    return "This appointment has already started (or passed) and can no longer be cancelled or rescheduled.";
+  }
+
+  if (booking.status === "cancelled") {
+    if (booking.payment?.status === "refunded") {
+      return "This booking is cancelled and its payment has been refunded.";
+    }
+
+    if (
+      booking.payment?.refundRequired &&
+      booking.payment.providerRefundId !== null
+    ) {
+      return "This booking is cancelled and a provider refund is awaiting settlement.";
+    }
+
+    return "This booking is already cancelled and no refund retry is pending.";
+  }
+
+  if (booking.status === "expired") {
+    if (booking.payment?.status === "refunded") {
+      return "This hold expired and the late payment was refunded.";
+    }
+
+    if (
+      booking.payment?.refundRequired &&
+      booking.payment.providerRefundId !== null
+    ) {
+      return "This hold expired and a provider refund is awaiting settlement.";
+    }
+
+    return "This hold expired before a booking was confirmed.";
+  }
+
+  return "Only upcoming confirmed bookings can be cancelled or rescheduled by the owner.";
+}
+
