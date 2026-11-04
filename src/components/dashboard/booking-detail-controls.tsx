@@ -69,3 +69,60 @@ export async function runCancelBookingForm(
     bookingId: typeof bookingId === "string" ? bookingId : "",
   });
 }
+
+export async function runRetryBookingRefundForm(
+  onRetryRefund: RetryBookingRefundAction,
+  _previous: OwnerActionOutcome<RetriedBookingRefund> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<RetriedBookingRefund>> {
+  const bookingId = formData.get("bookingId");
+
+  return onRetryRefund({
+    bookingId: typeof bookingId === "string" ? bookingId : "",
+  });
+}
+
+export async function runRetryBookingReminderForm(
+  onRetryReminder: RetryBookingReminderAction,
+  _previous: OwnerActionOutcome<RetriedBookingReminder> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<RetriedBookingReminder>> {
+  return onRetryReminder({
+    bookingId: String(formData.get("bookingId") ?? ""),
+    reminderId: String(formData.get("reminderId") ?? ""),
+  });
+}
+
+export async function runRescheduleBookingForm(
+  onReschedule: RescheduleBookingAction,
+  _previous: OwnerActionOutcome<RescheduledBooking> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<RescheduledBooking>> {
+  return onReschedule({
+    bookingId: String(formData.get("bookingId") ?? ""),
+    date: String(formData.get("date") ?? "").trim(),
+    time: String(formData.get("time") ?? "").trim(),
+  });
+}
+
+export async function runSaveBookingNotesForm(
+  onSaveNotes: SaveBookingNotesAction,
+  _previous: OwnerActionOutcome<UpdatedBookingNotes> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<UpdatedBookingNotes>> {
+  return onSaveNotes({
+    bookingId: String(formData.get("bookingId") ?? ""),
+    internalNotes: String(formData.get("internalNotes") ?? ""),
+  });
+}
+
+export async function runDeleteTerminalBookingForm(
+  onDeleteExpired: DeleteTerminalBookingAction,
+  _previous: OwnerActionOutcome<DeletedTerminalBooking> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<DeletedTerminalBooking>> {
+  return onDeleteExpired({
+    bookingId: String(formData.get("bookingId") ?? ""),
+  });
+}
+
