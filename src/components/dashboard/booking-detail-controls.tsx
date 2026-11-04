@@ -329,3 +329,73 @@ export function BookingNotesForm({
   );
 }
 
+export function BookingDetailControls({
+  bookingId,
+  localDate,
+  localStartTime,
+  canCancel,
+  canReschedule = false,
+  canDelete = false,
+  canRetryRefund,
+  onCancel,
+  onRetryRefund,
+  onReschedule,
+  onDeleteExpired,
+}: {
+  bookingId: string;
+  localDate?: string;
+  localStartTime?: string;
+  canCancel: boolean;
+  canReschedule?: boolean;
+  canDelete?: boolean;
+  canRetryRefund: boolean;
+  onCancel: CancelBookingAction;
+  onRetryRefund: RetryBookingRefundAction;
+  onReschedule?: RescheduleBookingAction;
+  onDeleteExpired?: DeleteTerminalBookingAction;
+}) {
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+
+  const [cancelOutcome, submitCancel, cancelPending] = useActionState(
+    (
+      previous: OwnerActionOutcome<CancelledBooking> | null,
+      formData: FormData,
+    ) => runCancelBookingForm(onCancel, previous, formData),
+    null,
+  );
+  const [retryOutcome, submitRetry, retryPending] = useActionState(
+    (
+      previous: OwnerActionOutcome<RetriedBookingRefund> | null,
+      formData: FormData,
+    ) => runRetryBookingRefundForm(onRetryRefund, previous, formData),
+    null,
+  );
+  const [rescheduleOutcome, submitReschedule, reschedulePending] =
+    useActionState(
+      (
+        previous: OwnerActionOutcome<RescheduledBooking> | null,
+        formData: FormData,
+      ) =>
+        onReschedule
+          ? runRescheduleBookingForm(onReschedule, previous, formData)
+          : Promise.resolve({
+              status: "denied",
+            } as OwnerActionOutcome<RescheduledBooking>),
+      null,
+    );
+  const [deleteOutcome, submitDelete, deletePending] = useActionState(
+    (
+      previous: OwnerActionOutcome<DeletedTerminalBooking> | null,
+      formData: FormData,
+    ) =>
+      onDeleteExpired
+        ? runDeleteTerminalBookingForm(onDeleteExpired, previous, formData)
+        : Promise.resolve({
+            status: "denied",
+          } as OwnerActionOutcome<DeletedTerminalBooking>),
+    null,
+  );
+
+  const showReschedule = Boolean(canReschedule && onReschedule);
+  const showDelete = Boolean(canDelete && onDeleteExpired);
+
