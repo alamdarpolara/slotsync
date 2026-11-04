@@ -132,3 +132,69 @@ function inactiveActionsExplanation(booking: OwnerBookingDetail): string {
   return "Only upcoming confirmed bookings can be cancelled or rescheduled by the owner.";
 }
 
+export async function OwnerBookingDetailRoute({
+  params,
+  accountControl = null,
+  readOptions,
+  onCancel,
+  onRetryRefund,
+  onRetryReminder,
+  onReschedule,
+  onSaveNotes,
+  onDeleteExpired,
+}: {
+  params: Promise<{ id: string }>;
+  accountControl?: ReactNode;
+  readOptions?: OwnerBookingsReadOptions;
+  onCancel: CancelBookingAction;
+  onRetryRefund: RetryBookingRefundAction;
+  onRetryReminder?: RetryBookingReminderAction;
+  onReschedule?: RescheduleBookingAction;
+  onSaveNotes?: SaveBookingNotesAction;
+  onDeleteExpired?: DeleteTerminalBookingAction;
+}) {
+  const gate = await guardDashboardPage();
+
+  if (!gate.allowed) {
+    return gate.deniedView;
+  }
+
+  const { id } = await params;
+  const detail = await readOwnerBookingDetail(id, readOptions);
+
+  if (detail.state === "not_found") {
+    notFound();
+  }
+
+  if (detail.state === "not_configured") {
+    return (
+      <DashboardShell
+        current="bookings"
+        title="Booking detail"
+        description="Complete business configuration before viewing booking records."
+        ownerEmail={gate.owner.email}
+        accountControl={accountControl}
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle>Business settings are not configured</CardTitle>
+            <CardDescription>
+              Configure the single business row before viewing booking details.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      </DashboardShell>
+    );
+  }
+
+  const { business, booking } = detail;
+  const showRefundRequiredBadge =
+    booking.payment !== null &&
+    booking.payment.refundRequired &&
+    booking.payment.status !== "refunded";
+  const hasInteractiveControls =
+    booking.canCancel ||
+    booking.canRetryRefund ||
+    Boolean(booking.canReschedule && onReschedule) ||
+    Boolean(booking.canDelete && onDeleteExpired);
+
