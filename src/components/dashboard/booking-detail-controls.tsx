@@ -538,3 +538,40 @@ export function BookingDetailControls({
                   />
                 </label>
 
+                <label
+                  htmlFor="reschedule-booking-time"
+                  className="flex flex-col gap-1.5"
+                >
+                  <span className="text-xs font-medium text-muted-foreground">
+                    New start time (24h HH:MM)
+                  </span>
+                  <Input
+                    id="reschedule-booking-time"
+                    name="time"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="11:00"
+                    defaultValue={localStartTime}
+                  />
+                </label>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setRescheduleOpen(false)}
+                  >
+                    Close
+                  </Button>
+                  <Button type="submit" disabled={reschedulePending}>
+                    {reschedulePending ? "Moving slot…" : "Confirm new time"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </SheetContent>
+        </Sheet>
+      ) : null}
+    </div>
+  );
+}
