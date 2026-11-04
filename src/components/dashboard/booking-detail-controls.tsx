@@ -197,3 +197,79 @@ function describeCancelSuccess(data: CancelledBooking): SuccessFeedback {
 
   return refundSummary;
 }
+
+function describeRetrySuccess(data: RetriedBookingRefund): SuccessFeedback {
+  return describeRefundOutcome(data.refund);
+}
+
+function describeReminderRetrySuccess(
+  data: RetriedBookingReminder,
+): SuccessFeedback {
+  if (data.outcome === "sent") {
+    return {
+      tone: "ok",
+      message: `Delivered ${data.channel} reminder (${data.providerMessageId ?? "confirmed"}).`,
+    };
+  }
+
+  return {
+    tone: "warning",
+    message: `Provider returned a transient error; ${data.channel} reminder is queued for background retry.`,
+  };
+}
+
+function describeRescheduleSuccess(): SuccessFeedback {
+  return {
+    tone: "ok",
+    message:
+      "Appointment rescheduled and unsent reminders updated to the new window.",
+  };
+}
+
+function describeNotesSavedSuccess(data: UpdatedBookingNotes): SuccessFeedback {
+  return {
+    tone: "ok",
+    message:
+      data.internalNotes === null
+        ? "Cleared internal operator notes."
+        : "Saved internal operator notes.",
+  };
+}
+
+function describeDeleteExpiredSuccess(): SuccessFeedback {
+  return {
+    tone: "ok",
+    message: "Unpaid expired hold removed.",
+  };
+}
+
+export function ReminderRetryControl({
+  bookingId,
+  reminderId,
+  channel,
+  onRetryReminder,
+}: {
+  bookingId: string;
+  reminderId: string;
+  channel: string;
+  onRetryReminder: RetryBookingReminderAction;
+}) {
+  const [outcome, submitAction, pending] = useActionState(
+    (
+      previous: OwnerActionOutcome<RetriedBookingReminder> | null,
+      formData: FormData,
+    ) => runRetryBookingReminderForm(onRetryReminder, previous, formData),
+    null,
+  );
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <form action={submitAction} data-booking-retry-reminder-form="">
+        <input type="hidden" name="bookingId" value={bookingId} />
+        <input type="hidden" name="reminderId" value={reminderId} />
+        <Button type="submit" variant="outline" size="xs" disabled={pending}>
+          {pending ? "Retrying…" : `Retry ${channel}`}
+        </Button>
+      </form>
+      <ActionOutcomeBanner
+        outcome={outcome}
