@@ -468,3 +468,73 @@ export function BookingDetailControls({
             </form>
           ) : null}
 
+          {canRetryRefund ? (
+            <form action={submitRetry} data-booking-retry-refund-form="">
+              <input type="hidden" name="bookingId" value={bookingId} />
+              <Button
+                type="submit"
+                variant="secondary"
+                size="lg"
+                disabled={retryPending}
+              >
+                {retryPending ? "Submitting refund retry…" : "Retry refund"}
+              </Button>
+            </form>
+          ) : null}
+
+          {showDelete ? (
+            <form action={submitDelete} data-booking-delete-form="">
+              <input type="hidden" name="bookingId" value={bookingId} />
+              <Button
+                type="submit"
+                variant="outline"
+                size="lg"
+                disabled={deletePending}
+              >
+                {deletePending
+                  ? "Removing hold…"
+                  : "Delete unpaid expired hold"}
+              </Button>
+            </form>
+          ) : null}
+        </div>
+      ) : null}
+
+      {showReschedule && onReschedule ? (
+        <Sheet open={rescheduleOpen} onOpenChange={setRescheduleOpen}>
+          <SheetContent side="right" className="overflow-y-auto">
+            <SheetHeader>
+              <SheetTitle>Reschedule appointment</SheetTitle>
+              <SheetDescription className="sr-only">
+                Reschedule appointment form
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="flex flex-col gap-4 px-5 pb-6">
+              <ActionOutcomeBanner
+                outcome={rescheduleOutcome}
+                describeSuccess={describeRescheduleSuccess}
+              />
+
+              <form
+                action={submitReschedule}
+                data-booking-reschedule-form=""
+                className="flex flex-col gap-4"
+              >
+                <input type="hidden" name="bookingId" value={bookingId} />
+
+                <label
+                  htmlFor="reschedule-booking-date"
+                  className="flex flex-col gap-1.5"
+                >
+                  <span className="text-xs font-medium text-muted-foreground">
+                    New date (YYYY-MM-DD)
+                  </span>
+                  <Input
+                    id="reschedule-booking-date"
+                    name="date"
+                    type="date"
+                    defaultValue={localDate}
+                  />
+                </label>
+
