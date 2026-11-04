@@ -273,3 +273,59 @@ export function ReminderRetryControl({
       </form>
       <ActionOutcomeBanner
         outcome={outcome}
+        describeSuccess={describeReminderRetrySuccess}
+      />
+    </div>
+  );
+}
+
+export function BookingNotesForm({
+  bookingId,
+  initialNotes,
+  onSaveNotes,
+}: {
+  bookingId: string;
+  initialNotes: string | null;
+  onSaveNotes: SaveBookingNotesAction;
+}) {
+  const [outcome, submitAction, pending] = useActionState(
+    (
+      previous: OwnerActionOutcome<UpdatedBookingNotes> | null,
+      formData: FormData,
+    ) => runSaveBookingNotesForm(onSaveNotes, previous, formData),
+    null,
+  );
+
+  return (
+    <form
+      action={submitAction}
+      data-booking-notes-form=""
+      className="flex flex-col gap-3"
+    >
+      <input type="hidden" name="bookingId" value={bookingId} />
+      <ActionOutcomeBanner
+        outcome={outcome}
+        describeSuccess={describeNotesSavedSuccess}
+      />
+      <label htmlFor="booking-internal-notes" className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-muted-foreground">
+          Private operator notes (never shown to customers or exported in CSV)
+        </span>
+        <textarea
+          id="booking-internal-notes"
+          name="internalNotes"
+          aria-label="Private operator notes"
+          defaultValue={initialNotes ?? ""}
+          placeholder="Prep notes, customer preferences, manual payment remarks…"
+          className={TEXTAREA_CLASS_NAME}
+        />
+      </label>
+      <div>
+        <Button type="submit" variant="secondary" size="sm" disabled={pending}>
+          {pending ? "Saving notes…" : "Save notes"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
