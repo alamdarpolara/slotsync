@@ -126,3 +126,74 @@ export async function runDeleteTerminalBookingForm(
   });
 }
 
+function describeRefundOutcome(
+  refund: RefundOutcome | BookingRefundResult,
+): SuccessFeedback {
+  switch (refund.status) {
+    case "not_applicable":
+    case "not_refundable":
+      return {
+        tone: "ok",
+        message: "Booking cancelled. No captured payment required a refund.",
+      };
+    case "refunded":
+      return {
+        tone: "ok",
+        message: "Refund settled with the payment provider.",
+      };
+    case "already_refunded":
+      return {
+        tone: "ok",
+        message: "Refund was already settled with the payment provider.",
+      };
+    case "pending":
+      return {
+        tone: "ok",
+        message:
+          "Refund submitted to the payment provider and awaiting settlement.",
+      };
+    case "in_progress":
+      return {
+        tone: "ok",
+        message: "A refund attempt is already in progress.",
+      };
+    case "failed":
+      return {
+        tone: "warning",
+        message:
+          "Refund attempt did not complete and remains queued for retry.",
+      };
+  }
+}
+
+function describeCancelSuccess(data: CancelledBooking): SuccessFeedback {
+  const refundSummary = describeRefundOutcome(data.refund);
+
+  if (data.refund.status === "failed") {
+    return {
+      tone: "warning",
+      message:
+        "Booking cancelled, and the refund remains marked for retry because the provider call did not complete.",
+    };
+  }
+
+  if (
+    data.refund.status === "refunded" ||
+    data.refund.status === "already_refunded"
+  ) {
+    return {
+      tone: "ok",
+      message: "Booking cancelled and payment refunded.",
+    };
+  }
+
+  if (data.refund.status === "pending") {
+    return {
+      tone: "ok",
+      message:
+        "Booking cancelled and refund initiated with the payment provider.",
+    };
+  }
+
+  return refundSummary;
+}
