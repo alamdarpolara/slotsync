@@ -399,3 +399,72 @@ export function BookingDetailControls({
   const showReschedule = Boolean(canReschedule && onReschedule);
   const showDelete = Boolean(canDelete && onDeleteExpired);
 
+  if (
+    !canCancel &&
+    !canRetryRefund &&
+    !showReschedule &&
+    !showDelete &&
+    cancelOutcome === null &&
+    retryOutcome === null &&
+    rescheduleOutcome === null &&
+    deleteOutcome === null
+  ) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-col gap-4" data-booking-controls="">
+      <ActionOutcomeBanner
+        outcome={cancelOutcome}
+        describeSuccess={describeCancelSuccess}
+      />
+      <ActionOutcomeBanner
+        outcome={retryOutcome}
+        describeSuccess={describeRetrySuccess}
+      />
+      <ActionOutcomeBanner
+        outcome={rescheduleOutcome}
+        describeSuccess={describeRescheduleSuccess}
+      />
+      <ActionOutcomeBanner
+        outcome={deleteOutcome}
+        describeSuccess={describeDeleteExpiredSuccess}
+      />
+
+      {deleteOutcome?.status === "ok" ? (
+        <div>
+          <Button asChild variant="outline" size="sm">
+            <Link href={DASHBOARD_PATH}>Return to bookings list</Link>
+          </Button>
+        </div>
+      ) : null}
+
+      {canCancel || canRetryRefund || showReschedule || showDelete ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {showReschedule ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onClick={() => setRescheduleOpen(true)}
+              aria-expanded={rescheduleOpen}
+            >
+              <CalendarClock aria-hidden="true" className="size-4" />
+              <span>Reschedule appointment</span>
+            </Button>
+          ) : null}
+
+          {canCancel ? (
+            <form action={submitCancel} data-booking-cancel-form="">
+              <input type="hidden" name="bookingId" value={bookingId} />
+              <Button
+                type="submit"
+                size="lg"
+                disabled={cancelPending}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                {cancelPending ? "Submitting cancellation…" : "Cancel booking"}
+              </Button>
+            </form>
+          ) : null}
+
