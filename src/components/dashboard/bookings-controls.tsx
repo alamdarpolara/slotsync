@@ -89,3 +89,78 @@ function describePurgeSuccess(data: { purgedCount: number }): SuccessFeedback {
   };
 }
 
+export function BookingsOperatorToolbar({
+  today,
+  services,
+  onCreateManualBooking,
+  onPurgeExpiredBookings,
+}: {
+  today: string;
+  services: ManualBookingServiceOption[];
+  onCreateManualBooking?: CreateManualBookingAction;
+  onPurgeExpiredBookings?: PurgeExpiredBookingsAction;
+}) {
+  const [composerOpen, setComposerOpen] = useState(false);
+
+  const [createOutcome, submitCreate, createPending] = useActionState(
+    async (
+      previous: OwnerActionOutcome<CreatedManualBooking> | null,
+      formData: FormData,
+    ) => {
+      if (!onCreateManualBooking) {
+        return { status: "denied" } as OwnerActionOutcome<CreatedManualBooking>;
+      }
+      return runCreateManualBookingForm(
+        onCreateManualBooking,
+        previous,
+        formData,
+      );
+    },
+    null,
+  );
+
+  const [purgeOutcome, submitPurge, purgePending] = useActionState(async () => {
+    if (!onPurgeExpiredBookings) {
+      return { status: "denied" } as OwnerActionOutcome<{
+        purgedCount: number;
+      }>;
+    }
+    return onPurgeExpiredBookings();
+  }, null);
+
+  if (!onCreateManualBooking && !onPurgeExpiredBookings) {
+    return null;
+  }
+
+  const issues =
+    createOutcome?.status === "invalid" ? createOutcome.issues : null;
+  const timeIssue = fieldIssueFor(issues, "time");
+  const emailIssue = fieldIssueFor(issues, "customerEmail");
+  const phoneIssue = fieldIssueFor(issues, "customerPhone");
+
+  return (
+    <div className="flex flex-col gap-3" data-bookings-operator-toolbar="">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onCreateManualBooking ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              onClick={() => setComposerOpen(true)}
+              aria-expanded={composerOpen}
+              disabled={services.length === 0}
+            >
+              <CalendarPlus aria-hidden="true" className="size-3.5" />
+              <span>New manual booking</span>
+            </Button>
+          ) : null}
+
+          {onPurgeExpiredBookings ? (
+            <form action={submitPurge} data-purge-expired-form="">
+              <Button
+                type="submit"
+                size="sm"
+                variant="outline"
+                disabled={purgePending}
+              >
