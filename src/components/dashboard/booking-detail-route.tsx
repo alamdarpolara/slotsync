@@ -451,3 +451,73 @@ export async function OwnerBookingDetailRoute({
             </CardContent>
           </Card>
 
+          <Card
+            aria-labelledby="booking-reminders-heading"
+            data-booking-reminders=""
+          >
+            <CardHeader>
+              <CardTitle>
+                <h2
+                  id="booking-reminders-heading"
+                  className="text-base font-medium text-foreground"
+                >
+                  Notifications &amp; reminders
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {booking.reminders.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No reminder rows are scheduled for this record.
+                </p>
+              ) : (
+                <ul className="divide-y divide-border rounded-lg border border-border">
+                  {booking.reminders.map((rem) => (
+                    <li
+                      key={rem.id}
+                      data-reminder-row={rem.channel}
+                      data-reminder-status={rem.status}
+                      className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-foreground">
+                            {reminderChannelLabel(rem.channel)}
+                          </span>
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                              rem.status === "failed"
+                                ? "bg-destructive text-destructive-foreground"
+                                : "border border-border bg-secondary text-secondary-foreground"
+                            }`}
+                          >
+                            {reminderStatusLabel(rem.status)}
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-muted-foreground">
+                          {rem.localSentAt !== null
+                            ? `Sent ${rem.localSentAt.date} ${rem.localSentAt.time}`
+                            : `Scheduled ${rem.localScheduledAt.date} ${rem.localScheduledAt.time}`}{" "}
+                          · {rem.attempts}{" "}
+                          {rem.attempts === 1 ? "attempt" : "attempts"}
+                          {rem.failureCode ? ` · ${rem.failureCode}` : ""}
+                        </p>
+                      </div>
+
+                      {rem.canRetry && onRetryReminder ? (
+                        <ReminderRetryControl
+                          bookingId={booking.id}
+                          reminderId={rem.id}
+                          channel={reminderChannelLabel(rem.channel)}
+                          onRetryReminder={onRetryReminder}
+                        />
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
