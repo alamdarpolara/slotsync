@@ -247,3 +247,73 @@ export async function OwnerBookingDetailRoute({
           ) : null}
         </div>
 
+        <div className="grid gap-5 md:grid-cols-2">
+          <Card aria-labelledby="booking-appointment-heading">
+            <CardHeader>
+              <CardTitle>
+                <h2
+                  id="booking-appointment-heading"
+                  className="text-base font-medium text-foreground"
+                >
+                  Appointment
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
+                <dt className="text-muted-foreground">Booking ID</dt>
+                <dd className="flex min-w-0 items-center justify-between gap-2 font-mono text-xs break-all text-foreground">
+                  <span>{booking.id}</span>
+                  <CopyButton value={booking.id} label="booking ID" />
+                </dd>
+
+                <dt className="text-muted-foreground">Date</dt>
+                <dd className="text-foreground">
+                  <time dateTime={booking.localDate}>
+                    {formatDate(booking.localDate)}
+                  </time>
+                </dd>
+
+                <dt className="text-muted-foreground">Time</dt>
+                <dd className="font-mono text-xs tabular-nums text-foreground sm:text-sm">
+                  <time dateTime={booking.startsAt.toISOString()}>
+                    {`${booking.localStartTime}–${booking.localEndTime}`}
+                  </time>{" "}
+                  <span className="font-sans text-muted-foreground">
+                    {`(${booking.zoneLabel})`}
+                  </span>
+                </dd>
+
+                <dt className="text-muted-foreground">Duration</dt>
+                <dd className="text-foreground">
+                  {formatDuration(booking.durationMinutes)}
+                </dd>
+
+                <dt className="text-muted-foreground">Buffer</dt>
+                <dd className="text-foreground">
+                  {booking.bufferMinutes > 0
+                    ? formatDuration(booking.bufferMinutes)
+                    : "None"}
+                </dd>
+
+                <dt className="text-muted-foreground">Status</dt>
+                <dd className="text-foreground">
+                  {STATUS_LABEL[booking.status]}
+                </dd>
+
+                {booking.status === "pending" &&
+                booking.localHoldExpiresAt !== null &&
+                booking.holdExpiresAt !== null ? (
+                  <>
+                    <dt className="text-muted-foreground">Hold expires</dt>
+                    <dd className="text-foreground">
+                      <time dateTime={booking.holdExpiresAt.toISOString()}>
+                        {`${formatDate(booking.localHoldExpiresAt.date)} at ${booking.localHoldExpiresAt.time}`}
+                      </time>
+                    </dd>
+                  </>
+                ) : null}
+              </dl>
+            </CardContent>
+          </Card>
+
