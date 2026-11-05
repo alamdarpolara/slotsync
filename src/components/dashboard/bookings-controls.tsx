@@ -217,3 +217,75 @@ export function BookingsOperatorToolbar({
                 </div>
               ) : null}
 
+              <form
+                action={submitCreate}
+                data-manual-booking-form=""
+                className="flex flex-col gap-4"
+              >
+                <label
+                  htmlFor="manual-booking-service"
+                  className="flex flex-col gap-1.5"
+                >
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Service
+                  </span>
+                  <select
+                    id="manual-booking-service"
+                    name="serviceId"
+                    defaultValue={services[0]?.id ?? ""}
+                    className={SELECT_CLASS_NAME}
+                  >
+                    {services.map((svc) => (
+                      <option key={svc.id} value={svc.id}>
+                        {`${svc.name} (${svc.durationMinutes}m · ${svc.priceLabel})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label
+                    htmlFor="manual-booking-date"
+                    className="flex flex-col gap-1.5"
+                  >
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Date (YYYY-MM-DD)
+                    </span>
+                    <Input
+                      id="manual-booking-date"
+                      name="date"
+                      type="date"
+                      defaultValue={today}
+                    />
+                  </label>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="manual-booking-time"
+                      className="flex flex-col gap-1.5"
+                    >
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Start time (24h HH:MM)
+                      </span>
+                      <Input
+                        id="manual-booking-time"
+                        name="time"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="10:00"
+                        defaultValue="10:00"
+                        aria-invalid={timeIssue !== null ? true : undefined}
+                      />
+                    </label>
+                    {timeIssue ? (
+                      <p className="text-xs text-destructive">{timeIssue}</p>
+                    ) : null}
+                  </div>
+                </div>
+
+                <label
+                  htmlFor="manual-booking-customer-name"
+                  className="flex flex-col gap-1.5"
+                >
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Customer full name
