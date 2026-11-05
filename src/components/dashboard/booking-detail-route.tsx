@@ -521,3 +521,62 @@ export async function OwnerBookingDetailRoute({
           </Card>
         </div>
 
+        {onSaveNotes ? (
+          <Card aria-labelledby="booking-notes-heading" data-booking-notes="">
+            <CardHeader>
+              <CardTitle>
+                <h2
+                  id="booking-notes-heading"
+                  className="text-base font-medium text-foreground"
+                >
+                  Internal operator notes
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <BookingNotesForm
+                bookingId={booking.id}
+                initialNotes={booking.internalNotes}
+                onSaveNotes={onSaveNotes}
+              />
+            </CardContent>
+          </Card>
+        ) : null}
+
+        <Card aria-labelledby="booking-actions-heading" data-booking-actions="">
+          <CardHeader>
+            <CardTitle>
+              <h2
+                id="booking-actions-heading"
+                className="text-base font-medium text-foreground"
+              >
+                Operator actions
+              </h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <BookingDetailControls
+              bookingId={booking.id}
+              localDate={booking.localDate}
+              localStartTime={booking.localStartTime}
+              canCancel={booking.canCancel}
+              canReschedule={booking.canReschedule}
+              canDelete={booking.canDelete}
+              canRetryRefund={booking.canRetryRefund}
+              onCancel={onCancel}
+              onRetryRefund={onRetryRefund}
+              onReschedule={onReschedule}
+              onDeleteExpired={onDeleteExpired}
+            />
+
+            {!hasInteractiveControls ? (
+              <p className="text-sm text-muted-foreground">
+                {inactiveActionsExplanation(booking)}
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+    </DashboardShell>
+  );
+}
