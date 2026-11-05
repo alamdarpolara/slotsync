@@ -14,3 +14,78 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { dashboardBookingDetailHref } from "@/lib/links";
+import type { CreatedManualBooking } from "@/services/bookings";
+import type { ValidationIssue } from "@/validation";
+
+import {
+  ActionOutcomeBanner,
+  type OwnerActionOutcome,
+  type SuccessFeedback,
+} from "./action-feedback";
+
+export type CreateManualBookingAction = (
+  input: unknown,
+) => Promise<OwnerActionOutcome<CreatedManualBooking>>;
+
+export type PurgeExpiredBookingsAction = () => Promise<
+  OwnerActionOutcome<{ purgedCount: number }>
+>;
+
+export type ManualBookingServiceOption = {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  priceLabel: string;
+};
+
+const SELECT_CLASS_NAME =
+  "h-9 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-1 text-sm text-foreground shadow-2xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring";
+
+const TEXTAREA_CLASS_NAME =
+  "min-h-20 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-2 text-sm text-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring";
+
+function fieldIssueFor(
+  issues: ValidationIssue[] | null,
+  fieldName: string,
+): string | null {
+  if (issues === null) {
+    return null;
+  }
+
+  const matched = issues.find((item) => item.path === fieldName);
+  return matched ? matched.message : null;
+}
+
+export async function runCreateManualBookingForm(
+  onCreateManualBooking: CreateManualBookingAction,
+  _previous: OwnerActionOutcome<CreatedManualBooking> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<CreatedManualBooking>> {
+  return onCreateManualBooking({
+    serviceId: String(formData.get("serviceId") ?? ""),
+    date: String(formData.get("date") ?? "").trim(),
+    time: String(formData.get("time") ?? "").trim(),
+    customerName: String(formData.get("customerName") ?? ""),
+    customerEmail: String(formData.get("customerEmail") ?? ""),
+    customerPhone: String(formData.get("customerPhone") ?? ""),
+    internalNotes: String(formData.get("internalNotes") ?? ""),
+  });
+}
+
+function describeManualCreateSuccess(): SuccessFeedback {
+  return {
+    tone: "ok",
+    message: "Manual appointment confirmed and reminders scheduled.",
+  };
+}
+
+function describePurgeSuccess(data: { purgedCount: number }): SuccessFeedback {
+  return {
+    tone: "ok",
+    message:
+      data.purgedCount === 0
+        ? "No unpaid expired holds needed cleanup."
+        : `Purged ${data.purgedCount} unpaid expired ${data.purgedCount === 1 ? "hold" : "holds"}.`,
+  };
+}
+
