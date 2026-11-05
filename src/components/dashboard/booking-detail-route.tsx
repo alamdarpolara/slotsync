@@ -198,3 +198,52 @@ export async function OwnerBookingDetailRoute({
     Boolean(booking.canReschedule && onReschedule) ||
     Boolean(booking.canDelete && onDeleteExpired);
 
+  return (
+    <DashboardShell
+      current="bookings"
+      title={booking.serviceName}
+      description={`${formatDate(booking.localDate)}, ${booking.localStartTime}–${booking.localEndTime} (${booking.zoneLabel} · ${business.timezone})`}
+      ownerEmail={gate.owner.email}
+      businessName={business.name}
+      timezoneLabel={`${business.timezone} (${booking.zoneLabel})`}
+      accountControl={accountControl}
+    >
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button asChild variant="outline" size="sm">
+              <Link href={DASHBOARD_PATH}>Back to bookings</Link>
+            </Button>
+            <span className="inline-flex items-center rounded-md border border-border bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
+              {STATUS_LABEL[booking.status]}
+            </span>
+            {booking.status === "confirmed" && booking.hasStarted ? (
+              <span
+                data-booking-started="true"
+                className="inline-flex items-center rounded-md border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
+              >
+                Started / Completed
+              </span>
+            ) : null}
+            {showRefundRequiredBadge ? (
+              <span
+                data-refund-required="true"
+                className="inline-flex items-center rounded-md bg-destructive px-2.5 py-0.5 text-xs font-semibold text-destructive-foreground"
+              >
+                Refund required
+              </span>
+            ) : null}
+          </div>
+
+          {booking.status !== "expired" ? (
+            <Button asChild variant="outline" size="sm">
+              <a
+                href={dashboardBookingsIcsHref({ bookingId: booking.id })}
+                download
+              >
+                Download .ics
+              </a>
+            </Button>
+          ) : null}
+        </div>
+
