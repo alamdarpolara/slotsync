@@ -387,3 +387,67 @@ export async function OwnerBookingDetailRoute({
                     {booking.amountLabel}
                   </dd>
 
+                  <dt className="text-muted-foreground">Payment</dt>
+                  <dd className="text-muted-foreground">
+                    No payment order recorded for this booking.
+                  </dd>
+                </dl>
+              ) : (
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
+                  <dt className="text-muted-foreground">Amount</dt>
+                  <dd className="font-mono font-medium tabular-nums text-foreground">
+                    {booking.payment.amountLabel}
+                  </dd>
+
+                  <dt className="text-muted-foreground">Provider</dt>
+                  <dd className="text-foreground">
+                    {formatProviderName(booking.payment.provider)}
+                  </dd>
+
+                  <dt className="text-muted-foreground">Payment status</dt>
+                  <dd className="text-foreground">
+                    {PAYMENT_STATUS_LABEL[booking.payment.status]}
+                  </dd>
+
+                  <dt className="text-muted-foreground">Refund status</dt>
+                  <dd className="text-foreground">
+                    {refundStateText(booking.payment)}
+                  </dd>
+
+                  <dt className="text-muted-foreground">Provider order ID</dt>
+                  <dd className="flex min-w-0 items-center justify-between gap-2 font-mono text-xs break-all text-foreground">
+                    <span>{booking.payment.orderId ?? "—"}</span>
+                    {booking.payment.orderId ? (
+                      <CopyButton
+                        value={booking.payment.orderId}
+                        label="provider order ID"
+                      />
+                    ) : null}
+                  </dd>
+
+                  <dt className="text-muted-foreground">Payment reference</dt>
+                  <dd className="flex min-w-0 items-center justify-between gap-2 font-mono text-xs break-all text-foreground">
+                    <span>{booking.payment.paymentReferenceId ?? "—"}</span>
+                    {booking.payment.paymentReferenceId ? (
+                      <CopyButton
+                        value={booking.payment.paymentReferenceId}
+                        label="payment reference"
+                      />
+                    ) : null}
+                  </dd>
+
+                  <dt className="text-muted-foreground">Refund reference</dt>
+                  <dd className="flex min-w-0 items-center justify-between gap-2 font-mono text-xs break-all text-foreground">
+                    <span>{booking.payment.providerRefundId ?? "—"}</span>
+                    {booking.payment.providerRefundId ? (
+                      <CopyButton
+                        value={booking.payment.providerRefundId}
+                        label="refund reference"
+                      />
+                    ) : null}
+                  </dd>
+                </dl>
+              )}
+            </CardContent>
+          </Card>
+
