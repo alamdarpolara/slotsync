@@ -289,3 +289,72 @@ export function BookingsOperatorToolbar({
                 >
                   <span className="text-xs font-medium text-muted-foreground">
                     Customer full name
+                  </span>
+                  <Input
+                    id="manual-booking-customer-name"
+                    name="customerName"
+                    type="text"
+                    placeholder="Priya Nair"
+                  />
+                </label>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="manual-booking-customer-email"
+                      className="flex flex-col gap-1.5"
+                    >
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Customer email
+                      </span>
+                      <Input
+                        id="manual-booking-customer-email"
+                        name="customerEmail"
+                        type="email"
+                        placeholder="priya@example.com"
+                        aria-invalid={emailIssue !== null ? true : undefined}
+                      />
+                    </label>
+                    {emailIssue ? (
+                      <p className="text-xs text-destructive">{emailIssue}</p>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="manual-booking-customer-phone"
+                      className="flex flex-col gap-1.5"
+                    >
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Customer phone
+                      </span>
+                      <Input
+                        id="manual-booking-customer-phone"
+                        name="customerPhone"
+                        type="tel"
+                        placeholder="+919876543210"
+                        aria-invalid={phoneIssue !== null ? true : undefined}
+                      />
+                    </label>
+                    {phoneIssue ? (
+                      <p className="text-xs text-destructive">{phoneIssue}</p>
+                    ) : null}
+                  </div>
+                </div>
+
+                <label
+                  htmlFor="manual-booking-notes"
+                  className="flex flex-col gap-1.5"
+                >
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Internal operator notes (optional, private)
+                  </span>
+                  <textarea
+                    id="manual-booking-notes"
+                    name="internalNotes"
+                    aria-label="Internal operator notes"
+                    placeholder="Walk-in deposit collected in person, special prep notes…"
+                    className={TEXTAREA_CLASS_NAME}
+                  />
+                </label>
+
