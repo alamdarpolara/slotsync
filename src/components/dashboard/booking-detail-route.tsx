@@ -317,3 +317,73 @@ export async function OwnerBookingDetailRoute({
             </CardContent>
           </Card>
 
+          <Card
+            aria-labelledby="booking-customer-heading"
+            data-booking-customer=""
+          >
+            <CardHeader>
+              <CardTitle>
+                <h2
+                  id="booking-customer-heading"
+                  className="text-base font-medium text-foreground"
+                >
+                  Customer
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
+                <dt className="text-muted-foreground">Name</dt>
+                <dd className="min-w-0 break-words font-medium text-foreground">
+                  {booking.customerName ?? "Not provided yet"}
+                </dd>
+
+                <dt className="text-muted-foreground">Email</dt>
+                <dd className="flex min-w-0 items-center justify-between gap-2 break-all text-foreground">
+                  <span>{booking.customerEmail ?? "Not provided yet"}</span>
+                  {booking.customerEmail ? (
+                    <CopyButton
+                      value={booking.customerEmail}
+                      label="customer email"
+                    />
+                  ) : null}
+                </dd>
+
+                <dt className="text-muted-foreground">Phone</dt>
+                <dd className="flex min-w-0 items-center justify-between gap-2 break-words text-foreground">
+                  <span>{booking.customerPhone ?? "Not provided yet"}</span>
+                  {booking.customerPhone ? (
+                    <CopyButton
+                      value={booking.customerPhone}
+                      label="customer phone"
+                    />
+                  ) : null}
+                </dd>
+              </dl>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="grid gap-5 md:grid-cols-2">
+          <Card
+            aria-labelledby="booking-payment-heading"
+            data-booking-payment=""
+          >
+            <CardHeader>
+              <CardTitle>
+                <h2
+                  id="booking-payment-heading"
+                  className="text-base font-medium text-foreground"
+                >
+                  Payment &amp; refund
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {booking.payment === null ? (
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
+                  <dt className="text-muted-foreground">Amount</dt>
+                  <dd className="font-mono font-medium tabular-nums text-foreground">
+                    {booking.amountLabel}
+                  </dd>
+
