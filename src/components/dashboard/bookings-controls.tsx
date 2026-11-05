@@ -164,3 +164,56 @@ export function BookingsOperatorToolbar({
                 variant="outline"
                 disabled={purgePending}
               >
+                <Trash2 aria-hidden="true" className="size-3.5" />
+                <span>
+                  {purgePending
+                    ? "Purging expired holds…"
+                    : "Purge unpaid expired holds"}
+                </span>
+              </Button>
+            </form>
+          ) : null}
+        </div>
+      </div>
+
+      <ActionOutcomeBanner
+        outcome={purgeOutcome}
+        describeSuccess={describePurgeSuccess}
+      />
+
+      {onCreateManualBooking ? (
+        <Sheet open={composerOpen} onOpenChange={setComposerOpen}>
+          <SheetContent
+            side="right"
+            data-manual-booking-card=""
+            className="overflow-y-auto"
+          >
+            <SheetHeader>
+              <SheetTitle id="manual-booking-heading">
+                New manual booking
+              </SheetTitle>
+              <SheetDescription className="sr-only">
+                Manual appointment form
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="flex flex-col gap-4 px-5 pb-6">
+              <ActionOutcomeBanner
+                outcome={createOutcome}
+                describeSuccess={describeManualCreateSuccess}
+              />
+
+              {createOutcome?.status === "ok" ? (
+                <div>
+                  <Button asChild variant="outline" size="sm">
+                    <Link
+                      href={dashboardBookingDetailHref(
+                        createOutcome.data.bookingId,
+                      )}
+                    >
+                      Open created appointment
+                    </Link>
+                  </Button>
+                </div>
+              ) : null}
+
