@@ -358,3 +358,25 @@ export function BookingsOperatorToolbar({
                   />
                 </label>
 
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setComposerOpen(false)}
+                  >
+                    Close
+                  </Button>
+                  <Button type="submit" disabled={createPending}>
+                    {createPending
+                      ? "Booking appointment…"
+                      : "Confirm manual appointment"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </SheetContent>
+        </Sheet>
+      ) : null}
+    </div>
+  );
+}
