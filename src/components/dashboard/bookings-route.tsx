@@ -148,3 +148,79 @@ function TodayAgendaStrip({
   );
 }
 
+function PaymentsOverviewStrip({
+  overview,
+}: {
+  overview: OwnerPaymentsOverview;
+}) {
+  return (
+    <section
+      aria-label="Payments and revenue overview"
+      data-payments-overview="true"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+    >
+      <Card size="sm" className="border-border bg-card shadow-2xs">
+        <CardContent className="flex flex-col gap-1.5 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+              Captured revenue
+            </span>
+            <Wallet aria-hidden="true" className="size-3.5 text-chart-2" />
+          </div>
+          <span
+            data-kpi-captured-revenue=""
+            className="font-mono text-lg font-semibold tabular-nums text-foreground sm:text-2xl"
+          >
+            {overview.capturedRevenueLabel}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {`${overview.capturedCount} settled ${overview.capturedCount === 1 ? "payment" : "payments"}`}
+          </span>
+        </CardContent>
+      </Card>
+
+      <Card size="sm" className="border-border bg-card shadow-2xs">
+        <CardContent className="flex flex-col gap-1.5 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+              Pending refunds
+            </span>
+            <RefreshCw aria-hidden="true" className="size-3.5 text-chart-3" />
+          </div>
+          <span
+            data-kpi-pending-refunds=""
+            className="font-mono text-lg font-semibold tabular-nums text-foreground sm:text-2xl"
+          >
+            {overview.pendingRefundsCount}
+          </span>
+        </CardContent>
+      </Card>
+
+      <Card size="sm" className="border-border bg-card shadow-2xs">
+        <CardContent className="flex flex-col gap-1.5 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+              Refunds needing retry
+            </span>
+            <AlertTriangle
+              aria-hidden="true"
+              className={`size-3.5 ${
+                overview.refundsNeedingRetryCount > 0
+                  ? "text-destructive"
+                  : "text-muted-foreground"
+              }`}
+            />
+          </div>
+          <span
+            data-kpi-refund-retries=""
+            className={`font-mono text-lg font-semibold tabular-nums sm:text-2xl ${
+              overview.refundsNeedingRetryCount > 0
+                ? "text-destructive"
+                : "text-foreground"
+            }`}
+          >
+            {overview.refundsNeedingRetryCount}
+          </span>
+        </CardContent>
+      </Card>
+
