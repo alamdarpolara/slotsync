@@ -224,3 +224,55 @@ function PaymentsOverviewStrip({
         </CardContent>
       </Card>
 
+      <Card size="sm" className="border-border bg-card shadow-2xs">
+        <CardContent className="flex flex-col gap-1.5 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+              Stuck orders (&gt;30m)
+            </span>
+            <ClockAlert
+              aria-hidden="true"
+              className="size-3.5 text-muted-foreground"
+            />
+          </div>
+          <span
+            data-kpi-stuck-orders=""
+            className="font-mono text-lg font-semibold tabular-nums text-foreground sm:text-2xl"
+          >
+            {overview.stuckCreatedCount}
+          </span>
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
+function FilterForm({
+  from,
+  to,
+  status,
+  today,
+  showQuickActions = true,
+}: {
+  from: string;
+  to: string;
+  status: string | null;
+  today: string;
+  showQuickActions?: boolean;
+}) {
+  const csvHref = dashboardBookingsCsvHref({ from, to, status });
+  const icsHref = dashboardBookingsIcsHref({ from, to, status });
+
+  return (
+    <Card aria-labelledby="bookings-filter-heading" size="sm">
+      <CardHeader>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <CardTitle>
+            <h2
+              id="bookings-filter-heading"
+              className="font-heading text-sm leading-snug font-semibold text-foreground"
+            >
+              Schedule filter &amp; exports
+            </h2>
+          </CardTitle>
+
