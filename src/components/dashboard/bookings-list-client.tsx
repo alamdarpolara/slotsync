@@ -280,3 +280,63 @@ export function BookingsListInteractive({
               </div>
             </li>
           ))}
+        </ul>
+      ) : (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {filteredItems.map((item) => (
+            <li key={item.id}>
+              <div
+                data-booking-row={item.id}
+                className={`grid gap-3 px-4 transition-colors hover:bg-muted/40 md:grid-cols-[13.5rem_minmax(0,1fr)_auto] md:items-center ${
+                  density === "compact" ? "py-2.5" : "py-3.5"
+                }`}
+              >
+                <div className="flex flex-col gap-0.5">
+                  <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                    {`${item.localStartTime}–${item.localEndTime}`}{" "}
+                    <span className="font-normal text-muted-foreground">
+                      {item.zoneLabel}
+                    </span>
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {formatDate(item.localDate)} ·{" "}
+                    {formatDuration(item.durationMinutes)}
+                  </span>
+                </div>
+
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-sm font-medium text-card-foreground">
+                      {item.serviceName}
+                    </span>
+                    <Badge variant="secondary" className="gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className={`size-1.5 rounded-full ${bookingStatusDotClass(item.status)}`}
+                      />
+                      {bookingStatusLabel(item.status)}
+                    </Badge>
+                    {item.refundRequired ? (
+                      <span
+                        data-refund-required="true"
+                        className="rounded-md border border-destructive px-2 py-0.5 text-[11px] font-semibold text-destructive"
+                      >
+                        {item.providerRefundId !== null
+                          ? "Refund pending at provider"
+                          : "Refund required"}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {density === "compact" ? null : (
+                    <p className="truncate text-xs text-muted-foreground">
+                      Customer:{" "}
+                      <span className="font-medium text-card-foreground">
+                        {item.customerName ?? "Hold not yet submitted"}
+                      </span>{" "}
+                      ·{" "}
+                      <span className="font-mono tabular-nums">
+                        {item.amountLabel}
+                      </span>{" "}
+                      · {paymentStatusLabel(item)}
+                    </p>
