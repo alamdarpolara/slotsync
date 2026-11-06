@@ -276,3 +276,58 @@ function FilterForm({
             </h2>
           </CardTitle>
 
+          {showQuickActions ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button asChild variant="outline" size="xs">
+                <a href={csvHref} download>
+                  <Download aria-hidden="true" className="size-3" />
+                  <span>Export CSV</span>
+                </a>
+              </Button>
+              <Button asChild variant="outline" size="xs">
+                <a href={icsHref} download>
+                  <Download aria-hidden="true" className="size-3" />
+                  <span>Export .ics</span>
+                </a>
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-3">
+        <form
+          method="get"
+          action={DASHBOARD_PATH}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+        >
+          <label
+            htmlFor="bookings-filter-from"
+            className="flex min-w-0 flex-col gap-1.5"
+          >
+            <span className="text-xs leading-none font-medium text-muted-foreground select-none">
+              From date
+            </span>
+            <Input
+              id="bookings-filter-from"
+              name="from"
+              type="date"
+              defaultValue={from}
+            />
+          </label>
+
+          <label
+            htmlFor="bookings-filter-to"
+            className="flex min-w-0 flex-col gap-1.5"
+          >
+            <span className="text-xs leading-none font-medium text-muted-foreground select-none">
+              To date
+            </span>
+            <Input
+              id="bookings-filter-to"
+              name="to"
+              type="date"
+              defaultValue={to}
+            />
+          </label>
+
