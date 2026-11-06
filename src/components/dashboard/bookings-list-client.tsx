@@ -218,3 +218,65 @@ export function BookingsListInteractive({
                     <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
                       {item.amountLabel}
                     </span>
+                  </div>
+
+                  <div>
+                    <p className="font-medium text-card-foreground">
+                      {item.serviceName}
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                      {formatDate(item.localDate)} · {item.localStartTime}–
+                      {item.localEndTime} {item.zoneLabel}
+                    </p>
+                  </div>
+
+                  <p className="text-xs text-muted-foreground">
+                    Customer:{" "}
+                    <span className="font-medium text-card-foreground">
+                      {item.customerName ?? "Hold not yet submitted"}
+                    </span>{" "}
+                    · {paymentStatusLabel(item)}
+                  </p>
+
+                  {item.refundRequired ? (
+                    <span
+                      data-refund-required="true"
+                      className="w-fit rounded-md border border-destructive px-2 py-0.5 text-[11px] font-semibold text-destructive"
+                    >
+                      {item.providerRefundId !== null
+                        ? "Refund pending at provider"
+                        : "Refund required"}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => copyReference(item.id)}
+                    aria-label={`Copy booking ID ${item.id}`}
+                    className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {copiedId === item.id ? (
+                      <Check
+                        aria-hidden="true"
+                        className="size-3 text-chart-2"
+                      />
+                    ) : (
+                      <Copy aria-hidden="true" className="size-3" />
+                    )}
+                    <span>#{item.id.slice(0, 8)}</span>
+                  </button>
+
+                  <Button asChild variant="outline" size="xs">
+                    <Link
+                      href={dashboardBookingDetailHref(item.id)}
+                      aria-label={`View booking for ${item.serviceName} on ${item.localDate} at ${item.localStartTime}`}
+                    >
+                      View details
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+            </li>
+          ))}
