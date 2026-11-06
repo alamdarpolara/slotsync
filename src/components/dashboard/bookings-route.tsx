@@ -331,3 +331,63 @@ function FilterForm({
             />
           </label>
 
+          <label
+            htmlFor="bookings-filter-status"
+            className="flex min-w-0 flex-col gap-1.5"
+          >
+            <span className="text-xs leading-none font-medium text-muted-foreground select-none">
+              Booking status
+            </span>
+            <select
+              id="bookings-filter-status"
+              name="status"
+              defaultValue={status ?? ""}
+              className={SELECT_CLASS_NAME}
+            >
+              {STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="flex flex-wrap items-end gap-2">
+            <Button type="submit" size="sm">
+              Apply filters
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href={DASHBOARD_PATH}>Reset</Link>
+            </Button>
+          </div>
+        </form>
+
+        {showQuickActions ? (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Quick jump:
+            </span>
+            <Button asChild variant="ghost" size="xs">
+              <Link
+                href={dashboardBookingsHref({
+                  from: today,
+                  to: today,
+                  status,
+                })}
+              >
+                Today
+              </Link>
+            </Button>
+            <Button asChild variant="ghost" size="xs">
+              <Link
+                href={dashboardBookingsHref({
+                  from: today,
+                  to: addDays(today, 7),
+                  status,
+                })}
+              >
+                Next 7 days
+              </Link>
+            </Button>
+            <Button asChild variant="ghost" size="xs">
+              <Link
