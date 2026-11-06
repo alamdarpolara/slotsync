@@ -148,3 +148,73 @@ export function BookingsListInteractive({
               </span>
             ) : null}
 
+            <fieldset className="m-0 inline-flex items-center rounded-lg border border-border bg-background p-0.5">
+              <legend className="sr-only">Schedule display density</legend>
+              <Button
+                type="button"
+                size="xs"
+                variant={density === "comfortable" ? "secondary" : "ghost"}
+                onClick={() => setDensity("comfortable")}
+                aria-pressed={density === "comfortable"}
+                aria-label="Comfortable rows"
+              >
+                <List aria-hidden="true" className="size-3.5" />
+                <span className="hidden md:inline">Comfortable</span>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant={density === "compact" ? "secondary" : "ghost"}
+                onClick={() => setDensity("compact")}
+                aria-pressed={density === "compact"}
+                aria-label="Compact rows"
+              >
+                <Rows3 aria-hidden="true" className="size-3.5" />
+                <span className="hidden md:inline">Compact</span>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant={density === "cards" ? "secondary" : "ghost"}
+                onClick={() => setDensity("cards")}
+                aria-pressed={density === "cards"}
+                aria-label="Card grid"
+              >
+                <LayoutGrid aria-hidden="true" className="size-3.5" />
+                <span className="hidden md:inline">Cards</span>
+              </Button>
+            </fieldset>
+          </div>
+        </div>
+      ) : null}
+
+      {filteredItems.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-card/50 px-4 py-8 text-center">
+          <p className="text-sm font-medium text-foreground">
+            No loaded rows match &ldquo;{query}&rdquo;
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Clear the instant search box above to see all {items.length} rows on
+            this page.
+          </p>
+        </div>
+      ) : density === "cards" && hydrated ? (
+        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {filteredItems.map((item) => (
+            <li key={item.id}>
+              <div
+                data-booking-row={item.id}
+                className="flex h-full flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 transition-all hover:border-primary/40 hover:shadow-sm"
+              >
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <Badge variant="secondary" className="gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className={`size-1.5 rounded-full ${bookingStatusDotClass(item.status)}`}
+                      />
+                      {bookingStatusLabel(item.status)}
+                    </Badge>
+                    <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                      {item.amountLabel}
+                    </span>
