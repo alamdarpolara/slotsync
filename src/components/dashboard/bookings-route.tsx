@@ -95,3 +95,56 @@ function TodayAgendaStrip({
   const upcomingConfirmed = items.find(
     (item) => item.status === "confirmed" && item.localDate >= today,
   );
+
+  return (
+    <section
+      aria-label="Today agenda pulse"
+      data-today-agenda="true"
+      className="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-4 py-3 shadow-2xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+    >
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+          <CalendarCheck2 aria-hidden="true" className="size-4 text-chart-2" />
+          <span>Today ({formatDate(today)})</span>
+        </span>
+
+        <Badge variant="secondary" className="font-mono text-[11px]">
+          {todayConfirmed.length} confirmed today
+        </Badge>
+
+        {activeHolds.length > 0 ? (
+          <Badge variant="outline" className="font-mono text-[11px]">
+            {activeHolds.length} active{" "}
+            {activeHolds.length === 1 ? "hold" : "holds"}
+          </Badge>
+        ) : null}
+
+        {refundAttentionCount > 0 ? (
+          <Badge
+            variant="outline"
+            className="border-destructive/60 font-mono text-[11px] text-destructive"
+          >
+            {refundAttentionCount} refund{" "}
+            {refundAttentionCount === 1 ? "action" : "actions"}
+          </Badge>
+        ) : null}
+      </div>
+
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
+        {upcomingConfirmed ? (
+          <span>
+            Next confirmed:{" "}
+            <strong className="font-medium text-foreground">
+              {upcomingConfirmed.serviceName}
+            </strong>{" "}
+            ({upcomingConfirmed.localDate} · {upcomingConfirmed.localStartTime})
+          </span>
+        ) : (
+          <span>No confirmed sessions remaining in this window</span>
+        )}
+      </div>
+    </section>
+  );
+}
+
