@@ -82,3 +82,69 @@ export function BookingsListInteractive({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const normalizedQuery = query.trim().toLowerCase();
+  const filteredItems =
+    hydrated && normalizedQuery.length > 0
+      ? items.filter((item) => {
+          const customer = (item.customerName ?? "").toLowerCase();
+          const service = item.serviceName.toLowerCase();
+          const date = item.localDate.toLowerCase();
+          const id = item.id.toLowerCase();
+          return (
+            customer.includes(normalizedQuery) ||
+            service.includes(normalizedQuery) ||
+            date.includes(normalizedQuery) ||
+            id.includes(normalizedQuery)
+          );
+        })
+      : items;
+
+  async function copyReference(id: string) {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(id);
+      toast.success("Booking reference copied.");
+      window.setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      toast.error("Could not copy booking reference.");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {hydrated ? (
+        <div
+          data-bookings-quick-controls="true"
+          className="flex flex-col gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 shadow-2xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+        >
+          <div className="relative flex min-w-0 w-full flex-1 items-center sm:max-w-sm">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Instant filter by customer, service, date, or ID…"
+              aria-label="Instant filter loaded bookings"
+              className="h-8 pl-8 pr-7 text-xs"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear instant filter"
+                className="absolute right-2 rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X aria-hidden="true" className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {normalizedQuery ? (
+              <span className="font-mono text-[11px] text-muted-foreground">
+                {filteredItems.length} of {items.length} shown
+              </span>
+            ) : null}
+
