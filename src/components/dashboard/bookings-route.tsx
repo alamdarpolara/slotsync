@@ -391,3 +391,55 @@ function FilterForm({
             </Button>
             <Button asChild variant="ghost" size="xs">
               <Link
+                href={dashboardBookingsHref({
+                  from,
+                  to,
+                  status: "confirmed",
+                })}
+              >
+                Confirmed only
+              </Link>
+            </Button>
+            <Button asChild variant="ghost" size="xs">
+              <Link
+                href={dashboardBookingsHref({
+                  from,
+                  to,
+                  status: "cancelled",
+                })}
+              >
+                Cancelled &amp; refunds
+              </Link>
+            </Button>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+export async function OwnerBookingsRoute({
+  searchParams,
+  accountControl,
+  readOptions,
+  onCreateManualBooking,
+  onPurgeExpiredBookings,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  accountControl?: ReactNode;
+  readOptions?: OwnerBookingsReadOptions;
+  onCreateManualBooking?: CreateManualBookingAction;
+  onPurgeExpiredBookings?: PurgeExpiredBookingsAction;
+}) {
+  const gate = await guardDashboardPage();
+
+  if (!gate.allowed) {
+    return gate.deniedView;
+  }
+
+  const rawQuery = searchParams ? await searchParams : {};
+  const [read, catalogue] = await Promise.all([
+    readOwnerBookings(rawQuery, readOptions),
+    onCreateManualBooking ? readOwnerCatalogue() : Promise.resolve(null),
+  ]);
+
