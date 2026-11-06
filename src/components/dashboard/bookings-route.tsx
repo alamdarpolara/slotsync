@@ -20,3 +20,78 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { addDays } from "@/lib/dates";
+import { formatDate } from "@/lib/format";
+import {
+  DASHBOARD_PATH,
+  DASHBOARD_SETTINGS_PATH,
+  dashboardBookingsCsvHref,
+  dashboardBookingsHref,
+  dashboardBookingsIcsHref,
+} from "@/lib/links";
+import {
+  readOwnerBookings,
+  type OwnerBookingListItem,
+  type OwnerBookingsReadOptions,
+  type OwnerPaymentsOverview,
+} from "@/services/bookings";
+import { readOwnerCatalogue } from "@/services/services";
+
+import { AnalyticsCharts } from "./analytics-charts";
+import {
+  BookingsOperatorToolbar,
+  type CreateManualBookingAction,
+  type ManualBookingServiceOption,
+  type PurgeExpiredBookingsAction,
+} from "./bookings-controls";
+import { BookingsListInteractive } from "./bookings-list-client";
+import { DashboardShell, guardDashboardPage } from "./shell";
+
+const STATUS_OPTIONS = [
+  { value: "", label: "All statuses" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "pending", label: "Pending hold" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "expired", label: "Expired hold" },
+] as const;
+
+const SELECT_CLASS_NAME =
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 py-1 text-sm text-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring";
+
+function matchCountSummary(
+  totalCount: number,
+  page: number,
+  pageSize: number,
+  shownCount: number,
+): string {
+  if (totalCount === 0) {
+    return "0 matching bookings";
+  }
+
+  if (shownCount === 0) {
+    return `${totalCount} matching ${totalCount === 1 ? "booking" : "bookings"} (none on page ${page})`;
+  }
+
+  const first = (page - 1) * pageSize + 1;
+  const last = first + shownCount - 1;
+
+  return `Showing ${first}–${last} of ${totalCount} matching ${totalCount === 1 ? "booking" : "bookings"}`;
+}
+
+function TodayAgendaStrip({
+  today,
+  items,
+  refundAttentionCount,
+}: {
+  today: string;
+  items: readonly OwnerBookingListItem[];
+  refundAttentionCount: number;
+}) {
+  const todayConfirmed = items.filter(
+    (item) => item.localDate === today && item.status === "confirmed",
+  );
+  const activeHolds = items.filter((item) => item.status === "pending");
+  const upcomingConfirmed = items.find(
+    (item) => item.status === "confirmed" && item.localDate >= today,
+  );
