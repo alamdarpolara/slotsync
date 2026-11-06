@@ -340,3 +340,47 @@ export function BookingsListInteractive({
                       </span>{" "}
                       · {paymentStatusLabel(item)}
                     </p>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center justify-end gap-1.5">
+                  {hydrated ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => copyReference(item.id)}
+                      aria-label={`Copy booking ID ${item.id}`}
+                      className="font-mono text-[11px] text-muted-foreground"
+                    >
+                      {copiedId === item.id ? (
+                        <Check
+                          aria-hidden="true"
+                          className="size-3 text-chart-2"
+                        />
+                      ) : (
+                        <Copy aria-hidden="true" className="size-3" />
+                      )}
+                      <span className="hidden xl:inline">
+                        #{item.id.slice(0, 8)}
+                      </span>
+                    </Button>
+                  ) : null}
+
+                  <Button asChild variant="outline" size="xs">
+                    <Link
+                      href={dashboardBookingDetailHref(item.id)}
+                      aria-label={`View booking for ${item.serviceName} on ${item.localDate} at ${item.localStartTime}`}
+                    >
+                      View details
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
