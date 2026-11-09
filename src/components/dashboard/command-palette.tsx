@@ -122,3 +122,76 @@ export function CommandPalette() {
                 No matching studio commands found.
               </Command.Empty>
 
+              <Command.Group
+                heading="Navigate"
+                className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:uppercase"
+              >
+                <CommandItemRow
+                  onSelect={() => runAction(() => openHref(DASHBOARD_PATH))}
+                  icon={<CalendarDays className="size-4 text-primary" />}
+                  label="Bookings & revenue analytics"
+                  shortcut="G B"
+                />
+                <CommandItemRow
+                  onSelect={() =>
+                    runAction(() => openHref(DASHBOARD_AVAILABILITY_PATH))
+                  }
+                  icon={<Clock className="size-4 text-primary" />}
+                  label="Weekly availability & studio closures"
+                  shortcut="G A"
+                />
+                <CommandItemRow
+                  onSelect={() =>
+                    runAction(() => openHref(DASHBOARD_SERVICES_PATH))
+                  }
+                  icon={<Layers className="size-4 text-primary" />}
+                  label="Services catalogue & pricing"
+                  shortcut="G S"
+                />
+                <CommandItemRow
+                  onSelect={() =>
+                    runAction(() => openHref(DASHBOARD_SETTINGS_PATH))
+                  }
+                  icon={<SlidersHorizontal className="size-4 text-primary" />}
+                  label="Studio settings & temporary closure"
+                  shortcut="G ,"
+                />
+                <CommandItemRow
+                  onSelect={() => runAction(() => openHref(bookHref({})))}
+                  icon={<ArrowUpRight className="size-4 text-primary" />}
+                  label="Open live public booking page (/book)"
+                />
+              </Command.Group>
+
+              <Command.Separator className="my-1.5 h-px bg-border" />
+
+              <Command.Group
+                heading="Quick actions"
+                className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:uppercase"
+              >
+                <CommandItemRow
+                  onSelect={() => runAction(() => void copyPublicBookingUrl())}
+                  icon={<Copy className="size-4 text-muted-foreground" />}
+                  label="Copy public booking link to clipboard"
+                />
+                <CommandItemRow
+                  onSelect={() =>
+                    runAction(() =>
+                      setTheme(resolvedTheme === "light" ? "dark" : "light"),
+                    )
+                  }
+                  icon={
+                    resolvedTheme === "light" ? (
+                      <Moon className="size-4 text-muted-foreground" />
+                    ) : (
+                      <Sun className="size-4 text-amber-500" />
+                    )
+                  }
+                  label={
+                    resolvedTheme === "light"
+                      ? "Switch interface to dark theme"
+                      : "Switch interface to light theme"
+                  }
+                />
+              </Command.Group>
+            </Command.List>
