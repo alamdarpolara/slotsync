@@ -443,3 +443,74 @@ export async function OwnerBookingsRoute({
     onCreateManualBooking ? readOwnerCatalogue() : Promise.resolve(null),
   ]);
 
+  if (read.state === "not_configured") {
+    return (
+      <DashboardShell
+        current="bookings"
+        title="Bookings"
+        description="Review upcoming and past appointments."
+        ownerEmail={gate.owner.email}
+        accountControl={accountControl}
+      >
+        <Card role="alert">
+          <CardHeader>
+            <CardTitle>Business setup required</CardTitle>
+            <CardDescription>
+              {read.issues[0]?.message ??
+                "Configure business settings before reading bookings."}
+            </CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Button asChild size="sm">
+              <Link href={DASHBOARD_SETTINGS_PATH}>
+                Configure business settings
+              </Link>
+            </Button>
+          </CardFooter>
+        </Card>
+      </DashboardShell>
+    );
+  }
+
+  if (read.state === "invalid_query") {
+    return (
+      <DashboardShell
+        current="bookings"
+        title="Bookings"
+        description="Review upcoming and past appointments."
+        ownerEmail={gate.owner.email}
+        businessName={read.business.name}
+        timezoneLabel={read.business.timezone}
+        accountControl={accountControl}
+      >
+        <Card role="alert" data-bookings-state="invalid_query">
+          <CardHeader>
+            <CardTitle>Invalid booking filter</CardTitle>
+            <CardDescription>
+              {read.issues
+                .map((entry) =>
+                  entry.path
+                    ? `${entry.path}: ${entry.message}`
+                    : entry.message,
+                )
+                .join(" · ")}
+            </CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Button asChild variant="outline">
+              <Link href={DASHBOARD_PATH}>Reset to default window</Link>
+            </Button>
+          </CardFooter>
+        </Card>
+
+        <FilterForm
+          from={read.defaults.from}
+          to={read.defaults.to}
+          status={read.defaults.status}
+          today={read.business.today}
+          showQuickActions={false}
+        />
+      </DashboardShell>
+    );
+  }
+
