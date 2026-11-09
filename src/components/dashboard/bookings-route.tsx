@@ -584,3 +584,69 @@ export async function OwnerBookingsRoute({
         onPurgeExpiredBookings={onPurgeExpiredBookings}
       />
 
+      <FilterForm
+        from={filter.from}
+        to={filter.to}
+        status={filter.status}
+        today={business.today}
+      />
+
+      <section
+        aria-labelledby="bookings-results-heading"
+        className="flex flex-col gap-3"
+        data-bookings-state="ready"
+        data-total-count={String(totalCount)}
+      >
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+          <h2
+            id="bookings-results-heading"
+            className="text-base font-semibold text-foreground"
+          >
+            {matchCountSummary(
+              totalCount,
+              filter.page,
+              filter.pageSize,
+              items.length,
+            )}
+          </h2>
+          <p className="font-mono text-xs text-muted-foreground">
+            {filter.from} → {filter.to} ({business.timezone})
+          </p>
+        </div>
+
+        {items.length === 0 ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>No bookings in this window</CardTitle>
+            </CardHeader>
+          </Card>
+        ) : (
+          <BookingsListInteractive items={items} />
+        )}
+
+        {previousHref !== null || nextHref !== null ? (
+          <nav
+            aria-label="Bookings pagination"
+            className="flex items-center justify-between gap-4 pt-2"
+          >
+            <p className="text-xs text-muted-foreground">
+              Page {filter.page} of {totalPages}
+            </p>
+            <div className="flex items-center gap-2">
+              {previousHref !== null ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={previousHref}>Previous page</Link>
+                </Button>
+              ) : null}
+              {nextHref !== null ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={nextHref}>Next page</Link>
+                </Button>
+              ) : null}
+            </div>
+          </nav>
+        ) : null}
+      </section>
+    </DashboardShell>
+  );
+}
