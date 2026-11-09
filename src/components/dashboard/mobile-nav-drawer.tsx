@@ -163,3 +163,27 @@ export function MobileNavDrawer({
                       {item.description}
                     </p>
                   </div>
+                </Link>
+              );
+            })}
+
+            <Link
+              href={bookHref({})}
+              data-shell-utility="true"
+              onClick={() => setOpen(false)}
+              className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <span>Public booking page</span>
+              <ArrowUpRight
+                className="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </Link>
+          </div>
+        </div>
+
+        <SidebarStudioPulse timezoneLabel={timezoneLabel} />
+      </SheetContent>
+    </Sheet>
+  );
+}
