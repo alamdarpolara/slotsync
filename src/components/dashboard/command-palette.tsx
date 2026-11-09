@@ -195,3 +195,75 @@ export function CommandPalette() {
                 />
               </Command.Group>
             </Command.List>
+          </Command>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function CommandItemRow({
+  icon,
+  label,
+  shortcut,
+  onSelect,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  shortcut?: string;
+  onSelect: () => void;
+}) {
+  return (
+    <Command.Item
+      onSelect={onSelect}
+      className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-sm text-foreground transition-colors select-none data-[selected=true]:bg-muted data-[selected=true]:text-foreground"
+    >
+      <span className="flex items-center gap-2.5">
+        {icon}
+        <span>{label}</span>
+      </span>
+      {shortcut ? (
+        <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          {shortcut}
+        </kbd>
+      ) : null}
+    </Command.Item>
+  );
+}
+
+export function ShareBookingLinkButton() {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    const url = `${window.location.origin}${bookHref({})}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      toast.success("Public booking URL copied");
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Could not copy public booking URL");
+    }
+  };
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      data-shell-utility="true"
+      onClick={() => void handleCopy()}
+      aria-label="Copy public booking link"
+      className="gap-1.5"
+    >
+      {copied ? (
+        <Check className="size-3.5 text-primary" aria-hidden="true" />
+      ) : (
+        <Copy className="size-3.5 text-muted-foreground" aria-hidden="true" />
+      )}
+      <span className="hidden text-xs md:inline">
+        {copied ? "Copied" : "Share /book"}
+      </span>
+    </Button>
+  );
+}
