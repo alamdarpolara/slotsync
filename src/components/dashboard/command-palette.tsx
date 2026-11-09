@@ -75,3 +75,50 @@ export function CommandPalette() {
     }
   }, []);
 
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-shell-utility="true"
+        onClick={() => setOpen(true)}
+        aria-label="Open command palette"
+        className="gap-2 bg-background text-muted-foreground hover:text-foreground"
+      >
+        <Search className="size-3.5 text-muted-foreground" aria-hidden="true" />
+        <span className="hidden text-xs sm:inline">Quick jump</span>
+        <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground md:inline-block">
+          ⌘K
+        </kbd>
+      </Button>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-lg overflow-hidden border-border bg-popover p-0 text-popover-foreground shadow-xl">
+          <DialogHeader className="sr-only">
+            <DialogTitle>Owner command palette</DialogTitle>
+            <DialogDescription>
+              Jump between studio sections, copy your booking link, or switch
+              themes.
+            </DialogDescription>
+          </DialogHeader>
+          <Command className="flex w-full flex-col overflow-hidden bg-transparent">
+            <div className="flex items-center gap-2.5 border-b border-border px-3.5 py-3 pr-10">
+              <Search
+                className="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Command.Input
+                placeholder="Jump to a section or run an operator command…"
+                className="w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              />
+              <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                ESC
+              </kbd>
+            </div>
+
+            <Command.List className="max-h-80 overflow-y-auto p-2">
+              <Command.Empty className="px-3 py-8 text-center text-sm text-muted-foreground">
+                No matching studio commands found.
+              </Command.Empty>
+
