@@ -514,3 +514,73 @@ export async function OwnerBookingsRoute({
     );
   }
 
+  const {
+    analytics,
+    business,
+    filter,
+    items,
+    paymentsOverview,
+    totalCount,
+    totalPages,
+  } = read;
+  const previousHref =
+    filter.page > 1
+      ? dashboardBookingsHref({
+          from: filter.from,
+          to: filter.to,
+          status: filter.status,
+          page: filter.page - 1,
+        })
+      : null;
+  const nextHref =
+    filter.page < totalPages
+      ? dashboardBookingsHref({
+          from: filter.from,
+          to: filter.to,
+          status: filter.status,
+          page: filter.page + 1,
+        })
+      : null;
+
+  const bookableServiceOptions: ManualBookingServiceOption[] =
+    catalogue?.services
+      .filter((svc) => svc.fitsGrid !== false && svc.priceFormattable)
+      .map((svc) => ({
+        id: svc.id,
+        name: svc.name,
+        durationMinutes: svc.durationMinutes,
+        priceLabel: svc.formattedPrice ?? svc.storedPriceLabel,
+      })) ?? [];
+
+  return (
+    <DashboardShell
+      current="bookings"
+      title="Bookings"
+      description="Bounded schedule and payment ledger in your business timezone. Customer email and phone appear only on individual booking detail pages."
+      ownerEmail={gate.owner.email}
+      businessName={business.name}
+      timezoneLabel={`${business.timezone} · ${business.zoneLabel}`}
+      accountControl={accountControl}
+    >
+      <TodayAgendaStrip
+        today={business.today}
+        items={items}
+        refundAttentionCount={paymentsOverview.refundsNeedingRetryCount}
+      />
+
+      <PaymentsOverviewStrip overview={paymentsOverview} />
+
+      <AnalyticsCharts
+        analytics={analytics}
+        from={filter.from}
+        to={filter.to}
+        timezone={business.timezone}
+      />
+
+      <BookingsOperatorToolbar
+        today={business.today}
+        services={bookableServiceOptions}
+        onCreateManualBooking={onCreateManualBooking}
+        onPurgeExpiredBookings={onPurgeExpiredBookings}
+      />
+
