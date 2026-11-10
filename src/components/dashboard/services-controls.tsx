@@ -144,3 +144,60 @@ function describeCreateSuccess(row: ServiceRow): SuccessFeedback {
     message: `Created service “${row.name}”.`,
   };
 }
+
+function describeUpdateSuccess(row: ServiceRow): SuccessFeedback {
+  return {
+    tone: "ok",
+    message: `Saved changes to “${row.name}”.`,
+  };
+}
+
+function describeToggleSuccess(row: ServiceRow): SuccessFeedback {
+  return {
+    tone: "ok",
+    message: row.active
+      ? `Activated “${row.name}” on the public booking page.`
+      : `Retired “${row.name}” from the public booking page.`,
+  };
+}
+
+function describeDeleteSuccess(): SuccessFeedback {
+  return {
+    tone: "ok",
+    message: "Deleted unused service from the catalogue.",
+  };
+}
+
+export function CreateServiceForm({
+  slotIntervalMinutes,
+  defaultCurrency = WORLDWIDE_DEFAULT_CURRENCY,
+  onCreateService,
+}: {
+  slotIntervalMinutes: number;
+  defaultCurrency?: string;
+  onCreateService: CreateServiceAction;
+}) {
+  const [outcome, submitAction, pending] = useActionState(
+    (previous: OwnerActionOutcome<ServiceRow> | null, formData: FormData) =>
+      runCreateServiceForm(onCreateService, previous, formData),
+    null,
+  );
+
+  const issues = outcome?.status === "invalid" ? outcome.issues : null;
+  const nameIssue = fieldIssueFor(issues, "name");
+  const durationIssue = fieldIssueFor(issues, "durationMinutes");
+  const bufferIssue = fieldIssueFor(issues, "bufferMinutes");
+  const priceIssue = fieldIssueFor(issues, "price");
+  const currencyIssue = fieldIssueFor(issues, "currency");
+
+  return (
+    <form
+      action={submitAction}
+      data-create-service-form=""
+      className="flex flex-col gap-4"
+    >
+      <ActionOutcomeBanner
+        outcome={outcome}
+        describeSuccess={describeCreateSuccess}
+      />
+
