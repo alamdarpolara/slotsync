@@ -201,3 +201,78 @@ export function CreateServiceForm({
         describeSuccess={describeCreateSuccess}
       />
 
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="create-service-name"
+            className="flex flex-col gap-1.5"
+          >
+            <span className="text-sm font-medium text-foreground">
+              Service name
+            </span>
+            <Input
+              id="create-service-name"
+              name="name"
+              type="text"
+              placeholder="Initial Consultation"
+              aria-invalid={nameIssue !== null ? true : undefined}
+              aria-describedby={
+                nameIssue !== null ? "create-service-name-error" : undefined
+              }
+            />
+          </label>
+          {nameIssue !== null ? (
+            <p
+              id="create-service-name-error"
+              className="text-xs text-destructive"
+            >
+              {nameIssue}
+            </p>
+          ) : null}
+        </div>
+
+        <label
+          htmlFor="create-service-description"
+          className="flex flex-col gap-1.5"
+        >
+          <span className="text-sm font-medium text-foreground">
+            Description (optional)
+          </span>
+          <Input
+            id="create-service-description"
+            name="description"
+            type="text"
+            placeholder="One-on-one session details"
+          />
+        </label>
+
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="create-service-duration"
+            className="flex flex-col gap-1.5"
+          >
+            <span className="text-sm font-medium text-foreground">
+              {`Duration in minutes (multiple of ${slotIntervalMinutes})`}
+            </span>
+            <Input
+              id="create-service-duration"
+              name="durationMinutes"
+              type="text"
+              inputMode="numeric"
+              defaultValue={String(slotIntervalMinutes)}
+              aria-invalid={durationIssue !== null ? true : undefined}
+              aria-describedby={
+                durationIssue !== null
+                  ? "create-service-duration-error"
+                  : undefined
+              }
+            />
+          </label>
+          {durationIssue !== null ? (
+            <p
+              id="create-service-duration-error"
+              className="text-xs text-destructive"
+            >
+              {durationIssue}
+            </p>
+          ) : null}
