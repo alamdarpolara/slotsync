@@ -77,3 +77,70 @@ export async function runCreateServiceForm(
     active,
   });
 }
+
+export async function runUpdateServiceForm(
+  onUpdateService: UpdateServiceAction,
+  _previous: OwnerActionOutcome<ServiceRow> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<ServiceRow>> {
+  const id = String(formData.get("id") ?? "");
+  const name = String(formData.get("name") ?? "");
+  const description = String(formData.get("description") ?? "");
+  const durationMinutes = parseNumericField(formData.get("durationMinutes"));
+  const bufferMinutes = parseNumericField(formData.get("bufferMinutes"));
+  const price = parseNumericField(formData.get("price"));
+  const currency = String(formData.get("currency") ?? "")
+    .trim()
+    .toUpperCase();
+
+  return onUpdateService({
+    id,
+    name,
+    description,
+    durationMinutes,
+    bufferMinutes,
+    price,
+    currency,
+  });
+}
+
+export async function runToggleServiceActiveForm(
+  onToggleServiceActive: ToggleServiceActiveAction,
+  _previous: OwnerActionOutcome<ServiceRow> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<ServiceRow>> {
+  const id = String(formData.get("id") ?? "");
+  const active = String(formData.get("active") ?? "") === "true";
+
+  return onToggleServiceActive({ id, active });
+}
+
+export async function runDeleteServiceForm(
+  onDeleteService: DeleteServiceAction,
+  _previous: OwnerActionOutcome<DeletedService> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<DeletedService>> {
+  const id = String(formData.get("id") ?? "");
+
+  return onDeleteService({ id });
+}
+
+function fieldIssueFor(
+  issues: ValidationIssue[] | null,
+  fieldName: string,
+): string | null {
+  if (issues === null) {
+    return null;
+  }
+
+  const matched = issues.find((issue) => issue.path === fieldName);
+
+  return matched ? matched.message : null;
+}
+
+function describeCreateSuccess(row: ServiceRow): SuccessFeedback {
+  return {
+    tone: "ok",
+    message: `Created service “${row.name}”.`,
+  };
+}
