@@ -396,3 +396,79 @@ export function CreateServiceForm({
   );
 }
 
+export function OwnerServiceCard({
+  service,
+  slotIntervalMinutes,
+  onUpdateService,
+  onToggleServiceActive,
+  onDeleteService,
+}: {
+  service: OwnerServiceRow;
+  slotIntervalMinutes: number | null;
+  onUpdateService: UpdateServiceAction;
+  onToggleServiceActive: ToggleServiceActiveAction;
+  onDeleteService?: DeleteServiceAction;
+}) {
+  const [updateOutcome, submitUpdate, updatePending] = useActionState(
+    (previous: OwnerActionOutcome<ServiceRow> | null, formData: FormData) =>
+      runUpdateServiceForm(onUpdateService, previous, formData),
+    null,
+  );
+  const [toggleOutcome, submitToggle, togglePending] = useActionState(
+    (previous: OwnerActionOutcome<ServiceRow> | null, formData: FormData) =>
+      runToggleServiceActiveForm(onToggleServiceActive, previous, formData),
+    null,
+  );
+  const [deleteOutcome, submitDelete, deletePending] = useActionState(
+    (
+      previous: OwnerActionOutcome<DeletedService> | null,
+      formData: FormData,
+    ) =>
+      onDeleteService
+        ? runDeleteServiceForm(onDeleteService, previous, formData)
+        : Promise.resolve({
+            status: "denied",
+          } as OwnerActionOutcome<DeletedService>),
+    null,
+  );
+
+  const headingId = `service-heading-${service.id}`;
+  const nameId = `service-${service.id}-name`;
+  const descriptionId = `service-${service.id}-description`;
+  const durationId = `service-${service.id}-duration`;
+  const bufferId = `service-${service.id}-buffer`;
+  const priceId = `service-${service.id}-price`;
+  const currencyId = `service-${service.id}-currency`;
+
+  const displayPrice = service.formattedPrice ?? service.storedPriceLabel;
+  const canDelete = Boolean(onDeleteService && service.bookingCount === 0);
+
+  return (
+    <Card aria-labelledby={headingId} data-service-card={service.id}>
+      <CardHeader>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle>
+                <h3
+                  id={headingId}
+                  className="text-base font-medium text-foreground"
+                >
+                  {service.name}
+                </h3>
+              </CardTitle>
+              <span className="inline-flex items-center rounded-md border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+                {service.active ? "Active" : "Retired"}
+              </span>
+              <span
+                data-service-booking-count={String(service.bookingCount)}
+                className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+              >
+                {`${service.bookingCount} ${service.bookingCount === 1 ? "booking" : "bookings"}`}
+              </span>
+              {!service.priceFormattable ? (
+                <span className="inline-flex items-center rounded-md bg-destructive px-2 py-0.5 text-xs font-semibold text-destructive-foreground">
+                  Unformattable currency
+                </span>
+              ) : null}
+              {service.fitsGrid === false ? (
