@@ -472,3 +472,74 @@ export function OwnerServiceCard({
                 </span>
               ) : null}
               {service.fitsGrid === false ? (
+                <span className="inline-flex items-center rounded-md bg-destructive px-2 py-0.5 text-xs font-semibold text-destructive-foreground">
+                  Off-grid duration
+                </span>
+              ) : null}
+            </div>
+            <CardDescription>
+              {`${displayPrice} · ${formatDuration(service.durationMinutes)}${service.bufferMinutes > 0 ? ` + ${formatDuration(service.bufferMinutes)} buffer` : ""}`}
+            </CardDescription>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <form action={submitToggle} data-toggle-service-form="">
+              <input type="hidden" name="id" value={service.id} />
+              <input
+                type="hidden"
+                name="active"
+                value={service.active ? "false" : "true"}
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={togglePending}
+              >
+                {togglePending
+                  ? "Saving status…"
+                  : service.active
+                    ? "Retire service"
+                    : "Activate service"}
+              </Button>
+            </form>
+
+            {canDelete ? (
+              <form action={submitDelete} data-delete-service-form="">
+                <input type="hidden" name="id" value={service.id} />
+                <Button
+                  type="submit"
+                  variant="ghost"
+                  size="sm"
+                  disabled={deletePending}
+                  className="text-destructive hover:text-destructive"
+                >
+                  {deletePending ? "Deleting…" : "Delete"}
+                </Button>
+              </form>
+            ) : null}
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-4">
+        {!service.priceFormattable ? (
+          <div
+            role="alert"
+            data-unformattable-price-banner="true"
+            className="rounded-xl border border-destructive bg-card p-3 text-sm text-destructive"
+          >
+            {`Currency code “${service.currency}” (${service.storedPriceLabel}) cannot be formatted by Intl without a minor-unit exponent. Update this service to a recognised three-letter currency code so customers can see and pay a formatted price.`}
+          </div>
+        ) : null}
+
+        {service.fitsGrid === false && slotIntervalMinutes !== null ? (
+          <div
+            role="alert"
+            data-off-grid-duration-banner="true"
+            className="rounded-xl border border-destructive bg-card p-3 text-sm text-destructive"
+          >
+            {`Duration of ${service.durationMinutes} minutes does not fit the ${slotIntervalMinutes}-minute booking grid. Update the duration to a multiple of ${slotIntervalMinutes} minutes so slots can be offered.`}
+          </div>
+        ) : null}
+
