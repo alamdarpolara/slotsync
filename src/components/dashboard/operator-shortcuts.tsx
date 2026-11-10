@@ -86,3 +86,15 @@ export function OperatorShortcuts() {
       if (event.key === "/") {
         const primaryInput = document.getElementById("bookings-filter-from");
         if (primaryInput instanceof HTMLElement) {
+          event.preventDefault();
+          primaryInput.focus();
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  return null;
+}
