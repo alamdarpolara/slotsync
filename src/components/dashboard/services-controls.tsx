@@ -276,3 +276,63 @@ export function CreateServiceForm({
               {durationIssue}
             </p>
           ) : null}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="create-service-buffer"
+            className="flex flex-col gap-1.5"
+          >
+            <span className="text-sm font-medium text-foreground">
+              Buffer after appointment (minutes)
+            </span>
+            <Input
+              id="create-service-buffer"
+              name="bufferMinutes"
+              type="text"
+              inputMode="numeric"
+              defaultValue="0"
+              aria-invalid={bufferIssue !== null ? true : undefined}
+              aria-describedby={
+                bufferIssue !== null ? "create-service-buffer-error" : undefined
+              }
+            />
+          </label>
+          {bufferIssue !== null ? (
+            <p
+              id="create-service-buffer-error"
+              className="text-xs text-destructive"
+            >
+              {bufferIssue}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="create-service-price"
+            className="flex flex-col gap-1.5"
+          >
+            <span className="text-sm font-medium text-foreground">
+              Price in minor units (integer)
+            </span>
+            <Input
+              id="create-service-price"
+              name="price"
+              type="text"
+              inputMode="numeric"
+              placeholder="5000"
+              aria-invalid={priceIssue !== null ? true : undefined}
+              aria-describedby={
+                priceIssue !== null ? "create-service-price-error" : undefined
+              }
+            />
+          </label>
+          {priceIssue !== null ? (
+            <p
+              id="create-service-price-error"
+              className="text-xs text-destructive"
+            >
+              {priceIssue}
+            </p>
+          ) : null}
