@@ -336,3 +336,63 @@ export function CreateServiceForm({
               {priceIssue}
             </p>
           ) : null}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="create-service-currency"
+            className="flex flex-col gap-1.5"
+          >
+            <span className="text-sm font-medium text-foreground">
+              Currency code (3-letter ISO)
+            </span>
+            <Input
+              id="create-service-currency"
+              name="currency"
+              type="text"
+              defaultValue={defaultCurrency}
+              placeholder={defaultCurrency}
+              maxLength={3}
+              aria-invalid={currencyIssue !== null ? true : undefined}
+              aria-describedby={
+                currencyIssue !== null
+                  ? "create-service-currency-error"
+                  : undefined
+              }
+            />
+          </label>
+          {currencyIssue !== null ? (
+            <p
+              id="create-service-currency-error"
+              className="text-xs text-destructive"
+            >
+              {currencyIssue}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <label
+        htmlFor="create-service-active"
+        className="inline-flex min-h-8 cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"
+      >
+        <input
+          id="create-service-active"
+          name="active"
+          type="checkbox"
+          defaultChecked
+          aria-label="Offer new service on the public booking page immediately"
+          className="size-4 rounded border border-input bg-background accent-primary outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
+        />
+        <span>Offer on the public booking page immediately</span>
+      </label>
+
+      <div>
+        <Button type="submit" size="lg" disabled={pending}>
+          {pending ? "Saving service…" : "Create service"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
