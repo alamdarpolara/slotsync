@@ -614,3 +614,45 @@ export function OwnerServiceCard({
               />
             </label>
 
+            <label htmlFor={priceId} className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                Price (minor units)
+              </span>
+              <Input
+                id={priceId}
+                name="price"
+                type="text"
+                inputMode="numeric"
+                defaultValue={String(service.price)}
+              />
+            </label>
+
+            <label htmlFor={currencyId} className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                Currency (3-letter ISO)
+              </span>
+              <Input
+                id={currencyId}
+                name="currency"
+                type="text"
+                maxLength={3}
+                defaultValue={service.currency}
+              />
+            </label>
+          </div>
+
+          <div>
+            <Button
+              type="submit"
+              variant="secondary"
+              size="sm"
+              disabled={updatePending}
+            >
+              {updatePending ? "Saving changes…" : "Save changes"}
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
