@@ -543,3 +543,74 @@ export function OwnerServiceCard({
           </div>
         ) : null}
 
+        <ActionOutcomeBanner
+          outcome={toggleOutcome}
+          describeSuccess={describeToggleSuccess}
+        />
+        <ActionOutcomeBanner
+          outcome={updateOutcome}
+          describeSuccess={describeUpdateSuccess}
+        />
+        <ActionOutcomeBanner
+          outcome={deleteOutcome}
+          describeSuccess={describeDeleteSuccess}
+        />
+
+        <form
+          action={submitUpdate}
+          data-update-service-form=""
+          className="flex flex-col gap-4"
+        >
+          <input type="hidden" name="id" value={service.id} />
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <label htmlFor={nameId} className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                Name
+              </span>
+              <Input
+                id={nameId}
+                name="name"
+                type="text"
+                defaultValue={service.name}
+              />
+            </label>
+
+            <label htmlFor={descriptionId} className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                Description
+              </span>
+              <Input
+                id={descriptionId}
+                name="description"
+                type="text"
+                defaultValue={service.description ?? ""}
+              />
+            </label>
+
+            <label htmlFor={durationId} className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                Duration (minutes)
+              </span>
+              <Input
+                id={durationId}
+                name="durationMinutes"
+                type="text"
+                inputMode="numeric"
+                defaultValue={String(service.durationMinutes)}
+              />
+            </label>
+
+            <label htmlFor={bufferId} className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                Buffer (minutes)
+              </span>
+              <Input
+                id={bufferId}
+                name="bufferMinutes"
+                type="text"
+                inputMode="numeric"
+                defaultValue={String(service.bufferMinutes)}
+              />
+            </label>
+
