@@ -604,3 +604,71 @@ export function BusinessSettingsForm({
             ) : null}
           </div>
 
+          <div className="flex flex-col gap-2">
+            <label
+              htmlFor="settings-payment-region"
+              className="flex flex-col gap-1.5"
+            >
+              <span className="text-sm font-medium text-foreground">
+                Payment region
+              </span>
+              <select
+                id="settings-payment-region"
+                name="paymentRegion"
+                value={selectedRegion}
+                onInput={(event) => {
+                  const next =
+                    event.currentTarget.value === "india"
+                      ? "india"
+                      : "worldwide";
+                  setSelectedRegion(next);
+                  setConfirmChecked(false);
+                }}
+                onBlur={(event) => {
+                  const next =
+                    event.target.value === "india" ? "india" : "worldwide";
+                  setSelectedRegion(next);
+                }}
+                aria-invalid={regionIssue !== null ? true : undefined}
+                aria-describedby={
+                  regionIssue !== null
+                    ? "settings-payment-region-error"
+                    : undefined
+                }
+                className={SELECT_CLASS_NAME}
+              >
+                <option value="india">India</option>
+                <option value="worldwide">Worldwide</option>
+              </select>
+            </label>
+
+            {requiresBookedServicesConfirm ? (
+              <div
+                role="alert"
+                data-settings-region-confirm="true"
+                className="flex flex-col gap-2 rounded-xl border border-destructive/45 bg-destructive/10 p-3 text-xs text-foreground"
+              >
+                <p className="inline-flex items-center gap-1.5 font-semibold text-destructive">
+                  <AlertTriangle aria-hidden="true" className="size-3.5" />
+                  <span>
+                    {`${activeImpact.count} booked ${activeImpact.count === 1 ? "service" : "services"} will switch to ${targetCurrencyLabel}`}
+                  </span>
+                </p>
+                <label
+                  htmlFor="settings-confirm-booked-currency"
+                  className="inline-flex cursor-pointer items-center gap-2 font-medium text-foreground"
+                >
+                  <input
+                    id="settings-confirm-booked-currency"
+                    name="confirmBookedServiceCurrencyChange"
+                    type="checkbox"
+                    value="true"
+                    aria-label="Confirm booked service currency change"
+                    checked={confirmChecked}
+                    onChange={(event) =>
+                      setConfirmChecked(event.target.checked)
+                    }
+                    className={CHECKBOX_CLASS_NAME}
+                  />
+                  <span>
+                    Confirm currency change (
