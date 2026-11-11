@@ -278,3 +278,65 @@ function ToggleRow({
         <span>{title}</span>
       </span>
 
+      <Badge
+        variant={
+          checked
+            ? destructiveWhenChecked
+              ? "destructive"
+              : "default"
+            : "outline"
+        }
+        className="shrink-0 font-mono text-[10px]"
+      >
+        {badgeText}
+      </Badge>
+    </label>
+  );
+}
+
+export function BusinessSettingsForm({
+  values,
+  bookedServiceImpact,
+  timezones,
+  onUpdateSettings,
+}: {
+  values: SettingsFormValues;
+  bookedServiceImpact?: Record<PaymentRegion, BookedServiceRegionImpact>;
+  timezones: readonly string[];
+  onUpdateSettings: UpdateBusinessSettingsAction;
+}) {
+  const [outcome, submitAction, pending] = useActionState(
+    (
+      previous: OwnerActionOutcome<SavedBusinessSettings> | null,
+      formData: FormData,
+    ) => runUpdateBusinessSettingsForm(onUpdateSettings, previous, formData),
+    null,
+  );
+
+  const initialTagline = values.businessTagline ?? "";
+  const initialEmail = values.contactEmail ?? "";
+  const initialPhone = values.contactPhone ?? "";
+  const initialLocation = values.studioLocationText ?? "";
+  const initialBanner = values.bookingBannerText ?? "";
+  const initialClosed = values.studioClosed ?? false;
+  const initialClosureMessage = values.studioClosureMessage ?? "";
+  const initialClock: ClockFormat = values.defaultClockFormat ?? "24h";
+  const initialHold = values.holdMinutes;
+  const initialNotice =
+    values.minBookingNoticeMinutes ?? DEFAULT_MIN_BOOKING_NOTICE_MINUTES;
+  const initialHorizon =
+    values.maxBookingHorizonDays ?? DEFAULT_MAX_BOOKING_HORIZON_DAYS;
+  const initialInsights = values.showBookingInsights ?? true;
+  const initialTzToggle = values.showVisitorTimezoneToggle ?? true;
+  const initialEmailRem = values.emailRemindersEnabled ?? true;
+  const initialWhatsappRem = values.whatsappRemindersEnabled ?? true;
+  const initialPolicy = values.cancellationPolicyText ?? "";
+
+  const [studioClosed, setStudioClosed] = useState(initialClosed);
+  const [studioClosureMessage, setStudioClosureMessage] = useState(
+    initialClosureMessage,
+  );
+  const [businessName, setBusinessName] = useState(values.businessName);
+  const [businessTagline, setBusinessTagline] = useState(initialTagline);
+  const [contactEmail, setContactEmail] = useState(initialEmail);
+  const [contactPhone, setContactPhone] = useState(initialPhone);
