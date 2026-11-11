@@ -212,3 +212,69 @@ export async function runUpdateBusinessSettingsForm(
 
   return onUpdateSettings(payload);
 }
+
+function describeSettingsSaved(data: SavedBusinessSettings): SuccessFeedback {
+  const syncedNote =
+    data.updatedServicesCount > 0
+      ? `, updated ${data.updatedServicesCount} ${data.updatedServicesCount === 1 ? "service currency" : "service currencies"}`
+      : "";
+  const statusNote = data.studioClosed ? "paused" : "open";
+
+  return {
+    tone: "ok",
+    message: `Saved settings for “${data.businessName}” (${statusNote}, ${data.timezone} · ${data.zoneLabel}, ${formatPaymentRegionLabel(data.paymentRegion)} payment region, ${data.slotIntervalMinutes}m grid, ${data.holdMinutes}m holds${syncedNote}).`,
+  };
+}
+
+function describeMaintenanceSweeps(
+  data: MaintenanceSweepExecution,
+): SuccessFeedback {
+  return {
+    tone: "ok",
+    message: `Sweeps complete — expired holds: ${data.expiredHolds}, reminders sent: ${data.remindersSent}, refunds settled: ${data.refundedCount}, stuck orders flagged: ${data.stuckPaymentsFlagged}.`,
+  };
+}
+
+function ToggleRow({
+  id,
+  name,
+  checked,
+  onChange,
+  title,
+  badgeText,
+  destructiveWhenChecked = false,
+}: {
+  id: string;
+  name: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  title: string;
+  badgeText: string;
+  destructiveWhenChecked?: boolean;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className={cn(
+        "flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition-colors",
+        checked
+          ? destructiveWhenChecked
+            ? "border-destructive/45 bg-destructive/10"
+            : "border-primary/40 bg-primary/10"
+          : "border-border bg-background hover:bg-muted/55",
+      )}
+    >
+      <span className="inline-flex items-center gap-2.5 text-sm font-medium text-foreground">
+        <input
+          id={id}
+          name={name}
+          type="checkbox"
+          value="true"
+          aria-label={title}
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+          className={CHECKBOX_CLASS_NAME}
+        />
+        <span>{title}</span>
+      </span>
+
