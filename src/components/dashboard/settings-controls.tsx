@@ -529,3 +529,78 @@ export function BusinessSettingsForm({
                 id="settings-business-name"
                 name="businessName"
                 type="text"
+                placeholder="Lumina Studio"
+                value={businessName}
+                onChange={(event) => setBusinessName(event.target.value)}
+                aria-invalid={nameIssue !== null ? true : undefined}
+                aria-describedby={
+                  nameIssue !== null
+                    ? "settings-business-name-error"
+                    : undefined
+                }
+              />
+            </label>
+            {nameIssue ? (
+              <p
+                id="settings-business-name-error"
+                className="text-xs font-medium text-destructive"
+              >
+                {nameIssue}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label
+              htmlFor="settings-timezone"
+              className="flex flex-col gap-1.5"
+            >
+              <span className="text-sm font-medium text-foreground">
+                Business timezone
+              </span>
+              <select
+                id="settings-timezone"
+                name="timezone"
+                value={selectedTimezone}
+                onInput={(event) =>
+                  setSelectedTimezone(event.currentTarget.value)
+                }
+                onBlur={(event) => setSelectedTimezone(event.target.value)}
+                aria-invalid={timezoneIssue !== null ? true : undefined}
+                aria-describedby={
+                  timezoneIssue !== null ? "settings-timezone-error" : undefined
+                }
+                className={SELECT_CLASS_NAME}
+              >
+                {effectiveTimezoneOptions.map((zone) => (
+                  <option key={zone} value={zone}>
+                    {zone}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label
+              htmlFor="settings-timezone-filter"
+              className="flex flex-col gap-1"
+            >
+              <span className="sr-only">Filter timezones</span>
+              <Input
+                id="settings-timezone-filter"
+                type="search"
+                placeholder="Filter timezones (e.g. Asia/Kolkata, London)"
+                value={timezoneSearch}
+                onChange={(event) => setTimezoneSearch(event.target.value)}
+              />
+            </label>
+
+            {timezoneIssue ? (
+              <p
+                id="settings-timezone-error"
+                className="text-xs font-medium text-destructive"
+              >
+                {timezoneIssue}
+              </p>
+            ) : null}
+          </div>
+
