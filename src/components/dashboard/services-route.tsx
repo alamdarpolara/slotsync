@@ -81,3 +81,58 @@ export async function OwnerServicesRoute({
         ) : (
           <Card aria-labelledby="create-service-heading">
             <CardHeader>
+              <CardTitle>
+                <h2
+                  id="create-service-heading"
+                  className="text-base font-medium text-foreground"
+                >
+                  Add a service
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <CreateServiceForm
+                slotIntervalMinutes={business.slotIntervalMinutes}
+                defaultCurrency={catalogue.defaultCurrency}
+                onCreateService={onCreateService}
+              />
+            </CardContent>
+          </Card>
+        )}
+
+        <section
+          aria-labelledby="catalogue-list-heading"
+          className="flex flex-col gap-4"
+        >
+          <h2
+            id="catalogue-list-heading"
+            className="text-lg font-semibold text-foreground"
+          >
+            {`Service catalogue (${services.length} total, ${activeCount} active)`}
+          </h2>
+
+          {services.length === 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>No services in the catalogue yet</CardTitle>
+              </CardHeader>
+            </Card>
+          ) : (
+            <div className="flex flex-col gap-4" data-services-list="">
+              {services.map((service) => (
+                <OwnerServiceCard
+                  key={service.id}
+                  service={service}
+                  slotIntervalMinutes={business.slotIntervalMinutes}
+                  onUpdateService={onUpdateService}
+                  onToggleServiceActive={onToggleServiceActive}
+                  onDeleteService={onDeleteService}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </DashboardShell>
+  );
+}
