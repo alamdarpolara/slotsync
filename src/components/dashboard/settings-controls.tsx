@@ -409,3 +409,63 @@ export function BusinessSettingsForm({
     ? filteredTimezones
     : [selectedTimezone, ...filteredTimezones];
 
+  const isDirty =
+    studioClosed !== initialClosed ||
+    studioClosureMessage !== initialClosureMessage ||
+    businessName !== values.businessName ||
+    businessTagline !== initialTagline ||
+    contactEmail !== initialEmail ||
+    contactPhone !== initialPhone ||
+    studioLocationText !== initialLocation ||
+    bookingBannerText !== initialBanner ||
+    selectedTimezone !== values.timezone ||
+    defaultClockFormat !== initialClock ||
+    slotIntervalMinutes !== String(values.slotIntervalMinutes) ||
+    holdMinutes !== String(initialHold) ||
+    minNoticeMinutes !== String(initialNotice) ||
+    maxHorizonDays !== String(initialHorizon) ||
+    selectedRegion !== values.paymentRegion ||
+    showBookingInsights !== initialInsights ||
+    showVisitorTimezoneToggle !== initialTzToggle ||
+    emailRemindersEnabled !== initialEmailRem ||
+    whatsappRemindersEnabled !== initialWhatsappRem ||
+    cancellationPolicyText !== initialPolicy;
+
+  function resetToSaved() {
+    setStudioClosed(initialClosed);
+    setStudioClosureMessage(initialClosureMessage);
+    setBusinessName(values.businessName);
+    setBusinessTagline(initialTagline);
+    setContactEmail(initialEmail);
+    setContactPhone(initialPhone);
+    setStudioLocationText(initialLocation);
+    setBookingBannerText(initialBanner);
+    setTimezoneSearch("");
+    setSelectedTimezone(values.timezone);
+    setDefaultClockFormat(initialClock);
+    setSlotIntervalMinutes(String(values.slotIntervalMinutes));
+    setHoldMinutes(String(initialHold));
+    setMinNoticeMinutes(String(initialNotice));
+    setMaxHorizonDays(String(initialHorizon));
+    setSelectedRegion(values.paymentRegion);
+    setConfirmChecked(false);
+    setShowBookingInsights(initialInsights);
+    setShowVisitorTimezoneToggle(initialTzToggle);
+    setEmailRemindersEnabled(initialEmailRem);
+    setWhatsappRemindersEnabled(initialWhatsappRem);
+    setCancellationPolicyText(initialPolicy);
+  }
+
+  return (
+    <form
+      action={submitAction}
+      data-settings-form=""
+      className="flex flex-col gap-6"
+    >
+      <input type="hidden" name="_settingsFormMode" value="full" />
+
+      <ActionOutcomeBanner
+        outcome={outcome}
+        describeSuccess={describeSettingsSaved}
+      />
+
