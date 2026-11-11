@@ -469,3 +469,63 @@ export function BusinessSettingsForm({
         describeSuccess={describeSettingsSaved}
       />
 
+      {/* Two-Section Quick Jump Bar */}
+      <nav
+        aria-label="Settings sections"
+        data-settings-category-nav="true"
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2 shadow-2xs"
+      >
+        <a
+          href="#settings-required"
+          className="inline-flex items-center gap-2 rounded-lg border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-primary/18 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
+        >
+          <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
+          <span>1. Required settings</span>
+          <Badge variant="secondary" className="font-mono text-[10px]">
+            Quick start
+          </Badge>
+        </a>
+
+        <a
+          href="#settings-optional"
+          className="inline-flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
+        >
+          <SlidersHorizontal
+            aria-hidden="true"
+            className="size-3.5 text-muted-foreground"
+          />
+          <span>2. Optional settings</span>
+        </a>
+      </nav>
+
+      {/* SECTION 1: REQUIRED SETTINGS (Quick-Start Essentials) */}
+      <Card
+        id="settings-required"
+        data-settings-required="true"
+        className="scroll-mt-24 border-primary/35 bg-card shadow-2xs"
+      >
+        <CardHeader className="border-b border-border pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Sparkles aria-hidden="true" className="size-4 text-primary" />
+              <h2>Required settings</h2>
+            </CardTitle>
+            <Badge variant="default" className="font-mono text-[10px]">
+              5 essentials
+            </Badge>
+          </div>
+        </CardHeader>
+
+        <CardContent className="grid gap-5 pt-5 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <label
+              htmlFor="settings-business-name"
+              className="flex flex-col gap-1.5"
+            >
+              <span className="text-sm font-medium text-foreground">
+                Business name
+              </span>
+              <Input
+                id="settings-business-name"
+                name="businessName"
+                type="text"
