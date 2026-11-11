@@ -340,3 +340,72 @@ export function BusinessSettingsForm({
   const [businessTagline, setBusinessTagline] = useState(initialTagline);
   const [contactEmail, setContactEmail] = useState(initialEmail);
   const [contactPhone, setContactPhone] = useState(initialPhone);
+  const [studioLocationText, setStudioLocationText] = useState(initialLocation);
+  const [bookingBannerText, setBookingBannerText] = useState(initialBanner);
+  const [timezoneSearch, setTimezoneSearch] = useState("");
+  const [selectedTimezone, setSelectedTimezone] = useState(values.timezone);
+  const [defaultClockFormat, setDefaultClockFormat] =
+    useState<ClockFormat>(initialClock);
+  const [slotIntervalMinutes, setSlotIntervalMinutes] = useState<string>(
+    String(values.slotIntervalMinutes),
+  );
+  const [holdMinutes, setHoldMinutes] = useState<string>(String(initialHold));
+  const [minNoticeMinutes, setMinNoticeMinutes] = useState<string>(
+    String(initialNotice),
+  );
+  const [maxHorizonDays, setMaxHorizonDays] = useState<string>(
+    String(initialHorizon),
+  );
+  const [selectedRegion, setSelectedRegion] = useState<PaymentRegion>(
+    values.paymentRegion,
+  );
+  const [confirmChecked, setConfirmChecked] = useState(false);
+  const [showBookingInsights, setShowBookingInsights] =
+    useState(initialInsights);
+  const [showVisitorTimezoneToggle, setShowVisitorTimezoneToggle] =
+    useState(initialTzToggle);
+  const [emailRemindersEnabled, setEmailRemindersEnabled] =
+    useState(initialEmailRem);
+  const [whatsappRemindersEnabled, setWhatsappRemindersEnabled] =
+    useState(initialWhatsappRem);
+  const [cancellationPolicyText, setCancellationPolicyText] =
+    useState(initialPolicy);
+
+  const issues = outcome?.status === "invalid" ? outcome.issues : null;
+  const nameIssue = fieldIssueFor(issues, "businessName");
+  const taglineIssue = fieldIssueFor(issues, "businessTagline");
+  const emailIssue = fieldIssueFor(issues, "contactEmail");
+  const phoneIssue = fieldIssueFor(issues, "contactPhone");
+  const locationIssue = fieldIssueFor(issues, "studioLocationText");
+  const bannerIssue = fieldIssueFor(issues, "bookingBannerText");
+  const closureMessageIssue = fieldIssueFor(issues, "studioClosureMessage");
+  const timezoneIssue = fieldIssueFor(issues, "timezone");
+  const regionIssue = fieldIssueFor(issues, "paymentRegion");
+  const clockIssue = fieldIssueFor(issues, "defaultClockFormat");
+  const intervalIssue = fieldIssueFor(issues, "slotIntervalMinutes");
+  const holdIssue = fieldIssueFor(issues, "holdMinutes");
+  const noticeIssue = fieldIssueFor(issues, "minBookingNoticeMinutes");
+  const horizonIssue = fieldIssueFor(issues, "maxBookingHorizonDays");
+  const policyIssue = fieldIssueFor(issues, "cancellationPolicyText");
+
+  const activeImpact = bookedServiceImpact?.[selectedRegion] ?? {
+    count: 0,
+    serviceNames: [],
+  };
+  const regionChanged = selectedRegion !== values.paymentRegion;
+  const requiresBookedServicesConfirm = regionChanged && activeImpact.count > 0;
+  const targetCurrencyLabel =
+    selectedRegion === "india"
+      ? INDIA_REGION_CURRENCY
+      : WORLDWIDE_DEFAULT_CURRENCY;
+
+  const filteredTimezones = timezoneSearch.trim()
+    ? timezones.filter((zone) =>
+        zone.toLowerCase().includes(timezoneSearch.trim().toLowerCase()),
+      )
+    : timezones;
+
+  const effectiveTimezoneOptions = filteredTimezones.includes(selectedTimezone)
+    ? filteredTimezones
+    : [selectedTimezone, ...filteredTimezones];
+
