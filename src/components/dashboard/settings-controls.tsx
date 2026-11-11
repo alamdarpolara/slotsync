@@ -90,3 +90,69 @@ function parseNumericField(value: FormDataEntryValue | null): number {
   const raw = typeof value === "string" ? value.trim() : "";
   return raw.length === 0 ? Number.NaN : Number(raw);
 }
+
+function parseCheckboxFlag(formData: FormData, key: string): boolean {
+  const raw = formData.get(key);
+  return raw === "true" || raw === "on";
+}
+
+function fieldIssueFor(
+  issues: ValidationIssue[] | null,
+  fieldName: string,
+): string | null {
+  if (issues === null) {
+    return null;
+  }
+
+  const matched = issues.find((item) => item.path === fieldName);
+  return matched ? matched.message : null;
+}
+
+function formatPaymentRegionLabel(region: PaymentRegion): string {
+  return region === "india" ? "India" : "Worldwide";
+}
+
+export async function runUpdateBusinessSettingsForm(
+  onUpdateSettings: UpdateBusinessSettingsAction,
+  _previous: OwnerActionOutcome<SavedBusinessSettings> | null,
+  formData: FormData,
+): Promise<OwnerActionOutcome<SavedBusinessSettings>> {
+  const isFullForm = formData.get("_settingsFormMode") === "full";
+  const rawRegion = formData.get("paymentRegion");
+  const paymentRegion =
+    typeof rawRegion === "string" && rawRegion.trim().length > 0
+      ? rawRegion.trim()
+      : undefined;
+  const confirmBookedServiceCurrencyChange = parseCheckboxFlag(
+    formData,
+    "confirmBookedServiceCurrencyChange",
+  );
+
+  const payload: Record<string, unknown> = {
+    businessName: String(formData.get("businessName") ?? ""),
+    timezone: String(formData.get("timezone") ?? "").trim(),
+    ...(paymentRegion !== undefined ? { paymentRegion } : {}),
+    slotIntervalMinutes: parseNumericField(formData.get("slotIntervalMinutes")),
+    holdMinutes: parseNumericField(formData.get("holdMinutes")),
+    ...(confirmBookedServiceCurrencyChange
+      ? { confirmBookedServiceCurrencyChange: true }
+      : {}),
+  };
+
+  if (isFullForm || formData.has("businessTagline")) {
+    payload.businessTagline = String(formData.get("businessTagline") ?? "");
+  }
+  if (isFullForm || formData.has("contactEmail")) {
+    payload.contactEmail = String(formData.get("contactEmail") ?? "");
+  }
+  if (isFullForm || formData.has("contactPhone")) {
+    payload.contactPhone = String(formData.get("contactPhone") ?? "");
+  }
+  if (isFullForm || formData.has("studioLocationText")) {
+    payload.studioLocationText = String(
+      formData.get("studioLocationText") ?? "",
+    );
+  }
+  if (isFullForm || formData.has("bookingBannerText")) {
+    payload.bookingBannerText = String(formData.get("bookingBannerText") ?? "");
+  }
