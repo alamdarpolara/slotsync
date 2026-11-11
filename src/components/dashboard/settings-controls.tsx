@@ -156,3 +156,59 @@ export async function runUpdateBusinessSettingsForm(
   if (isFullForm || formData.has("bookingBannerText")) {
     payload.bookingBannerText = String(formData.get("bookingBannerText") ?? "");
   }
+  if (isFullForm || formData.has("studioClosed")) {
+    payload.studioClosed = parseCheckboxFlag(formData, "studioClosed");
+  }
+  if (isFullForm || formData.has("studioClosureMessage")) {
+    payload.studioClosureMessage = String(
+      formData.get("studioClosureMessage") ?? "",
+    );
+  }
+  if (isFullForm || formData.has("defaultClockFormat")) {
+    const rawClock = String(formData.get("defaultClockFormat") ?? "").trim();
+    if (rawClock.length > 0) {
+      payload.defaultClockFormat = rawClock;
+    }
+  }
+  if (isFullForm || formData.has("minBookingNoticeMinutes")) {
+    payload.minBookingNoticeMinutes = parseNumericField(
+      formData.get("minBookingNoticeMinutes"),
+    );
+  }
+  if (isFullForm || formData.has("maxBookingHorizonDays")) {
+    payload.maxBookingHorizonDays = parseNumericField(
+      formData.get("maxBookingHorizonDays"),
+    );
+  }
+  if (isFullForm || formData.has("showBookingInsights")) {
+    payload.showBookingInsights = parseCheckboxFlag(
+      formData,
+      "showBookingInsights",
+    );
+  }
+  if (isFullForm || formData.has("showVisitorTimezoneToggle")) {
+    payload.showVisitorTimezoneToggle = parseCheckboxFlag(
+      formData,
+      "showVisitorTimezoneToggle",
+    );
+  }
+  if (isFullForm || formData.has("emailRemindersEnabled")) {
+    payload.emailRemindersEnabled = parseCheckboxFlag(
+      formData,
+      "emailRemindersEnabled",
+    );
+  }
+  if (isFullForm || formData.has("whatsappRemindersEnabled")) {
+    payload.whatsappRemindersEnabled = parseCheckboxFlag(
+      formData,
+      "whatsappRemindersEnabled",
+    );
+  }
+  if (isFullForm || formData.has("cancellationPolicyText")) {
+    payload.cancellationPolicyText = String(
+      formData.get("cancellationPolicyText") ?? "",
+    );
+  }
+
+  return onUpdateSettings(payload);
+}
