@@ -740,3 +740,64 @@ export function BusinessSettingsForm({
             ) : null}
           </div>
 
+          <div className="flex flex-col gap-2">
+            <label
+              htmlFor="settings-hold-minutes"
+              className="flex flex-col gap-1.5"
+            >
+              <span className="text-sm font-medium text-foreground">
+                Reservation hold (minutes)
+              </span>
+              <Input
+                id="settings-hold-minutes"
+                name="holdMinutes"
+                type="text"
+                inputMode="numeric"
+                value={holdMinutes}
+                onChange={(event) => setHoldMinutes(event.target.value)}
+                aria-invalid={holdIssue !== null ? true : undefined}
+                aria-describedby={
+                  holdIssue !== null ? "settings-hold-minutes-error" : undefined
+                }
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {HOLD_MINUTES_PRESETS.map((mins) => (
+                <Button
+                  key={mins}
+                  type="button"
+                  size="xs"
+                  variant={
+                    holdMinutes === String(mins) ? "secondary" : "outline"
+                  }
+                  onClick={() => setHoldMinutes(String(mins))}
+                >
+                  {mins}m
+                </Button>
+              ))}
+            </div>
+
+            {holdIssue ? (
+              <p
+                id="settings-hold-minutes-error"
+                className="text-xs font-medium text-destructive"
+              >
+                {holdIssue}
+              </p>
+            ) : null}
+          </div>
+        </CardContent>
+
+        <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <CheckCircle2 aria-hidden="true" className="size-4 text-primary" />
+            <span>Ready to accept bookings once saved</span>
+          </div>
+
+          <Button type="submit" size="lg" disabled={pending}>
+            {pending ? "Saving…" : "Save settings"}
+          </Button>
+        </CardFooter>
+      </Card>
+
