@@ -1116,3 +1116,62 @@ export function BusinessSettingsForm({
                 <span className="text-sm font-medium text-foreground">
                   Booking horizon (days)
                 </span>
+                <Input
+                  id="settings-max-horizon"
+                  name="maxBookingHorizonDays"
+                  type="text"
+                  inputMode="numeric"
+                  value={maxHorizonDays}
+                  onChange={(event) => setMaxHorizonDays(event.target.value)}
+                  aria-invalid={horizonIssue !== null ? true : undefined}
+                />
+              </label>
+              {horizonIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {horizonIssue}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Toggles: Public Experience & Reminders */}
+          <div className="grid gap-3 border-t border-border pt-5 sm:grid-cols-2">
+            <ToggleRow
+              id="settings-show-insights"
+              name="showBookingInsights"
+              checked={showBookingInsights}
+              onChange={setShowBookingInsights}
+              title="Show status calendar on booking page"
+              badgeText={showBookingInsights ? "Shown" : "Hidden"}
+            />
+
+            <ToggleRow
+              id="settings-visitor-tz"
+              name="showVisitorTimezoneToggle"
+              checked={showVisitorTimezoneToggle}
+              onChange={setShowVisitorTimezoneToggle}
+              title="Visitor timezone switcher"
+              badgeText={showVisitorTimezoneToggle ? "Enabled" : "Disabled"}
+            />
+
+            <ToggleRow
+              id="settings-email-reminders"
+              name="emailRemindersEnabled"
+              checked={emailRemindersEnabled}
+              onChange={setEmailRemindersEnabled}
+              title="Email appointment reminders"
+              badgeText={emailRemindersEnabled ? "Active" : "Off"}
+            />
+
+            <ToggleRow
+              id="settings-whatsapp-reminders"
+              name="whatsappRemindersEnabled"
+              checked={whatsappRemindersEnabled}
+              onChange={setWhatsappRemindersEnabled}
+              title="WhatsApp appointment reminders"
+              badgeText={whatsappRemindersEnabled ? "Active" : "Off"}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
