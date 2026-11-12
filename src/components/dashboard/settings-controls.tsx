@@ -801,3 +801,63 @@ export function BusinessSettingsForm({
         </CardFooter>
       </Card>
 
+      {/* SECTION 2: OPTIONAL SETTINGS */}
+      <Card
+        id="settings-optional"
+        data-settings-optional="true"
+        className="scroll-mt-24 border-border bg-card shadow-2xs"
+      >
+        <CardHeader className="border-b border-border pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <SlidersHorizontal
+                aria-hidden="true"
+                className="size-4 text-muted-foreground"
+              />
+              <h2>Optional settings</h2>
+            </CardTitle>
+            <Badge variant="outline" className="font-mono text-[10px]">
+              Customizations
+            </Badge>
+          </div>
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-6 pt-5">
+          {/* Studio Pause / Temporary Closure */}
+          <div
+            id="settings-studio-status"
+            data-studio-closure-section="true"
+            className="flex flex-col gap-3 rounded-xl border border-border bg-background p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                {studioClosed ? (
+                  <PauseCircle
+                    aria-hidden="true"
+                    className="size-4 text-destructive"
+                  />
+                ) : (
+                  <PlayCircle
+                    aria-hidden="true"
+                    className="size-4 text-primary"
+                  />
+                )}
+                <span>Booking availability</span>
+              </span>
+              <Badge variant={studioClosed ? "destructive" : "secondary"}>
+                {studioClosed ? "Paused" : "Open"}
+              </Badge>
+            </div>
+
+            <ToggleRow
+              id="settings-studio-closed"
+              name="studioClosed"
+              checked={studioClosed}
+              onChange={setStudioClosed}
+              title="Pause new public bookings"
+              badgeText={studioClosed ? "Paused" : "Active"}
+              destructiveWhenChecked
+            />
+
+            <div className="flex flex-col gap-1.5">
+              <label
