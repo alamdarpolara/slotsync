@@ -672,3 +672,71 @@ export function BusinessSettingsForm({
                   />
                   <span>
                     Confirm currency change (
+                    {activeImpact.serviceNames.join(", ")})
+                  </span>
+                </label>
+              </div>
+            ) : null}
+
+            {regionIssue ? (
+              <p
+                id="settings-payment-region-error"
+                className="text-xs font-medium text-destructive"
+              >
+                {regionIssue}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label
+              htmlFor="settings-slot-interval"
+              className="flex flex-col gap-1.5"
+            >
+              <span className="text-sm font-medium text-foreground">
+                Slot interval (minutes)
+              </span>
+              <Input
+                id="settings-slot-interval"
+                name="slotIntervalMinutes"
+                type="text"
+                inputMode="numeric"
+                value={slotIntervalMinutes}
+                onChange={(event) => setSlotIntervalMinutes(event.target.value)}
+                aria-invalid={intervalIssue !== null ? true : undefined}
+                aria-describedby={
+                  intervalIssue !== null
+                    ? "settings-slot-interval-error"
+                    : undefined
+                }
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SLOT_INTERVAL_PRESETS.map((mins) => (
+                <Button
+                  key={mins}
+                  type="button"
+                  size="xs"
+                  variant={
+                    slotIntervalMinutes === String(mins)
+                      ? "secondary"
+                      : "outline"
+                  }
+                  onClick={() => setSlotIntervalMinutes(String(mins))}
+                >
+                  {mins}m
+                </Button>
+              ))}
+            </div>
+
+            {intervalIssue ? (
+              <p
+                id="settings-slot-interval-error"
+                className="text-xs font-medium text-destructive"
+              >
+                {intervalIssue}
+              </p>
+            ) : null}
+          </div>
+
