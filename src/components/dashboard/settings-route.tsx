@@ -212,3 +212,64 @@ export async function OwnerSettingsRoute({
                     className="flex items-center justify-between gap-3 p-3.5"
                   >
                     <span className="text-sm font-medium text-foreground">
+                      {item.label}
+                    </span>
+
+                    <Badge
+                      variant={item.configured ? "default" : "muted"}
+                      className="shrink-0"
+                    >
+                      {item.configured ? "Configured" : "Not configured"}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+
+          <Card
+            aria-labelledby="background-jobs-heading"
+            data-background-jobs-card=""
+            className="border-border bg-card shadow-2xs"
+          >
+            <CardHeader className="border-b border-border pb-4">
+              <CardTitle>
+                <h2
+                  id="background-jobs-heading"
+                  className="flex items-center gap-2 text-base font-semibold text-foreground"
+                >
+                  <Activity
+                    aria-hidden="true"
+                    className="size-4 text-chart-1"
+                  />
+                  <span>Maintenance sweeps</span>
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4 pt-4">
+              <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl border border-border bg-background p-3.5 text-sm sm:grid-cols-[auto_1fr]">
+                <dt className="text-muted-foreground">Scheduler</dt>
+                <dd className="font-medium text-foreground">
+                  {read.scheduler.inAppRunning
+                    ? "Running"
+                    : read.scheduler.inAppGateEnabled
+                      ? "Enabled"
+                      : "Disabled"}
+                </dd>
+
+                <dt className="text-muted-foreground">Mode</dt>
+                <dd className="font-mono text-xs text-muted-foreground">
+                  {read.scheduler.inAppGateReason}
+                </dd>
+              </dl>
+
+              <MaintenanceSweepsForm
+                onRunMaintenanceSweeps={onRunMaintenanceSweeps}
+              />
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </DashboardShell>
+  );
+}
