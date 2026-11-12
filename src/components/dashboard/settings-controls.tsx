@@ -996,3 +996,63 @@ export function BusinessSettingsForm({
                 htmlFor="settings-booking-banner"
                 className="flex flex-col gap-1.5"
               >
+                <span className="text-sm font-medium text-foreground">
+                  Booking page announcement banner
+                </span>
+                <Input
+                  id="settings-booking-banner"
+                  name="bookingBannerText"
+                  type="text"
+                  placeholder="Extended evening hours available this month"
+                  value={bookingBannerText}
+                  onChange={(event) => setBookingBannerText(event.target.value)}
+                  aria-invalid={bannerIssue !== null ? true : undefined}
+                />
+              </label>
+              {bannerIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {bannerIssue}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <label
+                htmlFor="settings-cancellation-policy"
+                className="flex flex-col gap-1.5"
+              >
+                <span className="text-sm font-medium text-foreground">
+                  Cancellation policy
+                </span>
+                <textarea
+                  id="settings-cancellation-policy"
+                  name="cancellationPolicyText"
+                  aria-label="Cancellation policy"
+                  placeholder="Free cancellation up to 24 hours before appointment"
+                  value={cancellationPolicyText}
+                  onChange={(event) =>
+                    setCancellationPolicyText(event.target.value)
+                  }
+                  aria-invalid={policyIssue !== null ? true : undefined}
+                  className={TEXTAREA_CLASS_NAME}
+                />
+              </label>
+              {policyIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {policyIssue}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Booking Window & Display */}
+          <div className="grid gap-4 border-t border-border pt-5 sm:grid-cols-3">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="settings-clock-format"
+                className="flex flex-col gap-1.5"
+              >
+                <span className="text-sm font-medium text-foreground">
+                  Default clock format
+                </span>
+                <select
