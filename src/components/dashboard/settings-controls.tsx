@@ -861,3 +861,63 @@ export function BusinessSettingsForm({
 
             <div className="flex flex-col gap-1.5">
               <label
+                htmlFor="settings-studio-closure-message"
+                className="flex flex-col gap-1.5"
+              >
+                <span className="text-xs font-medium text-muted-foreground">
+                  Pause banner message
+                </span>
+                <Input
+                  id="settings-studio-closure-message"
+                  name="studioClosureMessage"
+                  type="text"
+                  placeholder="Back open on Monday"
+                  value={studioClosureMessage}
+                  onChange={(event) =>
+                    setStudioClosureMessage(event.target.value)
+                  }
+                  aria-invalid={closureMessageIssue !== null ? true : undefined}
+                />
+              </label>
+              {closureMessageIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {closureMessageIssue}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Public Profile & Policies */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="settings-business-tagline"
+                className="flex flex-col gap-1.5"
+              >
+                <span className="text-sm font-medium text-foreground">
+                  Tagline
+                </span>
+                <Input
+                  id="settings-business-tagline"
+                  name="businessTagline"
+                  type="text"
+                  placeholder="Private consultations & wellness"
+                  value={businessTagline}
+                  onChange={(event) => setBusinessTagline(event.target.value)}
+                  aria-invalid={taglineIssue !== null ? true : undefined}
+                />
+              </label>
+              {taglineIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {taglineIssue}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="settings-studio-location"
+                className="flex flex-col gap-1.5"
+              >
+                <span className="text-sm font-medium text-foreground">
+                  Location
