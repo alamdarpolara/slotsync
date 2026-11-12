@@ -1175,3 +1175,75 @@ export function BusinessSettingsForm({
         </CardContent>
       </Card>
 
+      {/* Bottom Save Bar */}
+      <div className="sticky bottom-3 z-10 flex flex-col gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-md backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2 text-xs">
+          {isDirty ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="size-2 rounded-full bg-chart-4"
+              />
+              <span className="font-medium text-foreground">
+                Unsaved changes
+              </span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2
+                aria-hidden="true"
+                className="size-4 text-primary"
+              />
+              <span className="text-muted-foreground">Saved</span>
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {isDirty ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="default"
+              onClick={resetToSaved}
+              disabled={pending}
+            >
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+              <span>Reset</span>
+            </Button>
+          ) : null}
+
+          <Button type="submit" size="lg" disabled={pending}>
+            {pending ? "Saving settings…" : "Save business settings"}
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+export function MaintenanceSweepsForm({
+  onRunMaintenanceSweeps,
+}: {
+  onRunMaintenanceSweeps: RunMaintenanceSweepsAction;
+}) {
+  const [outcome, submitAction, pending] = useActionState(
+    () => onRunMaintenanceSweeps(),
+    null,
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      <ActionOutcomeBanner
+        outcome={outcome}
+        describeSuccess={describeMaintenanceSweeps}
+      />
+
+      <form action={submitAction} data-maintenance-sweeps-form="">
+        <Button type="submit" variant="secondary" disabled={pending}>
+          {pending ? "Running sweeps…" : "Run maintenance sweeps now"}
+        </Button>
+      </form>
+    </div>
+  );
+}
