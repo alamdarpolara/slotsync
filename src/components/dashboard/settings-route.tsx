@@ -146,3 +146,69 @@ export async function OwnerSettingsRoute({
                 {activeReminderChannels}/2 channels
               </span>
             </CardContent>
+          </Card>
+        </section>
+
+        {!read.configured ? (
+          <Card
+            role="alert"
+            data-settings-unconfigured="true"
+            className="border-primary/40 bg-card"
+          >
+            <CardHeader>
+              <CardTitle>Complete required settings to get started</CardTitle>
+            </CardHeader>
+          </Card>
+        ) : null}
+
+        {read.misalignedServicesCount > 0 ? (
+          <Card
+            role="alert"
+            data-settings-misaligned-services="true"
+            className="border-destructive/45 bg-card"
+          >
+            <CardHeader>
+              <CardTitle>
+                {`${read.misalignedServicesCount} off-grid ${read.misalignedServicesCount === 1 ? "service" : "services"} (${read.values.slotIntervalMinutes}m grid)`}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+        ) : null}
+
+        <BusinessSettingsForm
+          values={read.values}
+          bookedServiceImpact={read.bookedServiceImpact}
+          timezones={read.timezones}
+          onUpdateSettings={onUpdateSettings}
+        />
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card
+            aria-labelledby="integrations-status-heading"
+            data-integrations-status=""
+            className="border-border bg-card shadow-2xs"
+          >
+            <CardHeader className="border-b border-border pb-4">
+              <CardTitle>
+                <h2
+                  id="integrations-status-heading"
+                  className="flex items-center gap-2 text-base font-semibold text-foreground"
+                >
+                  <ShieldCheck
+                    aria-hidden="true"
+                    className="size-4 text-chart-2"
+                  />
+                  <span>Integrations</span>
+                </h2>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <ul className="divide-y divide-border rounded-xl border border-border bg-background">
+                {read.integrations.map((item) => (
+                  <li
+                    key={item.key}
+                    data-integration-key={item.key}
+                    data-integration-configured={String(item.configured)}
+                    className="flex items-center justify-between gap-3 p-3.5"
+                  >
+                    <span className="text-sm font-medium text-foreground">
