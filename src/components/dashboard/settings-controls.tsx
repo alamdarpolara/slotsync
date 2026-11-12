@@ -1056,3 +1056,63 @@ export function BusinessSettingsForm({
                   Default clock format
                 </span>
                 <select
+                  id="settings-clock-format"
+                  name="defaultClockFormat"
+                  value={defaultClockFormat}
+                  onInput={(event) =>
+                    setDefaultClockFormat(
+                      event.currentTarget.value === "12h" ? "12h" : "24h",
+                    )
+                  }
+                  onBlur={(event) =>
+                    setDefaultClockFormat(
+                      event.target.value === "12h" ? "12h" : "24h",
+                    )
+                  }
+                  aria-invalid={clockIssue !== null ? true : undefined}
+                  className={SELECT_CLASS_NAME}
+                >
+                  <option value="24h">24-hour (14:30)</option>
+                  <option value="12h">12-hour (2:30 PM)</option>
+                </select>
+              </label>
+              {clockIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {clockIssue}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="settings-min-notice"
+                className="flex flex-col gap-1.5"
+              >
+                <span className="text-sm font-medium text-foreground">
+                  Minimum advance notice (minutes)
+                </span>
+                <Input
+                  id="settings-min-notice"
+                  name="minBookingNoticeMinutes"
+                  type="text"
+                  inputMode="numeric"
+                  value={minNoticeMinutes}
+                  onChange={(event) => setMinNoticeMinutes(event.target.value)}
+                  aria-invalid={noticeIssue !== null ? true : undefined}
+                />
+              </label>
+              {noticeIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {noticeIssue}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="settings-max-horizon"
+                className="flex flex-col gap-1.5"
+              >
+                <span className="text-sm font-medium text-foreground">
+                  Booking horizon (days)
+                </span>
