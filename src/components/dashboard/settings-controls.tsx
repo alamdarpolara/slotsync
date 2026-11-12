@@ -921,3 +921,78 @@ export function BusinessSettingsForm({
               >
                 <span className="text-sm font-medium text-foreground">
                   Location
+                </span>
+                <Input
+                  id="settings-studio-location"
+                  name="studioLocationText"
+                  type="text"
+                  placeholder="CG Road, Ahmedabad"
+                  value={studioLocationText}
+                  onChange={(event) =>
+                    setStudioLocationText(event.target.value)
+                  }
+                  aria-invalid={locationIssue !== null ? true : undefined}
+                />
+              </label>
+              {locationIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {locationIssue}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="settings-contact-email"
+                className="flex flex-col gap-1.5"
+              >
+                <span className="text-sm font-medium text-foreground">
+                  Public contact email
+                </span>
+                <Input
+                  id="settings-contact-email"
+                  name="contactEmail"
+                  type="email"
+                  placeholder="hello@example.com"
+                  value={contactEmail}
+                  onChange={(event) => setContactEmail(event.target.value)}
+                  aria-invalid={emailIssue !== null ? true : undefined}
+                />
+              </label>
+              {emailIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {emailIssue}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="settings-contact-phone"
+                className="flex flex-col gap-1.5"
+              >
+                <span className="text-sm font-medium text-foreground">
+                  Public contact phone
+                </span>
+                <Input
+                  id="settings-contact-phone"
+                  name="contactPhone"
+                  type="tel"
+                  placeholder="+919876543210"
+                  value={contactPhone}
+                  onChange={(event) => setContactPhone(event.target.value)}
+                  aria-invalid={phoneIssue !== null ? true : undefined}
+                />
+              </label>
+              {phoneIssue ? (
+                <p className="text-xs font-medium text-destructive">
+                  {phoneIssue}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <label
+                htmlFor="settings-booking-banner"
+                className="flex flex-col gap-1.5"
+              >
