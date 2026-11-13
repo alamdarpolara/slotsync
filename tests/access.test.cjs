@@ -108,3 +108,67 @@ async function rawRowCount(table) {
   return Number(result.rows[0].rows);
 }
 
+before(async () => {
+  await emptyEveryTable();
+  await seedBusiness(TIMEZONE);
+  observed.empty = await counts();
+  clearRevalidated();
+  signInAs("owner");
+});
+
+after(async () => {
+  await emptyEveryTable();
+  await close();
+});
+
+describe("a signed-out caller", () => {
+  before(() => {
+    signInAs("signed-out");
+    clearRevalidated();
+  });
+
+  for (const [name, call] of CALLS) {
+    it(`${name} rethrows the sign-in redirect`, async () => {
+      await assert.rejects(call, isSignInRedirect);
+    });
+  }
+
+  it("wrote nothing", async () => {
+    assert.deepEqual(await counts(), observed.empty);
+    assert.equal(await rawRowCount("date_exceptions"), 0);
+    assert.equal(await rawRowCount("weekly_hours"), 0);
+    assert.equal(await rawRowCount("services"), 0);
+  });
+
+  it("revalidated nothing", () => {
+    assert.deepEqual(revalidated, []);
+  });
+});
+
+describe("a signed-in stranger", () => {
+  before(() => {
+    signInAs("stranger");
+    clearRevalidated();
+  });
+
+  for (const [name, call] of CALLS) {
+    it(`${name} returns the typed denied result, and never a 500`, async () => {
+      // A throw here would fail the case, so this asserts both outcomes at once.
+      const result = await call();
+
+      assert.deepEqual(result, { status: "denied" });
+    });
+  }
+
+  it("wrote nothing", async () => {
+    assert.deepEqual(await counts(), observed.empty);
+    assert.equal(await rawRowCount("date_exceptions"), 0);
+    assert.equal(await rawRowCount("weekly_hours"), 0);
+    assert.equal(await rawRowCount("services"), 0);
+  });
+
+  it("revalidated nothing", () => {
+    assert.deepEqual(revalidated, []);
+  });
+});
+
