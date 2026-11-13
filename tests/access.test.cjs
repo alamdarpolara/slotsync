@@ -172,3 +172,70 @@ describe("a signed-in stranger", () => {
   });
 });
 
+describe("the owner", () => {
+  before(() => {
+    signInAs("owner");
+    clearRevalidated();
+  });
+
+  it("is let back in", async () => {
+    const result = await availabilityActions.addExceptionBlock({
+      date: "2030-01-01",
+      startsAt: "09:00",
+      endsAt: "10:00",
+    });
+
+    assert.equal(result.status, "ok", JSON.stringify(result));
+  });
+
+  it("revalidated the owner area exactly once", () => {
+    assert.deepEqual(revalidated, [OWNER_AREA_PATH]);
+  });
+
+  it("does not let signed-out or stranger bursts spend the owner's rate-limit budget", async () => {
+    const scope = {
+      path: OWNER_AREA_PATH,
+      requestHeaders: { "x-forwarded-for": "203.0.113.44" },
+    };
+
+    signInAs("signed-out");
+    for (
+      let attempt = 0;
+      attempt <= OWNER_RATE_LIMIT_MAX_REQUESTS;
+      attempt += 1
+    ) {
+      await assert.rejects(
+        () =>
+          inActionScope(scope, () =>
+            availabilityActions.removeExceptionBlock(ABSENT_ID),
+          ),
+        isSignInRedirect,
+      );
+    }
+
+    signInAs("stranger");
+    for (
+      let attempt = 0;
+      attempt <= OWNER_RATE_LIMIT_MAX_REQUESTS;
+      attempt += 1
+    ) {
+      const { result } = await inActionScope(scope, () =>
+        availabilityActions.removeExceptionBlock(ABSENT_ID),
+      );
+
+      assert.deepEqual(result, { status: "denied" });
+    }
+
+    signInAs("owner");
+    for (
+      let attempt = 0;
+      attempt < OWNER_RATE_LIMIT_MAX_REQUESTS;
+      attempt += 1
+    ) {
+      const { result } = await inActionScope(scope, () =>
+        availabilityActions.removeExceptionBlock(ABSENT_ID),
+      );
+
+      assert.equal(result.status, "invalid");
+    }
+
