@@ -32,3 +32,79 @@ const {
   stubbedSpecifiers,
   validation,
 } = require("./support/harness.cjs");
+const { inActionScope } = require("./support/request-scope.cjs");
+const {
+  OWNER_RATE_LIMIT_MAX_REQUESTS,
+  RATE_LIMIT_WINDOW_MS,
+} = require("@/proxy");
+
+const TIMEZONE = "America/New_York";
+const ABSENT_ID = "00000000-0000-4000-8000-000000000000";
+
+// One call per action, each with input that would otherwise succeed.
+const CALLS = [
+  [
+    "updateWeeklyHours",
+    () =>
+      availabilityActions.updateWeeklyHours([
+        { weekday: 1, hours: { opens: "09:00", closes: "10:00" } },
+      ]),
+  ],
+  [
+    "addExceptionBlock",
+    () =>
+      availabilityActions.addExceptionBlock({
+        date: "2030-01-01",
+        startsAt: "09:00",
+        endsAt: "10:00",
+      }),
+  ],
+  [
+    "removeExceptionBlock",
+    () => availabilityActions.removeExceptionBlock(ABSENT_ID),
+  ],
+  [
+    "createService",
+    () =>
+      serviceActions.createService({
+        name: "Probe",
+        durationMinutes: 30,
+        bufferMinutes: 0,
+        price: 100,
+        currency: "INR",
+        active: true,
+      }),
+  ],
+  [
+    "updateService",
+    () => serviceActions.updateService({ id: ABSENT_ID, price: 200 }),
+  ],
+  [
+    "toggleServiceActive",
+    () => serviceActions.toggleServiceActive({ id: ABSENT_ID, active: false }),
+  ],
+  [
+    "cancelBooking",
+    () => bookingActions.cancelBooking({ bookingId: ABSENT_ID }),
+  ],
+  [
+    "retryBookingRefund",
+    () => bookingActions.retryBookingRefund({ bookingId: ABSENT_ID }),
+  ],
+];
+
+const observed = {};
+
+// Next throws a control-flow error to redirect; catching it would break the redirect.
+const isSignInRedirect = (error) =>
+  String(error.digest ?? "").startsWith("NEXT_REDIRECT") &&
+  String(error.digest ?? "").includes("/sign-in");
+
+async function rawRowCount(table) {
+  const result = await db.execute(
+    sql.raw(`select count(*)::int as rows from ${table}`),
+  );
+
+  return Number(result.rows[0].rows);
+}
+
