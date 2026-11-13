@@ -239,3 +239,62 @@ describe("the owner", () => {
       assert.equal(result.status, "invalid");
     }
 
+    const { result: sixtyFirst } = await inActionScope(scope, () =>
+      availabilityActions.removeExceptionBlock(ABSENT_ID),
+    );
+
+    assert.equal(sixtyFirst.status, "limited");
+    assert.ok(
+      sixtyFirst.retryAfterMs > 0 &&
+        sixtyFirst.retryAfterMs <= RATE_LIMIT_WINDOW_MS,
+    );
+  });
+
+  it("answers limited on every owner action past sixty requests, writes nothing, and isolates addresses", async () => {
+    signInAs("owner");
+    await resetRateLimits();
+
+    const exhaustedScope = {
+      path: OWNER_AREA_PATH,
+      requestHeaders: { "x-forwarded-for": "203.0.113.55" },
+    };
+    const otherScope = {
+      path: OWNER_AREA_PATH,
+      requestHeaders: { "x-forwarded-for": "198.51.100.88" },
+    };
+
+    for (
+      let attempt = 0;
+      attempt < OWNER_RATE_LIMIT_MAX_REQUESTS;
+      attempt += 1
+    ) {
+      const { result } = await inActionScope(exhaustedScope, () =>
+        availabilityActions.removeExceptionBlock(ABSENT_ID),
+      );
+
+      assert.equal(result.status, "invalid");
+    }
+
+    const beforeCounts = await counts();
+    clearRevalidated();
+
+    for (const [name, call] of CALLS) {
+      const { result } = await inActionScope(exhaustedScope, call);
+
+      assert.equal(result.status, "limited", `${name} was not rate-limited`);
+      assert.ok(
+        result.retryAfterMs > 0 && result.retryAfterMs <= RATE_LIMIT_WINDOW_MS,
+      );
+    }
+
+    assert.deepEqual(await counts(), beforeCounts);
+    assert.deepEqual(revalidated, []);
+
+    const { result: allowedFromOtherIp } = await inActionScope(otherScope, () =>
+      availabilityActions.removeExceptionBlock(ABSENT_ID),
+    );
+
+    assert.equal(allowedFromOtherIp.status, "invalid");
+  });
+});
+
