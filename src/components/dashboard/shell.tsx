@@ -212,3 +212,63 @@ export function DashboardShell({
               <ShareBookingLinkButton />
               <ThemeToggle data-shell-utility="true" showLabel />
 
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-2 py-1">
+                <UserRound
+                  className="hidden size-3.5 shrink-0 text-muted-foreground sm:inline-block"
+                  aria-hidden="true"
+                />
+                <span
+                  title={ownerEmail}
+                  className="hidden max-w-36 truncate text-xs font-medium text-foreground xl:inline"
+                >
+                  {ownerEmail}
+                </span>
+                {accountControl}
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Region 2: Persistent Desktop Rail (PC >=1024px) & Clean Responsive Section Strip (Tablet/Mobile <1024px) */}
+        <aside className="border-b border-border bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:flex lg:h-dvh lg:flex-col lg:justify-between lg:border-r lg:border-b-0 lg:border-sidebar-border">
+          <div className="flex flex-col">
+            {/* Desktop Studio Brand Header */}
+            <div className="hidden min-h-14 items-center justify-between gap-2.5 border-b border-sidebar-border px-4 py-3 lg:flex">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div
+                  aria-hidden="true"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/35 bg-primary/14 text-sm font-bold text-primary"
+                >
+                  {studioInitial}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
+                    {studioTitle}
+                  </p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    Owner workspace
+                  </p>
+                </div>
+              </div>
+              <span
+                aria-hidden="true"
+                title={studioClosed ? "Studio paused" : "Studio active"}
+                className={cn(
+                  "size-2 shrink-0 rounded-full",
+                  studioClosed ? "bg-destructive" : "bg-primary",
+                )}
+              />
+            </div>
+
+            {/* Single semantic <nav> adapting cleanly from horizontal mobile/tablet tabs to vertical desktop rail */}
+            <nav
+              aria-label="Owner dashboard sections"
+              className="mx-auto flex w-full max-w-[1600px] items-center gap-1.5 overflow-x-auto px-3 py-2 sm:px-6 lg:max-w-none lg:flex-col lg:items-stretch lg:gap-1 lg:overflow-visible lg:p-3"
+            >
+              <p className="hidden px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase lg:block">
+                Workspace
+              </p>
+
+              {DASHBOARD_NAV_ITEMS.map((item) => {
+                const active = item.key === current;
+                const Icon = item.icon;
