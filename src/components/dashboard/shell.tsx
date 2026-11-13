@@ -154,3 +154,61 @@ export function DashboardShell({
                 studioClosed={studioClosed}
               />
 
+              <div
+                aria-hidden="true"
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/35 bg-primary/14 text-xs font-bold text-primary lg:hidden"
+              >
+                {studioInitial}
+              </div>
+
+              <div className="flex min-w-0 items-center gap-1.5 text-sm">
+                <span className="hidden max-w-44 truncate font-medium text-muted-foreground sm:inline">
+                  {studioTitle}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="hidden text-muted-foreground/60 sm:inline"
+                >
+                  /
+                </span>
+                <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1 text-xs font-semibold text-foreground">
+                  <ActiveSectionIcon
+                    className="size-3.5 shrink-0 text-primary"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{activeSectionItem.label}</span>
+                </span>
+              </div>
+
+              <span
+                className={cn(
+                  "hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium md:inline-flex",
+                  studioClosed
+                    ? "border-destructive/40 bg-destructive/12 text-destructive"
+                    : "border-primary/35 bg-primary/12 text-foreground",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    studioClosed ? "bg-destructive" : "bg-primary",
+                  )}
+                />
+                {studioClosed ? "Bookings paused" : "Accepting bookings"}
+              </span>
+
+              {timezoneLabel ? (
+                <span className="hidden items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground xl:inline-flex">
+                  <Globe className="size-3 text-primary" aria-hidden="true" />
+                  {timezoneLabel}
+                </span>
+              ) : null}
+            </div>
+
+            {/* Right: Grouped Console Toolbar + Framed Account Capsule */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <CommandPalette />
+              <ShareBookingLinkButton />
+              <ThemeToggle data-shell-utility="true" showLabel />
+
