@@ -272,3 +272,70 @@ export function DashboardShell({
               {DASHBOARD_NAV_ITEMS.map((item) => {
                 const active = item.key === current;
                 const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring sm:text-sm lg:w-full lg:px-3 lg:py-2",
+                      active
+                        ? "border-primary/40 bg-primary/14 font-semibold text-foreground shadow-2xs"
+                        : "border-transparent text-muted-foreground hover:border-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        "size-4 shrink-0",
+                        active ? "text-primary" : "text-muted-foreground",
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+
+              <div className="my-2 hidden border-t border-sidebar-border lg:block" />
+
+              <Link
+                href={bookHref({})}
+                className="inline-flex shrink-0 items-center justify-between gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium whitespace-nowrap text-foreground transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring sm:text-sm lg:w-full"
+              >
+                <span>Public booking page</span>
+                <ArrowUpRight
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </Link>
+            </nav>
+          </div>
+
+          <div className="hidden p-3 lg:block">
+            <SidebarStudioPulse timezoneLabel={timezoneLabel} />
+          </div>
+        </aside>
+
+        {/* Region 3: Main Responsive Workspace */}
+        <div className="flex min-w-0 flex-1 flex-col lg:col-start-2 lg:row-start-2">
+          <div className="border-b border-border bg-card/70">
+            <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+              <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                {title}
+              </h1>
+              {headerActions ? (
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {headerActions}
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
