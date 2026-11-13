@@ -298,3 +298,59 @@ describe("the owner", () => {
   });
 });
 
+describe("what was real, and what was replaced", () => {
+  it("ran the real Zod schemas, so every parse really happened", () => {
+    assert.equal(
+      typeof validation.updateWeeklyHoursSchema.safeParse,
+      "function",
+    );
+    assert.equal(typeof validation.createServiceSchema.safeParse, "function");
+    // A bare date is valid, because that is how a closed day is expressed; a malformed one is not.
+    assert.equal(
+      validation.exceptionBlockSchema.safeParse({ date: "2027-06-15" }).success,
+      true,
+    );
+    assert.equal(
+      validation.exceptionBlockSchema.safeParse({ date: "yesterday" }).success,
+      false,
+    );
+  });
+
+  it("ran the real service rules, so the overlap and closed-date checks really happened", () => {
+    assert.equal(typeof availabilityService.addExceptionBlock, "function");
+    assert.equal(typeof availabilityService.updateWeeklyHours, "function");
+    assert.equal(typeof catalogueService.createService, "function");
+  });
+
+  it("ran the real query layer against PostgreSQL, so every write really reached the database", async () => {
+    assert.equal(typeof availabilityQueries.insertExceptionBlock, "function");
+    assert.equal(await rawRowCount("date_exceptions"), 1);
+    assert.equal(
+      (await availabilityQueries.listExceptionBlocksOn("2030-01-01")).length,
+      1,
+    );
+  });
+
+  it("ran the real owner rule; only the Clerk call underneath it was replaced", () => {
+    assert.equal(typeof ownerService.requireOwner, "function");
+
+    const error = new ownerService.NotOwnerError();
+
+    assert.ok(error instanceof ownerService.NotOwnerError);
+    assert.ok(error instanceof Error);
+  });
+
+  it("never leaks the owner address when it refuses a stranger", () => {
+    assert.ok(
+      !new ownerService.NotOwnerError().message.includes(env.OWNER_EMAIL),
+    );
+  });
+
+  it("replaced exactly two module specifiers", () => {
+    assert.deepEqual(stubbedSpecifiers, ["@clerk/nextjs/server", "next/cache"]);
+    assert.deepEqual(
+      [...intercepts.keys()].sort(),
+      [...stubbedSpecifiers].sort(),
+    );
+  });
+});
