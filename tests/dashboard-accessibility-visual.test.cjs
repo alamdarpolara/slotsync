@@ -391,3 +391,69 @@ describe("visual, contrast, heading, label, and keyboard accessibility across al
       providerRefundId: `rfnd_${payment.id.slice(0, 8)}`,
     });
 
+    const settledMarkup = await renderedMarkup({
+      path: dashboardBookingDetailHref(confirmed.id),
+      render: () =>
+        React.createElement(OwnerBookingDetailRoute, {
+          params: Promise.resolve({ id: confirmed.id }),
+          onCancel: bookingActions.cancelBooking,
+          onRetryRefund: bookingActions.retryBookingRefund,
+        }),
+    });
+    assertSingleHeadingAndLabels(
+      settledMarkup,
+      0,
+      "/dashboard/bookings/[id] settled",
+    );
+    assertKeyboardControls(settledMarkup, visualCss.text, {
+      subject: "/dashboard/bookings/[id] settled",
+      expectedCount: 16,
+    });
+
+    for (const [label, Component] of [
+      ["booking detail not-found", BookingDetailNotFound],
+      ["availability not-found", AvailabilityNotFound],
+      ["services not-found", ServicesNotFound],
+      ["settings not-found", SettingsNotFound],
+    ]) {
+      const nfMarkup = await renderedMarkup({
+        path: DASHBOARD_PATH,
+        render: () => React.createElement(Component),
+      });
+      assertSingleHeadingAndLabels(nfMarkup, 0, label);
+      assertKeyboardControls(nfMarkup, visualCss.text, {
+        subject: label,
+        expectedCount: 1,
+      });
+    }
+
+    for (const [label, ErrorComponent] of [
+      ["booking detail error", BookingDetailError],
+      ["availability error", AvailabilityError],
+      ["services error", ServicesError],
+      ["settings error", SettingsError],
+    ]) {
+      const errMarkup = await renderedMarkup({
+        path: DASHBOARD_PATH,
+        render: () =>
+          React.createElement(ErrorComponent, {
+            error: Object.assign(new Error("Synthetic"), { digest: "dig_1" }),
+            reset: () => {},
+          }),
+      });
+      assertSingleHeadingAndLabels(errMarkup, 0, label);
+      assertKeyboardControls(errMarkup, visualCss.text, {
+        subject: label,
+        expectedCount: 2,
+      });
+    }
+  });
+
+  it("verifies /dashboard/availability weekly hours and date exceptions controls, labels, and single h1", async () => {
+    await availabilityActions.updateWeeklyHours([
+      { weekday: 1, hours: { opens: "09:00", closes: "17:00" } },
+      { weekday: 3, hours: { opens: "10:00", closes: "18:00" } },
+    ]);
+    await availabilityActions.addExceptionBlock({
+      date: "2028-09-10",
+      startsAt: "09:00",
