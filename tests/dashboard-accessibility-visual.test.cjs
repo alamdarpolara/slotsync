@@ -519,3 +519,34 @@ describe("visual, contrast, heading, label, and keyboard accessibility across al
         servicesMarkup.includes('data-off-grid-duration-banner="true"'),
       );
 
+      // 7 create-service fields + 2 service cards * 6 edit fields = 19 labels/fields.
+      assertSingleHeadingAndLabels(servicesMarkup, 19, "/dashboard/services");
+      // 5 nav links + 8 create-form controls + 2 cards * 8 controls + 3 header controls = 32 controls.
+      assertKeyboardControls(servicesMarkup, visualCss.text, {
+        subject: "/dashboard/services",
+        expectedCount: 32,
+      });
+    } finally {
+      const { eq } = require("drizzle-orm");
+      await db.delete(schema.services).where(eq(schema.services.id, legacy.id));
+    }
+  });
+
+  it("verifies /dashboard/settings business configuration, integration readiness, and maintenance sweep controls", async () => {
+    const settingsMarkup = await renderedMarkup({
+      path: DASHBOARD_SETTINGS_PATH,
+      render: () =>
+        React.createElement(OwnerSettingsRoute, {
+          onUpdateSettings: settingsActions.updateBusinessSettings,
+          onRunMaintenanceSweeps: settingsActions.runOwnerMaintenanceSweeps,
+        }),
+    });
+
+    // 21 labelled business configuration fields across Required and Optional sections.
+    assertSingleHeadingAndLabels(settingsMarkup, 21, "/dashboard/settings");
+    assertKeyboardControls(settingsMarkup, visualCss.text, {
+      subject: "/dashboard/settings",
+      expectedCount: 42,
+    });
+  });
+});
