@@ -342,3 +342,52 @@ describe("visual, contrast, heading, label, and keyboard accessibility across al
       })
       .returning();
 
+    const confirmedMarkup = await renderedMarkup({
+      path: dashboardBookingDetailHref(confirmed.id),
+      render: () =>
+        React.createElement(OwnerBookingDetailRoute, {
+          params: Promise.resolve({ id: confirmed.id }),
+          onCancel: bookingActions.cancelBooking,
+          onRetryRefund: bookingActions.retryBookingRefund,
+        }),
+    });
+    assertSingleHeadingAndLabels(
+      confirmedMarkup,
+      0,
+      "/dashboard/bookings/[id] confirmed",
+    );
+    assertKeyboardControls(confirmedMarkup, visualCss.text, {
+      subject: "/dashboard/bookings/[id] confirmed",
+      expectedCount: 16,
+    });
+
+    await db.update(schema.bookings).set({ status: "cancelled" });
+    await db
+      .update(schema.payments)
+      .set({ refundRequired: true, refundAttempt: 1 });
+
+    const refundRequiredMarkup = await renderedMarkup({
+      path: dashboardBookingDetailHref(confirmed.id),
+      render: () =>
+        React.createElement(OwnerBookingDetailRoute, {
+          params: Promise.resolve({ id: confirmed.id }),
+          onCancel: bookingActions.cancelBooking,
+          onRetryRefund: bookingActions.retryBookingRefund,
+        }),
+    });
+    assertSingleHeadingAndLabels(
+      refundRequiredMarkup,
+      0,
+      "/dashboard/bookings/[id] refund_required",
+    );
+    assertKeyboardControls(refundRequiredMarkup, visualCss.text, {
+      subject: "/dashboard/bookings/[id] refund_required",
+      expectedCount: 16,
+    });
+
+    await db.update(schema.payments).set({
+      status: "refunded",
+      refundRequired: false,
+      providerRefundId: `rfnd_${payment.id.slice(0, 8)}`,
+    });
+
