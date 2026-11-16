@@ -270,3 +270,75 @@ describe("visual, contrast, heading, label, and keyboard accessibility across al
       expectedCount: 20,
     });
 
+    const invalidQueryMarkup = await renderedMarkup({
+      path: `${DASHBOARD_PATH}?status=unknown`,
+      render: () =>
+        React.createElement(OwnerBookingsRoute, {
+          searchParams: Promise.resolve({ status: "unknown" }),
+          readOptions: { now: FIXED_NOW },
+        }),
+    });
+    assertSingleHeadingAndLabels(
+      invalidQueryMarkup,
+      3,
+      "/dashboard invalid query",
+    );
+    assertKeyboardControls(invalidQueryMarkup, visualCss.text, {
+      subject: "/dashboard invalid query",
+      expectedCount: 14,
+    });
+
+    signInAs("stranger");
+    const deniedMarkup = await renderedMarkup({
+      path: DASHBOARD_PATH,
+      render: () =>
+        React.createElement(OwnerBookingsRoute, {
+          searchParams: Promise.resolve({}),
+          readOptions: { now: FIXED_NOW },
+        }),
+    });
+    assertSingleHeadingAndLabels(deniedMarkup, 0, "/dashboard stranger denied");
+    assertKeyboardControls(deniedMarkup, visualCss.text, {
+      subject: "/dashboard stranger denied",
+      expectedCount: 1,
+    });
+
+    const notFoundMarkup = await renderedMarkup({
+      path: DASHBOARD_PATH,
+      render: () => React.createElement(DashboardNotFound),
+    });
+    assertSingleHeadingAndLabels(notFoundMarkup, 0, "/dashboard not-found");
+    assertKeyboardControls(notFoundMarkup, visualCss.text, {
+      subject: "/dashboard not-found",
+      expectedCount: 1,
+    });
+  });
+
+  it("verifies /dashboard/bookings/[id] across confirmed, refund-required, settled, not-found, and error states", async () => {
+    const [confirmed] = await db
+      .insert(schema.bookings)
+      .values({
+        serviceId: baseService.id,
+        startsAt: new Date("2027-08-13T04:00:00.000Z"),
+        endsAt: new Date("2027-08-13T05:00:00.000Z"),
+        status: "confirmed",
+        customerName: "Meera Joshi",
+        customerEmail: "meera@example.com",
+        customerPhone: "+919876500002",
+      })
+      .returning();
+
+    const [payment] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: confirmed.id,
+        provider: "razorpay",
+        providerOrderId: "order_a11y_detail",
+        providerPaymentId: "pay_a11y_detail",
+        amount: 120000,
+        currency: "INR",
+        status: "captured",
+        refundRequired: false,
+      })
+      .returning();
+
