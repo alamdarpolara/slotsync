@@ -201,3 +201,72 @@ describe("visual, contrast, heading, label, and keyboard accessibility across al
     });
   });
 
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+    await db.delete(schema.dateExceptions);
+    await db.delete(schema.weeklyHours);
+    await resetRateLimits();
+    signInAs("owner");
+  });
+
+  after(async () => {
+    await emptyEveryTable();
+    await close();
+  });
+
+  it("verifies dark and light WCAG AA contrast ratios for every token pair used in the owner dashboard", () => {
+    const textRatios = assertTextPairs(
+      visualCss.palettes,
+      DASHBOARD_TEXT_PAIRS,
+      "owner dashboard text pairs",
+    );
+    assert.equal(textRatios.length, DASHBOARD_TEXT_PAIRS.length * 2);
+
+    const nonTextRatios = assertNonTextPairs(
+      visualCss.palettes,
+      DASHBOARD_NON_TEXT_PAIRS,
+      "owner dashboard non-text pairs",
+    );
+    assert.equal(nonTextRatios.length, DASHBOARD_NON_TEXT_PAIRS.length * 2);
+  });
+
+  it("verifies /dashboard list, invalid-query, denial, and not-found states for keyboard focus, single h1, and label associations", async () => {
+    const [cancelled] = await db
+      .insert(schema.bookings)
+      .values({
+        serviceId: baseService.id,
+        startsAt: new Date("2027-08-12T04:00:00.000Z"),
+        endsAt: new Date("2027-08-12T05:00:00.000Z"),
+        status: "cancelled",
+        customerName: "Aarav Kulkarni",
+        customerEmail: "aarav@example.com",
+        customerPhone: "+919876500001",
+      })
+      .returning();
+
+    await db.insert(schema.payments).values({
+      bookingId: cancelled.id,
+      provider: "razorpay",
+      providerOrderId: "order_a11y_list",
+      providerPaymentId: "pay_a11y_list",
+      amount: 120000,
+      currency: "INR",
+      status: "captured",
+      refundRequired: true,
+    });
+
+    const listMarkup = await renderedMarkup({
+      path: DASHBOARD_PATH,
+      render: () =>
+        React.createElement(OwnerBookingsRoute, {
+          searchParams: Promise.resolve({}),
+          readOptions: { now: FIXED_NOW },
+        }),
+    });
+    assertSingleHeadingAndLabels(listMarkup, 3, "/dashboard list");
+    assertKeyboardControls(listMarkup, visualCss.text, {
+      subject: "/dashboard list",
+      expectedCount: 20,
+    });
+
