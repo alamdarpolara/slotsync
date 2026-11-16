@@ -457,3 +457,65 @@ describe("visual, contrast, heading, label, and keyboard accessibility across al
     await availabilityActions.addExceptionBlock({
       date: "2028-09-10",
       startsAt: "09:00",
+      endsAt: "13:00",
+    });
+    await availabilityActions.addExceptionBlock({
+      date: "2028-09-11",
+    });
+
+    const availabilityMarkup = await renderedMarkup({
+      path: DASHBOARD_AVAILABILITY_PATH,
+      render: () =>
+        React.createElement(OwnerAvailabilityRoute, {
+          onUpdateWeeklyHours: availabilityActions.updateWeeklyHours,
+          onAddExceptionBlock: availabilityActions.addExceptionBlock,
+          onRemoveExceptionBlock: availabilityActions.removeExceptionBlock,
+        }),
+    });
+
+    // 7 weekdays * 3 fields (open checkbox, opens, closes) + 4 add-exception fields = 25 labels/fields.
+    assertSingleHeadingAndLabels(
+      availabilityMarkup,
+      25,
+      "/dashboard/availability",
+    );
+    // 5 nav links + 22 weekly-hours controls + 5 add-exception controls + 2 remove buttons + 3 header controls = 37 controls.
+    assertKeyboardControls(availabilityMarkup, visualCss.text, {
+      subject: "/dashboard/availability",
+      expectedCount: 37,
+    });
+  });
+
+  it("verifies /dashboard/services create/edit/toggle forms and unformattable/off-grid warning banners", async () => {
+    const [legacy] = await db
+      .insert(schema.services)
+      .values({
+        name: "Unformattable Legacy",
+        description: "Legacy code",
+        durationMinutes: 45,
+        bufferMinutes: 0,
+        price: 3500,
+        currency: "ZZZ",
+        active: false,
+      })
+      .returning();
+
+    try {
+      const servicesMarkup = await renderedMarkup({
+        path: DASHBOARD_SERVICES_PATH,
+        render: () =>
+          React.createElement(OwnerServicesRoute, {
+            catalogueOptions: { onUnformattablePrices: () => {} },
+            onCreateService: serviceActions.createService,
+            onUpdateService: serviceActions.updateService,
+            onToggleServiceActive: serviceActions.toggleServiceActive,
+          }),
+      });
+
+      assert.ok(
+        servicesMarkup.includes('data-unformattable-price-banner="true"'),
+      );
+      assert.ok(
+        servicesMarkup.includes('data-off-grid-duration-banner="true"'),
+      );
+
