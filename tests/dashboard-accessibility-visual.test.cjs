@@ -138,3 +138,66 @@ const DASHBOARD_NON_TEXT_PAIRS = [
   },
 ];
 
+function assertSingleHeadingAndLabels(markup, expectedLabelCount, subject) {
+  assert.equal(tagsOf(markup, "h1").length, 1, `${subject}: single h1`);
+
+  const labels = tagsOf(markup, "label");
+  assert.equal(
+    labels.length,
+    expectedLabelCount,
+    `${subject}: expected ${expectedLabelCount} labels`,
+  );
+
+  const labelTargets = labels.map((tag) => {
+    const target = attributeOf(tag, "for");
+    assert.ok(target, `${subject}: label missing for attribute: ${tag}`);
+    return target;
+  });
+
+  const fieldControls = [
+    ...tagsOf(markup, "input").filter(
+      (tag) => attributeOf(tag, "type") !== "hidden",
+    ),
+    ...tagsOf(markup, "select"),
+    ...tagsOf(markup, "textarea"),
+  ];
+
+  assert.equal(
+    fieldControls.length,
+    expectedLabelCount,
+    `${subject}: non-hidden field count matches labels`,
+  );
+
+  const controlIds = fieldControls.map((tag) => {
+    const id = attributeOf(tag, "id");
+    assert.ok(id, `${subject}: field missing id attribute: ${tag}`);
+    return id;
+  });
+
+  assert.equal(
+    new Set(controlIds).size,
+    controlIds.length,
+    `${subject}: unique field ids`,
+  );
+  assert.deepEqual(
+    [...labelTargets].sort(),
+    [...controlIds].sort(),
+    `${subject}: every label for matches one field id`,
+  );
+}
+
+describe("visual, contrast, heading, label, and keyboard accessibility across all /dashboard routes", () => {
+  let baseService;
+
+  before(async () => {
+    await emptyEveryTable();
+    await seedBusiness(KOLKATA, 30);
+    baseService = await addService({
+      name: "Accessibility Consultation",
+      durationMinutes: 60,
+      bufferMinutes: 15,
+      price: 120000,
+      currency: "INR",
+    });
+  });
+
