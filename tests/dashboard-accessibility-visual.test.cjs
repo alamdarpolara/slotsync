@@ -67,3 +67,74 @@ const visualCss = builtCss(process.cwd());
 const KOLKATA = "Asia/Kolkata";
 const FIXED_NOW = new Date("2027-08-10T04:00:00.000Z");
 
+const DASHBOARD_TEXT_PAIRS = [
+  {
+    label: "page text",
+    foreground: "--foreground",
+    background: "--background",
+  },
+  {
+    label: "page muted text",
+    foreground: "--muted-foreground",
+    background: "--background",
+  },
+  {
+    label: "card text",
+    foreground: "--card-foreground",
+    background: "--card",
+  },
+  {
+    label: "card labels and headings",
+    foreground: "--foreground",
+    background: "--card",
+  },
+  {
+    label: "card helper text",
+    foreground: "--muted-foreground",
+    background: "--card",
+  },
+  {
+    label: "primary action button",
+    foreground: "--primary-foreground",
+    background: "--primary",
+  },
+  {
+    label: "secondary badge and button",
+    foreground: "--secondary-foreground",
+    background: "--secondary",
+  },
+  {
+    label: "destructive alert and error text on card",
+    foreground: "--destructive",
+    background: "--card",
+  },
+  {
+    label: "destructive badge and cancel button",
+    foreground: "--destructive-foreground",
+    background: "--destructive",
+  },
+];
+
+const DASHBOARD_NON_TEXT_PAIRS = [
+  {
+    label: "form control border on page",
+    foreground: "--input",
+    background: "--background",
+  },
+  {
+    label: "form control border on card",
+    foreground: "--input",
+    background: "--card",
+  },
+  {
+    label: "focus ring on page",
+    foreground: "--ring",
+    background: "--background",
+  },
+  {
+    label: "focus ring on card",
+    foreground: "--ring",
+    background: "--card",
+  },
+];
+
