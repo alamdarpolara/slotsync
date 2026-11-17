@@ -148,3 +148,76 @@ describe("owner booking detail page (/dashboard/bookings/[id])", () => {
       })
       .returning();
 
+    signInAs("signed-out");
+    await assert.rejects(() => renderDetail("not-a-uuid"), isSignInRedirect);
+    await assert.rejects(() => renderDetail(seeded.id), isSignInRedirect);
+
+    signInAs("stranger");
+    const strangerInvalid = await renderDetail("not-a-uuid");
+    assert.ok(strangerInvalid.includes("Not the owner"));
+
+    const strangerReal = await renderDetail(seeded.id);
+    assert.ok(strangerReal.includes("Not the owner"));
+    assert.ok(!strangerReal.includes("Private Client"));
+    assert.ok(!strangerReal.includes("private.client@example.com"));
+    assert.ok(!strangerReal.includes("+919899991111"));
+  });
+
+  it("triggers the segment not-found boundary for malformed or unknown booking IDs once owner auth succeeds", async () => {
+    await assert.rejects(() => renderDetail("not-a-uuid"), isNotFound);
+    await assert.rejects(() => renderDetail(ABSENT_ID), isNotFound);
+
+    const notFoundMarkup = await renderedMarkup({
+      path: `/dashboard/bookings/${ABSENT_ID}`,
+      render: () => React.createElement(BookingDetailNotFound),
+    });
+
+    assert.equal(tagsOf(notFoundMarkup, "h1").length, 1);
+    assert.ok(notFoundMarkup.includes("Booking not found"));
+    assert.ok(
+      tagsOf(notFoundMarkup, "a").some(
+        (tag) => attributeOf(tag, "href") === DASHBOARD_PATH,
+      ),
+    );
+  });
+
+  it("renders full customer PII on the detail view only, keeps hrefs and logs PII-free, and shows only eligible controls", async () => {
+    const logged = [];
+    const origLog = console.log;
+    const origInfo = console.info;
+    const origWarn = console.warn;
+    const origError = console.error;
+    const capture = (...args) => logged.push(args.map(String).join(" "));
+    console.log = capture;
+    console.info = capture;
+    console.warn = capture;
+    console.error = capture;
+
+    try {
+      // 2027-08-12 04:00 UTC -> 09:30–10:30 Asia/Kolkata.
+      const [booking] = await db
+        .insert(schema.bookings)
+        .values({
+          serviceId: service.id,
+          startsAt: new Date("2027-08-12T04:00:00.000Z"),
+          endsAt: new Date("2027-08-12T05:00:00.000Z"),
+          status: "confirmed",
+          customerName: "Rohan Deshmukh",
+          customerEmail: "rohan.deshmukh@example.com",
+          customerPhone: "+919812345678",
+        })
+        .returning();
+
+      await db.insert(schema.payments).values({
+        bookingId: booking.id,
+        provider: "razorpay",
+        providerOrderId: "order_detail_1",
+        providerPaymentId: "pay_detail_1",
+        amount: 150000,
+        currency: "INR",
+        status: "captured",
+        refundRequired: false,
+      });
+
+      const markup = await renderDetail(booking.id);
+
