@@ -368,3 +368,18 @@ describe("owner availability page (/dashboard/availability)", () => {
     assert.equal(removedOutcome.status, "ok");
     assert.equal(removedOutcome.data.removedId, addedClosure.data.block.id);
 
+    const afterRemovalMarkup = await renderAvailability();
+    assert.ok(!afterRemovalMarkup.includes('data-exception-closed="true"'));
+
+    // Unused AddExceptionForm import sanity check: renders cleanly in isolation too.
+    const formMarkup = await renderedMarkup({
+      path: DASHBOARD_AVAILABILITY_PATH,
+      render: () =>
+        React.createElement(AddExceptionForm, {
+          today: "2028-06-01",
+          onAddExceptionBlock: availabilityActions.addExceptionBlock,
+        }),
+    });
+    assert.ok(formMarkup.includes("exception-mode"));
+  });
+});
