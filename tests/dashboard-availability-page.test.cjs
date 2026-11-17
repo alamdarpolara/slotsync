@@ -237,3 +237,65 @@ describe("owner availability page (/dashboard/availability)", () => {
     );
     assert.equal(addedOne.status, "ok");
 
+    const blockTwoForm = new FormData();
+    blockTwoForm.set("date", splitDate);
+    blockTwoForm.set("mode", "hours");
+    blockTwoForm.set("startsAt", "14:00");
+    blockTwoForm.set("endsAt", "17:00");
+
+    const { result: addedTwo } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runAddExceptionBlockForm(
+          availabilityActions.addExceptionBlock,
+          null,
+          blockTwoForm,
+        ),
+    );
+    assert.equal(addedTwo.status, "ok");
+
+    // Overlapping block is refused on startsAt.
+    const overlapForm = new FormData();
+    overlapForm.set("date", splitDate);
+    overlapForm.set("mode", "hours");
+    overlapForm.set("startsAt", "11:30");
+    overlapForm.set("endsAt", "14:30");
+
+    const { result: overlapRefusal } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runAddExceptionBlockForm(
+          availabilityActions.addExceptionBlock,
+          null,
+          overlapForm,
+        ),
+    );
+    assert.equal(overlapRefusal.status, "invalid");
+    assert.equal(overlapRefusal.issues[0].path, "startsAt");
+    assert.equal(overlapRefusal.issues[0].code, "overlapping_block");
+
+    // Mark 2028-06-20 closed all day.
+    const closeForm = new FormData();
+    closeForm.set("date", closedDate);
+    closeForm.set("mode", "closed");
+
+    const { result: addedClosure } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runAddExceptionBlockForm(
+          availabilityActions.addExceptionBlock,
+          null,
+          closeForm,
+        ),
+    );
+    assert.equal(addedClosure.status, "ok");
+    assert.equal(addedClosure.data.block.startsAt, null);
+
+    // DST spring-forward missing local time (02:30) is refused; fall-back ambiguous local time (01:30) flags ambiguousLocalTime.
+    const springForwardDate = transitionIn("2028-03");
+    const missingTimeForm = new FormData();
+    missingTimeForm.set("date", springForwardDate);
+    missingTimeForm.set("mode", "hours");
+    missingTimeForm.set("startsAt", "02:30");
+    missingTimeForm.set("endsAt", "04:00");
+
