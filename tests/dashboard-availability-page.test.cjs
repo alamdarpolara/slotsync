@@ -166,3 +166,74 @@ describe("owner availability page (/dashboard/availability)", () => {
     assert.equal(savedWeek.data.length, 2);
     assert.deepEqual(revalidated, [OWNER_AREA_PATH]);
 
+    // PostgreSQL returns HH:MM:00; readOwnerAvailability normalizes back to 5-char HH:MM.
+    const snapshot = await readOwnerAvailability({
+      now: new Date("2027-06-01T12:00:00.000Z"),
+    });
+    assert.equal(snapshot.state, "ready");
+    assert.equal(snapshot.week[1].isOpen, true);
+    assert.equal(snapshot.week[1].opens, "09:00");
+    assert.equal(snapshot.week[1].closes, "17:00");
+    assert.equal(snapshot.week[0].isOpen, false);
+
+    const rerendered = await renderAvailability();
+    assert.ok(rerendered.includes('value="10:00"'));
+    assert.ok(rerendered.includes('value="16:00"'));
+    assert.ok(!rerendered.includes("10:00:00"));
+
+    // Invalid Monday closes <= opens surfaces humanized weekday path.
+    const invalidWeekForm = new FormData();
+    invalidWeekForm.set("weekday_1_open", "on");
+    invalidWeekForm.set("weekday_1_opens", "15:00");
+    invalidWeekForm.set("weekday_1_closes", "12:00");
+    const { result: refusedWeek } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runUpdateWeeklyHoursForm(
+          availabilityActions.updateWeeklyHours,
+          null,
+          invalidWeekForm,
+        ),
+    );
+    assert.equal(refusedWeek.status, "invalid");
+    assert.equal(refusedWeek.issues[0].path, "Monday");
+
+    const malformedTimeForm = new FormData();
+    malformedTimeForm.set("weekday_1_open", "on");
+    malformedTimeForm.set("weekday_1_opens", "9:00");
+    malformedTimeForm.set("weekday_1_closes", "17:00");
+    const { result: refusedTime } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runUpdateWeeklyHoursForm(
+          availabilityActions.updateWeeklyHours,
+          null,
+          malformedTimeForm,
+        ),
+    );
+    assert.equal(refusedTime.status, "invalid");
+    assert.equal(refusedTime.issues[0].path, "Monday opens");
+  });
+
+  it("manages split open exception blocks, full-day closures, DST missing/ambiguous notices, and removals", async () => {
+    const splitDate = "2028-06-15";
+    const closedDate = "2028-06-20";
+
+    // Add two split open blocks on 2028-06-15.
+    const blockOneForm = new FormData();
+    blockOneForm.set("date", splitDate);
+    blockOneForm.set("mode", "hours");
+    blockOneForm.set("startsAt", "09:00");
+    blockOneForm.set("endsAt", "12:00");
+
+    const { result: addedOne } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runAddExceptionBlockForm(
+          availabilityActions.addExceptionBlock,
+          null,
+          blockOneForm,
+        ),
+    );
+    assert.equal(addedOne.status, "ok");
+
