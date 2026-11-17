@@ -299,3 +299,72 @@ describe("owner availability page (/dashboard/availability)", () => {
     missingTimeForm.set("startsAt", "02:30");
     missingTimeForm.set("endsAt", "04:00");
 
+    const { result: missingTimeRefusal } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runAddExceptionBlockForm(
+          availabilityActions.addExceptionBlock,
+          null,
+          missingTimeForm,
+        ),
+    );
+    assert.equal(missingTimeRefusal.status, "invalid");
+    assert.equal(missingTimeRefusal.issues[0].code, "local_time_missing");
+
+    const fallBackDate = transitionIn("2028-11");
+    const ambiguousTimeForm = new FormData();
+    ambiguousTimeForm.set("date", fallBackDate);
+    ambiguousTimeForm.set("mode", "hours");
+    ambiguousTimeForm.set("startsAt", "01:30");
+    ambiguousTimeForm.set("endsAt", "03:00");
+
+    const { result: ambiguousSaved } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runAddExceptionBlockForm(
+          availabilityActions.addExceptionBlock,
+          null,
+          ambiguousTimeForm,
+        ),
+    );
+    assert.equal(ambiguousSaved.status, "ok");
+    assert.equal(ambiguousSaved.data.ambiguousLocalTime, true);
+
+    const bannerMarkup = await renderedMarkup({
+      path: DASHBOARD_AVAILABILITY_PATH,
+      render: () =>
+        React.createElement(ActionOutcomeBanner, {
+          outcome: ambiguousSaved,
+          describeSuccess: (added) => ({
+            tone: added.ambiguousLocalTime ? "warning" : "ok",
+            message: added.ambiguousLocalTime
+              ? "One of the entered times occurs twice during the daylight-saving fall-back transition, so the earlier occurrence was stored."
+              : "Saved.",
+          }),
+        }),
+    });
+    assert.ok(bannerMarkup.includes('data-action-outcome="warning"'));
+    assert.ok(bannerMarkup.includes("occurs twice"));
+
+    // Render full page and verify split blocks + closed badge + remove forms appear.
+    const withExceptionsMarkup = await renderAvailability();
+    assert.ok(withExceptionsMarkup.includes("09:00–12:00"));
+    assert.ok(withExceptionsMarkup.includes("14:00–17:00"));
+    assert.ok(withExceptionsMarkup.includes('data-exception-closed="true"'));
+    assert.equal(tagsOf(withExceptionsMarkup, "form").length, 6);
+
+    // Remove the closure via the rendered hidden input + runRemoveExceptionBlockForm.
+    const removeForm = new FormData();
+    removeForm.set("exceptionId", addedClosure.data.block.id);
+    const { result: removedOutcome } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runRemoveExceptionBlockForm(
+          availabilityActions.removeExceptionBlock,
+          null,
+          removeForm,
+        ),
+    );
+    assert.equal(removedOutcome.status, "ok");
+    assert.equal(removedOutcome.data.removedId, addedClosure.data.block.id);
+
