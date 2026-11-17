@@ -285,3 +285,69 @@ describe("owner booking detail page (/dashboard/bookings/[id])", () => {
     const [cancelHiddenId] = extractHiddenBookingIds(initialMarkup);
     assert.equal(cancelHiddenId, booking.id);
 
+    // Step 1: submit Cancel booking form while provider refund fails -> cancelled + refund_required.
+    const cancelFormData = new FormData();
+    cancelFormData.set("bookingId", cancelHiddenId);
+
+    await scriptedRazorpay(async ({ script }) => {
+      script.script("unavailable");
+      const { result: cancelOutcome } = await inActionScope(
+        { path: dashboardBookingDetailHref(booking.id) },
+        () =>
+          runCancelBookingForm(
+            bookingActions.cancelBooking,
+            null,
+            cancelFormData,
+          ),
+      );
+      assert.equal(cancelOutcome.status, "ok");
+      assert.equal(cancelOutcome.data.bookingStatus, "cancelled");
+      assert.equal(cancelOutcome.data.refund.status, "failed");
+    });
+    assert.deepEqual(revalidated, [OWNER_AREA_PATH]);
+
+    // Re-render: Cancel button is gone, Refund required badge + live Retry refund form are shown.
+    const refundRequiredMarkup = await renderDetail(booking.id);
+    assert.ok(refundRequiredMarkup.includes('data-refund-required="true"'));
+    assert.ok(!refundRequiredMarkup.includes("data-booking-cancel-form"));
+    assert.ok(refundRequiredMarkup.includes("data-booking-retry-refund-form"));
+    const [retryHiddenId] = extractHiddenBookingIds(refundRequiredMarkup);
+    assert.equal(retryHiddenId, booking.id);
+
+    // Step 2: submit Retry refund form when provider recovers -> refunded + zero action controls left.
+    clearRevalidated();
+    const retryFormData = new FormData();
+    retryFormData.set("bookingId", retryHiddenId);
+
+    await scriptedRazorpay(async () => {
+      const { result: retryOutcome } = await inActionScope(
+        { path: dashboardBookingDetailHref(booking.id) },
+        () =>
+          runRetryBookingRefundForm(
+            bookingActions.retryBookingRefund,
+            null,
+            retryFormData,
+          ),
+      );
+      assert.equal(retryOutcome.status, "ok");
+      assert.equal(retryOutcome.data.refund.status, "refunded");
+    });
+    assert.deepEqual(revalidated, [OWNER_AREA_PATH]);
+
+    const settledMarkup = await renderDetail(booking.id);
+    assert.ok(!settledMarkup.includes('data-refund-required="true"'));
+    assert.ok(!settledMarkup.includes("data-booking-cancel-form"));
+    assert.ok(!settledMarkup.includes("data-booking-retry-refund-form"));
+    assert.equal(tagsOf(settledMarkup, "form").length, 0);
+    assert.equal(
+      tagsOf(settledMarkup, "button").filter(
+        (tag) =>
+          !tag.includes("data-copy-button") &&
+          !tag.includes("data-shell-utility"),
+      ).length,
+      0,
+    );
+    assert.ok(settledMarkup.includes("Refunded"));
+    assert.ok(settledMarkup.includes("rfnd_"));
+  });
+});
