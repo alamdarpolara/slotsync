@@ -221,3 +221,67 @@ describe("owner booking detail page (/dashboard/bookings/[id])", () => {
 
       const markup = await renderDetail(booking.id);
 
+      assert.equal(tagsOf(markup, "h1").length, 1);
+      assert.ok(markup.includes("Deep Tissue Session"));
+      assert.ok(markup.includes("09:30–10:30"));
+      assert.ok(markup.includes("Asia/Kolkata"));
+
+      // Full customer PII appears in the authenticated owner detail markup.
+      assert.ok(markup.includes("Rohan Deshmukh"));
+      assert.ok(markup.includes("rohan.deshmukh@example.com"));
+      assert.ok(markup.includes("+919812345678"));
+
+      // Zero PII in any anchor href and zero PII in console output.
+      for (const anchorTag of tagsOf(markup, "a")) {
+        const href = attributeOf(anchorTag, "href") ?? "";
+        assert.ok(!href.includes("Rohan"));
+        assert.ok(!href.includes("rohan.deshmukh@example.com"));
+        assert.ok(!href.includes("+919812345678"));
+      }
+      const combinedLogs = logged.join("\n");
+      assert.ok(!combinedLogs.includes("Rohan Deshmukh"));
+      assert.ok(!combinedLogs.includes("rohan.deshmukh@example.com"));
+      assert.ok(!combinedLogs.includes("+919812345678"));
+
+      // Confirmed booking with no refund required: live Cancel form only, zero Retry Refund form.
+      assert.ok(markup.includes("data-booking-cancel-form"));
+      assert.ok(!markup.includes("data-booking-retry-refund-form"));
+      assert.ok(!markup.includes('data-refund-required="true"'));
+      assert.deepEqual(extractHiddenBookingIds(markup), [booking.id]);
+    } finally {
+      console.log = origLog;
+      console.info = origInfo;
+      console.warn = origWarn;
+      console.error = origError;
+    }
+  });
+
+  it("wires live Cancel booking and Retry refund forms to server actions and leaves zero dead controls once settled", async () => {
+    const [booking] = await db
+      .insert(schema.bookings)
+      .values({
+        serviceId: service.id,
+        startsAt: new Date("2027-08-14T06:00:00.000Z"),
+        endsAt: new Date("2027-08-14T07:00:00.000Z"),
+        status: "confirmed",
+        customerName: "Sana Sheikh",
+        customerEmail: "sana.sheikh@example.com",
+        customerPhone: "+919800001234",
+      })
+      .returning();
+
+    await db.insert(schema.payments).values({
+      bookingId: booking.id,
+      provider: "razorpay",
+      providerOrderId: "order_detail_live",
+      providerPaymentId: "pay_detail_live",
+      amount: 150000,
+      currency: "INR",
+      status: "captured",
+      refundRequired: false,
+    });
+
+    const initialMarkup = await renderDetail(booking.id);
+    const [cancelHiddenId] = extractHiddenBookingIds(initialMarkup);
+    assert.equal(cancelHiddenId, booking.id);
+
