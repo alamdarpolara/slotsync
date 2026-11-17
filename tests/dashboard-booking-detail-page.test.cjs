@@ -80,3 +80,71 @@ async function scriptedRazorpay(run) {
     globalThis.fetch = original;
   }
 }
+
+async function renderDetail(id) {
+  const path =
+    typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)
+      ? dashboardBookingDetailHref(id)
+      : `/dashboard/bookings/${encodeURIComponent(String(id))}`;
+
+  return renderedMarkup({
+    path,
+    render: () =>
+      React.createElement(OwnerBookingDetailRoute, {
+        params: Promise.resolve({ id: String(id) }),
+        onCancel: bookingActions.cancelBooking,
+        onRetryRefund: bookingActions.retryBookingRefund,
+      }),
+  });
+}
+
+function extractHiddenBookingIds(markup) {
+  return tagsOf(markup, "input")
+    .filter(
+      (tag) =>
+        attributeOf(tag, "type") === "hidden" &&
+        attributeOf(tag, "name") === "bookingId",
+    )
+    .map((tag) => attributeOf(tag, "value"));
+}
+
+describe("owner booking detail page (/dashboard/bookings/[id])", () => {
+  before(async () => {
+    await emptyEveryTable();
+    await seedBusiness(KOLKATA, 30);
+    service = await addService({
+      name: "Deep Tissue Session",
+      durationMinutes: 60,
+      bufferMinutes: 15,
+      price: 150000,
+      currency: "INR",
+    });
+  });
+
+  beforeEach(async () => {
+    await db.delete(schema.payments);
+    await db.delete(schema.bookings);
+    await resetRateLimits();
+    clearRevalidated();
+    signInAs("owner");
+  });
+
+  after(async () => {
+    await emptyEveryTable();
+    await close();
+  });
+
+  it("enforces requireOwner() before UUID parsing or booking lookup so signed-out and stranger callers learn nothing", async () => {
+    const [seeded] = await db
+      .insert(schema.bookings)
+      .values({
+        serviceId: service.id,
+        startsAt: new Date("2027-08-12T04:00:00.000Z"),
+        endsAt: new Date("2027-08-12T05:00:00.000Z"),
+        status: "confirmed",
+        customerName: "Private Client",
+        customerEmail: "private.client@example.com",
+        customerPhone: "+919899991111",
+      })
+      .returning();
+
