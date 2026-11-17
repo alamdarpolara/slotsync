@@ -99,3 +99,70 @@ async function renderAvailability() {
   });
 }
 
+describe("owner availability page (/dashboard/availability)", () => {
+  before(async () => {
+    await emptyEveryTable();
+    await seedBusiness(NEW_YORK, 30);
+  });
+
+  beforeEach(async () => {
+    await db.delete(schema.dateExceptions);
+    await db.delete(schema.weeklyHours);
+    await resetRateLimits();
+    clearRevalidated();
+    signInAs("owner");
+  });
+
+  after(async () => {
+    await emptyEveryTable();
+    await close();
+  });
+
+  it("gates /dashboard/availability behind requireOwner() for signed-out and stranger sessions", async () => {
+    signInAs("signed-out");
+    await assert.rejects(() => renderAvailability(), isSignInRedirect);
+
+    signInAs("stranger");
+    const deniedMarkup = await renderAvailability();
+    assert.ok(deniedMarkup.includes("Not the owner"));
+    assert.ok(!deniedMarkup.includes("data-weekly-hours-form"));
+  });
+
+  it("renders all seven weekdays with normalized HH:MM values, saves weekly hours, and surfaces humanized validation errors", async () => {
+    const initialMarkup = await renderAvailability();
+    assert.equal(tagsOf(initialMarkup, "h1").length, 1);
+    assert.ok(initialMarkup.includes("data-weekly-hours-form"));
+    assert.ok(initialMarkup.includes("data-add-exception-form"));
+    assert.equal(tagsOf(initialMarkup, "label").length >= 25, true);
+
+    const activeAvailabilityNav = tagsOf(initialMarkup, "a").find(
+      (tag) => attributeOf(tag, "href") === DASHBOARD_AVAILABILITY_PATH,
+    );
+    assert.equal(attributeOf(activeAvailabilityNav, "aria-current"), "page");
+
+    // Save Monday (09:00–17:00) and Wednesday (10:00–16:00), leaving other weekdays closed.
+    const validWeekForm = new FormData();
+    validWeekForm.set("weekday_1_open", "on");
+    validWeekForm.set("weekday_1_opens", "09:00");
+    validWeekForm.set("weekday_1_closes", "17:00");
+    validWeekForm.set("weekday_3_open", "on");
+    validWeekForm.set("weekday_3_opens", "10:00");
+    validWeekForm.set("weekday_3_closes", "16:00");
+    for (const closedDay of [0, 2, 4, 5, 6]) {
+      validWeekForm.set(`weekday_${closedDay}_opens`, "09:00");
+      validWeekForm.set(`weekday_${closedDay}_closes`, "17:00");
+    }
+
+    const { result: savedWeek } = await inActionScope(
+      { path: DASHBOARD_AVAILABILITY_PATH },
+      () =>
+        runUpdateWeeklyHoursForm(
+          availabilityActions.updateWeeklyHours,
+          null,
+          validWeekForm,
+        ),
+    );
+    assert.equal(savedWeek.status, "ok");
+    assert.equal(savedWeek.data.length, 2);
+    assert.deepEqual(revalidated, [OWNER_AREA_PATH]);
+
