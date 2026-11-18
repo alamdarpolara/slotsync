@@ -225,3 +225,34 @@ describe("owner catalogue page (/dashboard/services)", () => {
       storedPrices: ["ZZZ 5000"],
     });
 
+    assert.ok(warningMarkup.includes('data-unformattable-price-banner="true"'));
+    assert.ok(warningMarkup.includes("ZZZ 5000"));
+    assert.ok(warningMarkup.includes('data-off-grid-duration-banner="true"'));
+    assert.ok(warningMarkup.includes("45 minutes"));
+
+    // Owner updates the service to a valid ISO currency and 60-minute grid duration.
+    const fixForm = new FormData();
+    fixForm.set("id", legacyRow.id);
+    fixForm.set("name", "Legacy Imported Session");
+    fixForm.set("description", "Corrected currency and grid duration");
+    fixForm.set("durationMinutes", "60");
+    fixForm.set("bufferMinutes", "0");
+    fixForm.set("price", "5000");
+    fixForm.set("currency", "USD");
+
+    const { result: fixed } = await inActionScope(
+      { path: DASHBOARD_SERVICES_PATH },
+      () => runUpdateServiceForm(serviceActions.updateService, null, fixForm),
+    );
+    assert.equal(fixed.status, "ok");
+
+    const fixedFindings = [];
+    const cleanMarkup = await renderServices({
+      onUnformattablePrices: (finding) => fixedFindings.push(finding),
+    });
+    assert.equal(fixedFindings.length, 0);
+    assert.ok(!cleanMarkup.includes('data-unformattable-price-banner="true"'));
+    assert.ok(!cleanMarkup.includes('data-off-grid-duration-banner="true"'));
+    assert.ok(cleanMarkup.includes("$50.00"));
+  });
+});
