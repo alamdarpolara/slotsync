@@ -291,3 +291,76 @@ describe("Responsive admin console, 20-field studio settings & temporary closure
       scheduledAt: new Date("2027-08-16T02:30:00.000Z"),
       status: "pending",
     });
+
+    const fakeEmail = createFakeEmailProvider();
+    const fakeWhatsApp = createFakeWhatsAppProvider();
+    const summary = await sendDueReminders({
+      now: FIXED_NOW,
+      providers: {
+        email: fakeEmail.provider,
+        whatsapp: fakeWhatsApp.provider,
+      },
+    });
+    assert.equal(summary.attempted, 0);
+    assert.equal(fakeEmail.sent.length, 0);
+
+    // Activate Global Temporary Studio Closure and verify readSlots() & holdSlot() refuse new slots!
+    await settingsActions.updateBusinessSettings({
+      businessName: "Atelier Horizon Global",
+      timezone: KOLKATA,
+      paymentRegion: "india",
+      slotIntervalMinutes: 30,
+      holdMinutes: 20,
+      studioClosed: true,
+      studioClosureMessage: "Closed this week for studio remodel.",
+    });
+
+    const slotsWhileClosed = await readSlots(
+      { serviceId: primaryService.id, date: "2027-08-18" },
+      { now: FIXED_NOW },
+    );
+    assert.equal(slotsWhileClosed.ok, true);
+    assert.equal(slotsWhileClosed.data.empty, "closed_date");
+    assert.equal(slotsWhileClosed.data.slots.length, 0);
+
+    const holdWhileClosed = await holdSlot(
+      {
+        serviceId: primaryService.id,
+        date: "2027-08-18",
+        startsAt: time.localToUtc(KOLKATA, "2027-08-18", "11:00").instant,
+        holdToken: "00000000-0000-4000-8000-000000000999",
+      },
+      { now: FIXED_NOW },
+    );
+    assert.equal(holdWhileClosed.status, "refused");
+    assert.equal(holdWhileClosed.reason, "slot_not_offered");
+
+    const settingsMarkup = await renderedMarkup({
+      path: DASHBOARD_SETTINGS_PATH,
+      render: () =>
+        React.createElement(OwnerSettingsRoute, {
+          onUpdateSettings: settingsActions.updateBusinessSettings,
+          onRunMaintenanceSweeps: settingsActions.runOwnerMaintenanceSweeps,
+        }),
+    });
+    assert.ok(settingsMarkup.includes('data-settings-posture="true"'));
+    assert.ok(settingsMarkup.includes('data-studio-closure-section="true"'));
+    assert.ok(settingsMarkup.includes('data-settings-category-nav="true"'));
+    assert.ok(settingsMarkup.includes("Temporarily closed"));
+  });
+
+  it("removes all charts from /book and /sign-in and renders the GitHub-style green-dot 14d/30d session & booking calendar", async () => {
+    // 1. Source invariant: zero Recharts / chart imports anywhere on public /book or /sign-in!
+    const publicFiles = [
+      ...sourcesUnder(path.join(ROOT, "src/app/book")),
+      ...sourcesUnder(path.join(ROOT, "src/components/book")),
+      ...sourcesUnder(path.join(ROOT, "src/app/sign-in")),
+    ];
+    for (const file of publicFiles) {
+      const src = readSource(file);
+      assert.ok(
+        !src.includes("recharts"),
+        `${repoRelative(file)} must not import recharts on public booking or sign-in pages`,
+      );
+    }
+
