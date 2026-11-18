@@ -93,3 +93,69 @@ describe("owner catalogue page (/dashboard/services)", () => {
     );
     assert.equal(attributeOf(activeServicesNav, "aria-current"), "page");
 
+    // Validation refusals: off-grid duration, float minor units, and unknown currency.
+    const invalidForm = new FormData();
+    invalidForm.set("name", "Bad Service");
+    invalidForm.set("durationMinutes", "45");
+    invalidForm.set("bufferMinutes", "0");
+    invalidForm.set("price", "199.5");
+    invalidForm.set("currency", "ZZZ");
+    invalidForm.set("active", "on");
+
+    const { result: invalidCreate } = await inActionScope(
+      { path: DASHBOARD_SERVICES_PATH },
+      () =>
+        runCreateServiceForm(serviceActions.createService, null, invalidForm),
+    );
+    assert.equal(invalidCreate.status, "invalid");
+    const issuePaths = invalidCreate.issues.map((issue) => issue.path);
+    assert.ok(issuePaths.includes("price"));
+    assert.ok(issuePaths.includes("currency"));
+
+    // Off-grid duration when price and currency are valid is refused by createServiceSchemaForInterval.
+    const offGridForm = new FormData();
+    offGridForm.set("name", "Off Grid");
+    offGridForm.set("durationMinutes", "45");
+    offGridForm.set("bufferMinutes", "0");
+    offGridForm.set("price", "4000");
+    offGridForm.set("currency", "USD");
+    offGridForm.set("active", "on");
+
+    const { result: offGridCreate } = await inActionScope(
+      { path: DASHBOARD_SERVICES_PATH },
+      () =>
+        runCreateServiceForm(serviceActions.createService, null, offGridForm),
+    );
+    assert.equal(offGridCreate.status, "invalid");
+    assert.equal(offGridCreate.issues[0].path, "durationMinutes");
+
+    // Valid create.
+    const createForm = new FormData();
+    createForm.set("name", "Sports Massage");
+    createForm.set("description", "Targeted recovery work");
+    createForm.set("durationMinutes", "60");
+    createForm.set("bufferMinutes", "15");
+    createForm.set("price", "8500");
+    createForm.set("currency", "usd");
+    createForm.set("active", "on");
+
+    const { result: created } = await inActionScope(
+      { path: DASHBOARD_SERVICES_PATH },
+      () =>
+        runCreateServiceForm(serviceActions.createService, null, createForm),
+    );
+    assert.equal(created.status, "ok");
+    assert.equal(created.data.currency, "USD");
+    assert.deepEqual(revalidated, [OWNER_AREA_PATH]);
+
+    // Update name and price.
+    clearRevalidated();
+    const updateForm = new FormData();
+    updateForm.set("id", created.data.id);
+    updateForm.set("name", "Sports Massage Plus");
+    updateForm.set("description", "Extended recovery work");
+    updateForm.set("durationMinutes", "90");
+    updateForm.set("bufferMinutes", "15");
+    updateForm.set("price", "11000");
+    updateForm.set("currency", "USD");
+
