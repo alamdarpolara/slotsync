@@ -157,3 +157,63 @@ describe("the /dashboard owner bookings page", () => {
       console.log = origLog;
     }
 
+    // One h1, three owner nav links, and three labelled filter controls.
+    assert.equal(tagsOf(markup, "h1").length, 1);
+    assert.ok(markup.includes(">Bookings</h1>"));
+    assert.equal(tagsOf(markup, "label").length, 3);
+
+    const anchors = tagsOf(markup, "a");
+    const hrefs = anchors.map((tag) => attributeOf(tag, "href"));
+
+    assert.ok(hrefs.includes("/dashboard"));
+    assert.ok(hrefs.includes("/dashboard/availability"));
+    assert.ok(hrefs.includes("/dashboard/services"));
+    assert.ok(hrefs.includes(`/dashboard/bookings/${confirmed.id}`));
+    assert.ok(hrefs.includes(`/dashboard/bookings/${refundDue.id}`));
+
+    // Match count, local Asia/Kolkata times (05:00Z -> 10:30 IST, 07:00Z -> 12:30 IST), and refund badge.
+    assert.ok(markup.includes("Showing 1–2 of 2 matching bookings"));
+    assert.ok(markup.includes("10:30–11:30"));
+    assert.ok(markup.includes("12:30–13:30"));
+    assert.ok(markup.includes('data-refund-required="true"'));
+    assert.ok(markup.includes("Refund required"));
+
+    // Customer name appears on list rows; customer email and phone NEVER appear in list HTML, URLs, or logs.
+    assert.ok(markup.includes("Meera Nair"));
+    assert.ok(markup.includes("Kabir Das"));
+    assert.ok(!markup.includes("meera.secret@example.com"));
+    assert.ok(!markup.includes("kabir.secret@example.com"));
+    assert.ok(!markup.includes("+919877776666"));
+    assert.ok(!markup.includes("+919855554444"));
+
+    const joinedLogs = logs.join("\n");
+    assert.ok(!joinedLogs.includes("Meera"));
+    assert.ok(!joinedLogs.includes("meera.secret@example.com"));
+    assert.ok(!joinedLogs.includes("+919877776666"));
+  });
+
+  it("renders non-PII pagination links across fifty-row pages and rejects PII query parameters", async () => {
+    await seedBusiness("Asia/Kolkata", 30);
+    const service = await addService({
+      name: "Quick Trim",
+      durationMinutes: 30,
+      price: 30000,
+      currency: "INR",
+    });
+
+    const baseMs = Date.parse("2026-11-29T04:00:00.000Z");
+    for (let index = 0; index < 55; index += 1) {
+      const startsAt = new Date(baseMs + index * 3_600_000);
+      await addBooking({
+        serviceId: service.id,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 1_800_000),
+      });
+    }
+
+    const pageOne = await renderList({
+      from: "2026-11-28",
+      to: "2026-12-12",
+      status: "confirmed",
+    });
+
