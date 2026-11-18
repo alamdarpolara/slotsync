@@ -364,3 +364,55 @@ describe("Responsive admin console, 20-field studio settings & temporary closure
       );
     }
 
+    // Seed 2 confirmed bookings inside the 30-day window so booking counts appear on the green-dot calendar.
+    await addBooking({
+      serviceId: primaryService.id,
+      startsAt: time.localToUtc(KOLKATA, "2027-08-16", "14:00").instant,
+      endsAt: time.localToUtc(KOLKATA, "2027-08-16", "15:00").instant,
+      status: "confirmed",
+      customer: {
+        name: "Aarav Patel",
+        email: "aarav@example.com",
+        phone: "+919876501234",
+      },
+    });
+    await addBooking({
+      serviceId: secondaryService.id,
+      startsAt: time.localToUtc(KOLKATA, "2027-08-18", "15:00").instant,
+      endsAt: time.localToUtc(KOLKATA, "2027-08-18", "15:30").instant,
+      status: "confirmed",
+      customer: {
+        name: "Diya Shah",
+        email: "diya@example.com",
+        phone: "+919876505678",
+      },
+    });
+
+    await settingsActions.updateBusinessSettings({
+      businessName: "Atelier Horizon",
+      businessTagline: "Bespoke sessions with live slot intelligence",
+      contactEmail: "hello@atelier.example",
+      contactPhone: "+91 79 5555 0100",
+      studioLocationText: "CG Road Studio, Ahmedabad",
+      bookingBannerText: "Monsoon studio hours now open through September.",
+      studioClosed: false,
+      studioClosureMessage: "",
+      timezone: KOLKATA,
+      paymentRegion: "india",
+      defaultClockFormat: "12h",
+      slotIntervalMinutes: 30,
+      holdMinutes: 15,
+      minBookingNoticeMinutes: 60,
+      maxBookingHorizonDays: 45,
+      showBookingInsights: true,
+      showVisitorTimezoneToggle: true,
+      cancellationPolicyText: "Free reschedule or refund up to 24h before.",
+    });
+
+    const targetDate = "2027-08-16";
+    const pageRead = await readBookingPage({
+      status: "usable",
+      query: { service: primaryService.id, date: targetDate },
+    });
+    assert.equal(pageRead.state, "slots");
+
