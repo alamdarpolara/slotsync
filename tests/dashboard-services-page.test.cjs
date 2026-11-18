@@ -159,3 +159,69 @@ describe("owner catalogue page (/dashboard/services)", () => {
     updateForm.set("price", "11000");
     updateForm.set("currency", "USD");
 
+    const { result: updated } = await inActionScope(
+      { path: DASHBOARD_SERVICES_PATH },
+      () =>
+        runUpdateServiceForm(serviceActions.updateService, null, updateForm),
+    );
+    assert.equal(updated.status, "ok");
+    assert.equal(updated.data.name, "Sports Massage Plus");
+    assert.equal(updated.data.durationMinutes, 90);
+    assert.equal(updated.data.price, 11000);
+    assert.deepEqual(revalidated, [OWNER_AREA_PATH]);
+
+    // Retire via toggleServiceActive -> hidden from public listBookableServices(), still visible to owner.
+    clearRevalidated();
+    const retireForm = new FormData();
+    retireForm.set("id", created.data.id);
+    retireForm.set("active", "false");
+
+    const { result: retired } = await inActionScope(
+      { path: DASHBOARD_SERVICES_PATH },
+      () =>
+        runToggleServiceActiveForm(
+          serviceActions.toggleServiceActive,
+          null,
+          retireForm,
+        ),
+    );
+    assert.equal(retired.status, "ok");
+    assert.equal(retired.data.active, false);
+    assert.equal((await catalogueService.listBookableServices()).length, 0);
+
+    const retiredMarkup = await renderServices();
+    assert.ok(retiredMarkup.includes("Sports Massage Plus"));
+    assert.ok(retiredMarkup.includes("Retired"));
+    assert.ok(retiredMarkup.includes("Activate service"));
+    assert.ok(
+      !retiredMarkup.includes('data-unformattable-price-banner="true"'),
+    );
+    assert.ok(!retiredMarkup.includes('data-off-grid-duration-banner="true"'));
+  });
+
+  it("renders visible per-service warning banners for stored unformattable currencies and off-grid durations, and clears them once corrected", async () => {
+    const [legacyRow] = await db
+      .insert(schema.services)
+      .values({
+        name: "Legacy Imported Session",
+        description: "Imported with non-ISO currency and 45-minute length",
+        durationMinutes: 45,
+        bufferMinutes: 0,
+        price: 5000,
+        currency: "ZZZ",
+        active: true,
+      })
+      .returning();
+
+    const findings = [];
+    const warningMarkup = await renderServices({
+      onUnformattablePrices: (finding) => findings.push(finding),
+    });
+
+    assert.equal(findings.length, 1);
+    assert.deepEqual(findings[0], {
+      codes: ["ZZZ"],
+      serviceCount: 1,
+      storedPrices: ["ZZZ 5000"],
+    });
+
