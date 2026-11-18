@@ -217,3 +217,29 @@ describe("the /dashboard owner bookings page", () => {
       status: "confirmed",
     });
 
+    assert.ok(pageOne.includes("Showing 1–50 of 55 matching bookings"));
+    assert.ok(pageOne.includes("Next page"));
+    assert.ok(!pageOne.includes("Previous page"));
+    assert.ok(
+      pageOne.includes(
+        "/dashboard?from=2026-11-28&amp;to=2026-12-12&amp;status=confirmed&amp;page=2",
+      ),
+    );
+
+    const pageTwo = await renderList({
+      from: "2026-11-28",
+      to: "2026-12-12",
+      status: "confirmed",
+      page: "2",
+    });
+
+    assert.ok(pageTwo.includes("Showing 51–55 of 55 matching bookings"));
+    assert.ok(pageTwo.includes("Previous page"));
+    assert.ok(!pageTwo.includes("Next page"));
+
+    const rejectedPii = await renderList({ email: "leak@example.com" });
+
+    assert.ok(rejectedPii.includes("Invalid booking filter"));
+    assert.ok(!rejectedPii.includes("leak@example.com"));
+  });
+});
