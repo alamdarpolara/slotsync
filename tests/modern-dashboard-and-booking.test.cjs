@@ -218,3 +218,76 @@ describe("Responsive admin console, 20-field studio settings & temporary closure
     formData.set("minBookingNoticeMinutes", "120");
     formData.set("maxBookingHorizonDays", "60");
     formData.set("showBookingInsights", "true");
+    formData.set("showVisitorTimezoneToggle", "true");
+    // Leave studioClosed, emailRemindersEnabled, and whatsappRemindersEnabled unchecked -> false!
+    formData.set(
+      "cancellationPolicyText",
+      "Cancel at least 24 hours ahead for a full automatic refund.",
+    );
+
+    const saved = await runUpdateBusinessSettingsForm(
+      settingsActions.updateBusinessSettings,
+      null,
+      formData,
+    );
+    assert.equal(saved.status, "ok");
+    assert.equal(saved.data.businessName, "Atelier Horizon Global");
+    assert.equal(
+      saved.data.studioLocationText,
+      "Suite 402, Navrangpura Design District, Ahmedabad",
+    );
+    assert.equal(
+      saved.data.bookingBannerText,
+      "Arrive 10 minutes early for complimentary espresso.",
+    );
+    assert.equal(saved.data.studioClosed, false);
+    assert.equal(saved.data.defaultClockFormat, "12h");
+    assert.equal(saved.data.minBookingNoticeMinutes, 120);
+    assert.equal(saved.data.maxBookingHorizonDays, 60);
+    assert.equal(saved.data.emailRemindersEnabled, false);
+    assert.equal(saved.data.whatsappRemindersEnabled, false);
+
+    // At 09:00 IST with 120m notice, slots before 11:00 IST must be withheld while 11:00+ remain open.
+    const slotsOnToday = await readSlots(
+      { serviceId: primaryService.id, date: "2027-08-16" },
+      { now: FIXED_NOW },
+    );
+    assert.equal(slotsOnToday.ok, true);
+    assert.equal(slotsOnToday.data.empty, null);
+    const localStarts = slotsOnToday.data.slots.map(
+      (s) => time.utcToLocal(KOLKATA, s.startsAt).time,
+    );
+    assert.ok(!localStarts.includes("09:00"));
+    assert.ok(!localStarts.includes("10:30"));
+    assert.ok(localStarts.includes("11:00"));
+
+    // Verify confirmed booking .ics export carries the configured studio LOCATION.
+    const apptStart = time.localToUtc(KOLKATA, "2027-08-17", "08:00").instant;
+    const apptEnd = time.localToUtc(KOLKATA, "2027-08-17", "09:00").instant;
+    const confirmedBooking = await addBooking({
+      serviceId: primaryService.id,
+      startsAt: apptStart,
+      endsAt: apptEnd,
+      status: "confirmed",
+      customer: {
+        name: "Neha Verma",
+        email: "neha@example.com",
+        phone: "+919811223344",
+      },
+    });
+    const icsExport = await exportSingleBookingIcs(confirmedBooking.id, {
+      now: FIXED_NOW,
+    });
+    assert.equal(icsExport.state, "ready");
+    assert.match(
+      icsExport.content,
+      /LOCATION:Suite 402\\, Navrangpura Design District\\, Ahmedabad/,
+    );
+
+    // Verify disabled reminder channels withhold due reminder dispatch cleanly.
+    await db.insert(schema.reminders).values({
+      bookingId: confirmedBooking.id,
+      type: "email",
+      scheduledAt: new Date("2027-08-16T02:30:00.000Z"),
+      status: "pending",
+    });
