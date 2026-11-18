@@ -150,3 +150,71 @@ describe("Responsive admin console, 20-field studio settings & temporary closure
         }),
     });
 
+    assert.ok(dashboardMarkup.includes('data-dashboard-fullscreen="true"'));
+    assert.ok(dashboardMarkup.includes('data-admin-header="true"'));
+    assert.ok(
+      dashboardMarkup.includes('aria-label="Owner dashboard sections"'),
+    );
+    assert.ok(dashboardMarkup.includes('data-today-agenda="true"'));
+    assert.ok(dashboardMarkup.includes('data-analytics-charts="true"'));
+    assert.ok(dashboardMarkup.includes('data-peak-heatmap="true"'));
+    assert.match(dashboardMarkup, /1(?:<!-- -->)? confirmed today/);
+    assert.ok(dashboardMarkup.includes("Rohan Mehta"));
+    assert.ok(!dashboardMarkup.includes("rohan.secret@example.com"));
+    assert.ok(!dashboardMarkup.includes("+919900112233"));
+    assert.ok(!dashboardMarkup.includes('style="'));
+
+    // Add an all-day studio closure exception and verify readable destructive badge rendering.
+    const closedResult = await availabilityActions.addExceptionBlock({
+      date: "2027-08-20",
+      isClosed: true,
+    });
+    assert.equal(closedResult.status, "ok");
+
+    const availabilityMarkup = await renderedMarkup({
+      path: DASHBOARD_AVAILABILITY_PATH,
+      render: () =>
+        React.createElement(OwnerAvailabilityRoute, {
+          onUpdateWeeklyHours: availabilityActions.updateWeeklyHours,
+          onAddExceptionBlock: availabilityActions.addExceptionBlock,
+          onRemoveExceptionBlock: availabilityActions.removeExceptionBlock,
+        }),
+    });
+
+    assert.ok(
+      availabilityMarkup.includes('data-availability-capacity-chart="true"'),
+    );
+    assert.ok(availabilityMarkup.includes("Studio closed all day"));
+    assert.ok(!availabilityMarkup.includes('style="'));
+  });
+
+  it("saves all 20 studio settings via BusinessSettingsForm and enforces temporary studio closure, .ics LOCATION, lead-time notice, and reminder toggles", async () => {
+    const formData = new FormData();
+    formData.set("_settingsFormMode", "full");
+    formData.set("businessName", "Atelier Horizon Global");
+    formData.set(
+      "businessTagline",
+      "Precision scheduling & private consultations",
+    );
+    formData.set("contactEmail", "concierge@atelier.example");
+    formData.set("contactPhone", "+91 79 4000 1200");
+    formData.set(
+      "studioLocationText",
+      "Suite 402, Navrangpura Design District, Ahmedabad",
+    );
+    formData.set(
+      "bookingBannerText",
+      "Arrive 10 minutes early for complimentary espresso.",
+    );
+    formData.set(
+      "studioClosureMessage",
+      "Studio paused for annual acoustic calibration.",
+    );
+    formData.set("timezone", KOLKATA);
+    formData.set("paymentRegion", "india");
+    formData.set("defaultClockFormat", "12h");
+    formData.set("slotIntervalMinutes", "30");
+    formData.set("holdMinutes", "20");
+    formData.set("minBookingNoticeMinutes", "120");
+    formData.set("maxBookingHorizonDays", "60");
+    formData.set("showBookingInsights", "true");
