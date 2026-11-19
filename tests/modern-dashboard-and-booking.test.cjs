@@ -556,3 +556,67 @@ describe("Responsive admin console, 20-field studio settings & temporary closure
       { weekday: 6, hours: { opens: "10:00", closes: "14:00" } },
     ]);
 
+    // 2027-08-16 (Mon): Booked (1 confirmed, slots still open) -> green ("booked")
+    await addBooking({
+      serviceId: primaryService.id,
+      startsAt: time.localToUtc(KOLKATA, "2027-08-16", "11:00").instant,
+      endsAt: time.localToUtc(KOLKATA, "2027-08-16", "12:00").instant,
+      status: "confirmed",
+      customerName: "Booked Client",
+      customerEmail: "booked@example.com",
+      customerPhone: "+919800000001",
+    });
+
+    // 2027-08-17 (Tue, 10:00–12:00): Fully taken (both 60m hours occupied) -> distinct "taken"
+    await addBooking({
+      serviceId: primaryService.id,
+      startsAt: time.localToUtc(KOLKATA, "2027-08-17", "10:00").instant,
+      endsAt: time.localToUtc(KOLKATA, "2027-08-17", "11:00").instant,
+      status: "confirmed",
+      customerName: "Taken One",
+      customerEmail: "taken1@example.com",
+      customerPhone: "+919800000002",
+    });
+    await addBooking({
+      serviceId: primaryService.id,
+      startsAt: time.localToUtc(KOLKATA, "2027-08-17", "11:00").instant,
+      endsAt: time.localToUtc(KOLKATA, "2027-08-17", "12:00").instant,
+      status: "confirmed",
+      customerName: "Taken Two",
+      customerEmail: "taken2@example.com",
+      customerPhone: "+919800000003",
+    });
+
+    // 2027-08-18 (Wed): Active live pending hold -> distinct "taken" ("taken_or_locked")
+    await addBooking({
+      serviceId: primaryService.id,
+      startsAt: time.localToUtc(KOLKATA, "2027-08-18", "10:00").instant,
+      endsAt: time.localToUtc(KOLKATA, "2027-08-18", "11:00").instant,
+      status: "pending",
+      holdExpiresAt: new Date(FIXED_NOW.getTime() + 15 * 60_000),
+    });
+
+    // 2027-08-19 (Thu): Only cancelled booking -> neutral ("cancelled")
+    await addBooking({
+      serviceId: primaryService.id,
+      startsAt: time.localToUtc(KOLKATA, "2027-08-19", "10:00").instant,
+      endsAt: time.localToUtc(KOLKATA, "2027-08-19", "11:00").instant,
+      status: "cancelled",
+      customerName: "Cancelled Client",
+      customerEmail: "cancelled@example.com",
+      customerPhone: "+919800000004",
+    });
+
+    const pageRead = await readBookingPage({
+      status: "usable",
+      query: { service: primaryService.id, date: "2027-08-16" },
+    });
+    const insights = await readBookingInsights({
+      services: pageRead.services,
+      selectedServiceId: primaryService.id,
+      date: "2027-08-16",
+      today: "2027-08-16",
+      now: FIXED_NOW,
+    });
+    assert.ok(insights);
+
