@@ -231,3 +231,77 @@ describe("readOwnerBookings bounded list, timezone window, and PII boundary", ()
       { now },
     );
 
+    assert.equal(pageOne.state, "ready");
+    assert.equal(pageOne.totalCount, 65);
+    assert.equal(pageOne.totalPages, 2);
+    assert.equal(pageOne.items.length, 50);
+
+    assert.equal(pageTwo.state, "ready");
+    assert.equal(pageTwo.totalCount, 65);
+    assert.equal(pageTwo.items.length, 15);
+
+    const combinedIds = new Set([
+      ...pageOne.items.map((item) => item.id),
+      ...pageTwo.items.map((item) => item.id),
+    ]);
+
+    assert.equal(combinedIds.size, 65);
+  });
+
+  it("sweeps stale holds before filtering by status and spans a DST fall-back day accurately", async () => {
+    await seedBusiness("America/New_York", 30);
+    const service = await addService({
+      name: "Session",
+      durationMinutes: 30,
+      price: 8000,
+      currency: "USD",
+    });
+
+    const now = new Date("2026-11-01T12:00:00.000Z");
+
+    // Lapsed pending hold on 2026-11-01 (DST fall-back day in New York: 04:00Z..05:00Z+1d = 25h).
+    const lapsedHold = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2026-11-01T15:00:00.000Z"),
+      endsAt: new Date("2026-11-01T15:30:00.000Z"),
+      status: "pending",
+      holdExpiresAt: new Date("2026-11-01T11:59:00.000Z"),
+      customer: null,
+    });
+    // Late evening 2026-11-01 23:30 EST = 2026-11-02T04:30:00Z (hour 24.5 of the 25-hour local day!).
+    const lateDstDay = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2026-11-02T04:30:00.000Z"),
+      endsAt: new Date("2026-11-02T05:00:00.000Z"),
+      status: "confirmed",
+    });
+
+    const expiredOnly = await bookingsService.readOwnerBookings(
+      { from: "2026-11-01", to: "2026-11-01", status: "expired" },
+      { now },
+    );
+    const confirmedOnly = await bookingsService.readOwnerBookings(
+      { from: "2026-11-01", to: "2026-11-01", status: "confirmed" },
+      { now },
+    );
+
+    assert.equal(expiredOnly.state, "ready");
+    assert.deepEqual(
+      expiredOnly.items.map((item) => item.id),
+      [lapsedHold.id],
+    );
+    assert.equal(confirmedOnly.state, "ready");
+    assert.deepEqual(
+      confirmedOnly.items.map((item) => item.id),
+      [lateDstDay.id],
+    );
+    assert.equal(confirmedOnly.items[0].localDate, "2026-11-01");
+    assert.equal(confirmedOnly.items[0].localStartTime, "23:30");
+  });
+
+  it("returns invalid_query without logging PII when a URL carries customer parameters", async () => {
+    await seedBusiness("Asia/Kolkata", 30);
+
+    const warnings = [];
+    const originalWarn = console.warn;
+
