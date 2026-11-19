@@ -98,3 +98,66 @@ describe("Bug 2, Bug 5, Features 2, 3, 5, .ics, and Full Operator CRUD", () => {
       {
         bookingId: startedBooking.id,
         date: "2027-08-20",
+        time: "11:00",
+      },
+      { now },
+    );
+    assert.equal(rescheduleAttempt.ok, false);
+    assert.equal(
+      rescheduleAttempt.issues[0].code,
+      "appointment_already_started",
+    );
+
+    // Verify status and refundRequired were never mutated.
+    const detail = await bookingsService.readOwnerBookingDetail(
+      startedBooking.id,
+      { now },
+    );
+    assert.equal(detail.state, "ready");
+    assert.equal(detail.booking.status, "confirmed");
+    assert.equal(detail.booking.hasStarted, true);
+    assert.equal(detail.booking.canCancel, false);
+    assert.equal(detail.booking.canReschedule, false);
+    assert.equal(detail.booking.payment.refundRequired, false);
+
+    // Detail SSR hides Cancel & Reschedule buttons and displays Started / Completed badge.
+    const markup = await renderedMarkup({
+      path: dashboardBookingDetailHref(startedBooking.id),
+      render: () =>
+        React.createElement(OwnerBookingDetailRoute, {
+          params: Promise.resolve({ id: startedBooking.id }),
+          readOptions: { now },
+          onCancel: bookingActions.cancelBooking,
+          onRetryRefund: bookingActions.retryBookingRefund,
+          onReschedule: bookingActions.rescheduleBooking,
+        }),
+    });
+    assert.ok(markup.includes('data-booking-started="true"'));
+    assert.ok(!markup.includes("data-booking-cancel-form"));
+    assert.ok(!markup.includes("Reschedule appointment"));
+  });
+
+  it("Bug 5 & Feature 2 — includes recent past bookings in [-14d, +14d] default window and aggregates single-SQL payment KPIs", async () => {
+    const now = new Date("2027-08-20T06:00:00.000Z"); // 2027-08-20 11:30 IST
+
+    const recentPast = await addBooking({
+      serviceId: mainService.id,
+      startsAt: new Date("2027-08-10T05:00:00.000Z"), // 10 days ago
+      endsAt: new Date("2027-08-10T06:00:00.000Z"),
+      status: "confirmed",
+    });
+    const cancelledRefundRetry = await addBooking({
+      serviceId: mainService.id,
+      startsAt: new Date("2027-08-22T05:00:00.000Z"),
+      endsAt: new Date("2027-08-22T06:00:00.000Z"),
+      status: "cancelled",
+    });
+    const stuckPending = await addBooking({
+      serviceId: mainService.id,
+      startsAt: new Date("2027-08-23T05:00:00.000Z"),
+      endsAt: new Date("2027-08-23T06:00:00.000Z"),
+      status: "pending",
+      holdExpiresAt: new Date("2027-08-20T06:20:00.000Z"),
+      customer: null,
+    });
+
