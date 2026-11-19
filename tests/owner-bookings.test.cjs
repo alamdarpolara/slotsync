@@ -372,3 +372,56 @@ describe("readOwnerBookingDetail full owner view and live action eligibility", (
     assert.equal(activeDetail.booking.canCancel, true);
     assert.equal(activeDetail.booking.canRetryRefund, false);
 
+    // Simulate a cancelled booking whose refund needs retry (refund_required = true, no provider_refund_id).
+    await db
+      .update(schema.bookings)
+      .set({ status: "cancelled" })
+      .where(require("drizzle-orm").eq(schema.bookings.id, confirmed.id));
+    await db
+      .update(schema.payments)
+      .set({ refundRequired: true })
+      .where(require("drizzle-orm").eq(schema.payments.id, payment.id));
+
+    const needsRetry = await bookingsService.readOwnerBookingDetail(
+      confirmed.id,
+      { now: new Date("2026-11-28T08:05:00.000Z") },
+    );
+
+    assert.equal(needsRetry.state, "ready");
+    assert.equal(needsRetry.booking.canCancel, false);
+    assert.equal(needsRetry.booking.payment.refundRequired, true);
+    assert.equal(needsRetry.booking.canRetryRefund, true);
+
+    // Once provider_refund_id is recorded as pending at the provider, retry is suppressed to avoid a dead button.
+    await db
+      .update(schema.payments)
+      .set({ providerRefundId: "rfnd_pending_1" })
+      .where(require("drizzle-orm").eq(schema.payments.id, payment.id));
+
+    const pendingAtProvider = await bookingsService.readOwnerBookingDetail(
+      confirmed.id,
+      { now: new Date("2026-11-28T08:06:00.000Z") },
+    );
+
+    assert.equal(pendingAtProvider.state, "ready");
+    assert.equal(pendingAtProvider.booking.canRetryRefund, false);
+  });
+
+  it("answers not_found for malformed or absent booking IDs and not_configured without settings", async () => {
+    await seedBusiness("Asia/Kolkata", 30);
+
+    const badUuid = await bookingsService.readOwnerBookingDetail("not-a-uuid");
+    const missing = await bookingsService.readOwnerBookingDetail(ABSENT_ID);
+
+    assert.deepEqual(badUuid, { state: "not_found" });
+    assert.deepEqual(missing, { state: "not_found" });
+
+    await db.delete(schema.businessSettings);
+    const unconfiguredList = await bookingsService.readOwnerBookings({});
+    const unconfiguredDetail =
+      await bookingsService.readOwnerBookingDetail(ABSENT_ID);
+
+    assert.equal(unconfiguredList.state, "not_configured");
+    assert.equal(unconfiguredDetail.state, "not_configured");
+  });
+});
