@@ -490,3 +490,69 @@ describe("Responsive admin console, 20-field studio settings & temporary closure
     assert.ok(!signInSource.includes("recharts"));
     assert.ok(!signInSource.includes("style="));
 
+    // Verify studioClosed renders the public closure banner on /book and hides open sessions.
+    await settingsActions.updateBusinessSettings({
+      businessName: "Atelier Horizon",
+      timezone: KOLKATA,
+      paymentRegion: "india",
+      slotIntervalMinutes: 30,
+      holdMinutes: 15,
+      studioClosed: true,
+      studioClosureMessage: "Taking a short festive break until Monday.",
+      showBookingInsights: false,
+    });
+
+    const closedBookMarkup = await renderedMarkup({
+      path: bookHref({ service: secondaryService.id, date: targetDate }),
+      render: () =>
+        React.createElement(BookPage, {
+          searchParams: Promise.resolve({
+            service: secondaryService.id,
+            date: targetDate,
+          }),
+        }),
+    });
+    assert.ok(closedBookMarkup.includes('data-studio-closed-banner="true"'));
+    assert.ok(
+      closedBookMarkup.includes("Taking a short festive break until Monday."),
+    );
+    assert.ok(
+      !closedBookMarkup.includes('data-github-availability-calendar="true"'),
+    );
+  });
+
+  it("applies global Plus Jakarta Sans / Outfit / JetBrains Mono fonts, separates Required vs Optional settings, and colors GitHub calendar tiles by status", async () => {
+    const layoutSource = readSource(path.join(ROOT, "src/app/layout.tsx"));
+    const globalsCss = readSource(path.join(ROOT, "src/app/globals.css"));
+    assert.ok(!layoutSource.includes("Geist"));
+    assert.ok(layoutSource.includes("Plus_Jakarta_Sans"));
+    assert.ok(layoutSource.includes("Outfit"));
+    assert.ok(layoutSource.includes("JetBrains_Mono"));
+    assert.ok(globalsCss.includes("--font-jakarta"));
+    assert.ok(globalsCss.includes("--font-outfit"));
+    assert.ok(globalsCss.includes("--font-jetbrains-mono"));
+
+    const settingsMarkup = await renderedMarkup({
+      path: DASHBOARD_SETTINGS_PATH,
+      render: () =>
+        React.createElement(OwnerSettingsRoute, {
+          onUpdateSettings: settingsActions.updateBusinessSettings,
+          onRunMaintenanceSweeps: settingsActions.runOwnerMaintenanceSweeps,
+        }),
+    });
+    assert.ok(settingsMarkup.includes('data-settings-required="true"'));
+    assert.ok(settingsMarkup.includes('data-settings-optional="true"'));
+    assert.ok(settingsMarkup.includes("Required settings"));
+    assert.ok(settingsMarkup.includes("Optional settings"));
+
+    // Configure Sunday (weekday 0) as closed -> 2027-08-22 is "no_period" (neutral).
+    await availabilityActions.updateWeeklyHours([
+      { weekday: 0, hours: null },
+      { weekday: 1, hours: { opens: "10:00", closes: "14:00" } },
+      { weekday: 2, hours: { opens: "10:00", closes: "12:00" } },
+      { weekday: 3, hours: { opens: "10:00", closes: "14:00" } },
+      { weekday: 4, hours: { opens: "10:00", closes: "14:00" } },
+      { weekday: 5, hours: { opens: "10:00", closes: "14:00" } },
+      { weekday: 6, hours: { opens: "10:00", closes: "14:00" } },
+    ]);
+
