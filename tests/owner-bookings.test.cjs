@@ -164,3 +164,70 @@ describe("readOwnerBookings bounded list, timezone window, and PII boundary", ()
 
     const read = await bookingsService.readOwnerBookings({}, { now });
 
+    assert.equal(OWNER_BOOKINGS_DEFAULT_RANGE_DAYS, 14);
+    assert.equal(OWNER_BOOKINGS_PAGE_SIZE, 50);
+    assert.equal(read.state, "ready");
+    assert.equal(read.filter.from, "2026-11-14");
+    assert.equal(read.filter.to, "2026-12-12");
+    assert.equal(read.filter.pageSize, 50);
+    assert.equal(read.totalCount, 4);
+    assert.equal(read.totalPages, 1);
+
+    const expectedTieOrder =
+      tieOne.id > tieTwo.id ? [tieOne.id, tieTwo.id] : [tieTwo.id, tieOne.id];
+
+    assert.deepEqual(
+      read.items.map((item) => item.id),
+      [dayFourteen.id, ...expectedTieOrder, dayZero.id],
+    );
+
+    const ashaRow = read.items.find((item) => item.id === dayZero.id);
+
+    assert.equal(ashaRow.localDate, "2026-11-28");
+    assert.equal(ashaRow.localStartTime, "00:00");
+    assert.equal(ashaRow.customerName, "Asha Rao");
+    assert.equal("customerEmail" in ashaRow, false);
+    assert.equal("customerPhone" in ashaRow, false);
+    assert.equal("holdToken" in ashaRow, false);
+
+    // Verify the SQL query projection itself omits email, phone, and holdToken.
+    const rawRows = await listOwnerBookingsPage({
+      startsAtFrom: new Date("2026-11-27T18:30:00.000Z"),
+      startsAtBefore: new Date("2026-12-12T18:30:00.000Z"),
+      limit: 10,
+      offset: 0,
+    });
+
+    assert.equal("customerEmail" in rawRows[0], false);
+    assert.equal("customerPhone" in rawRows[0], false);
+    assert.equal("holdToken" in rawRows[0], false);
+  });
+
+  it("caps each page at fifty rows while reporting the full matched total", async () => {
+    await seedBusiness("Asia/Kolkata", 30);
+    const service = await addService({
+      name: "Consult",
+      durationMinutes: 30,
+      price: 40000,
+      currency: "INR",
+    });
+
+    const baseMs = Date.parse("2026-12-01T04:00:00.000Z");
+
+    for (let index = 0; index < 65; index += 1) {
+      const startsAt = new Date(baseMs + index * 3_600_000);
+      const endsAt = new Date(startsAt.getTime() + 1_800_000);
+
+      await addBooking({ serviceId: service.id, startsAt, endsAt });
+    }
+
+    const now = new Date("2026-11-28T10:00:00.000Z");
+    const pageOne = await bookingsService.readOwnerBookings(
+      { from: "2026-11-28", to: "2026-12-12", page: "1" },
+      { now },
+    );
+    const pageTwo = await bookingsService.readOwnerBookings(
+      { from: "2026-11-28", to: "2026-12-12", page: "2" },
+      { now },
+    );
+
