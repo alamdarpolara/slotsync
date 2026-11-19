@@ -620,3 +620,23 @@ describe("Responsive admin console, 20-field studio settings & temporary closure
     });
     assert.ok(insights);
 
+    const byDate = new Map(insights.forecast.map((d) => [d.date, d]));
+    assert.equal(byDate.get("2027-08-16")?.calendarStatus, "booked");
+    assert.equal(byDate.get("2027-08-16")?.dotTone, "booked");
+
+    assert.equal(byDate.get("2027-08-17")?.calendarStatus, "taken_or_locked");
+    assert.equal(byDate.get("2027-08-17")?.dotTone, "taken");
+
+    assert.equal(byDate.get("2027-08-18")?.calendarStatus, "taken_or_locked");
+    assert.equal(byDate.get("2027-08-18")?.dotTone, "taken");
+
+    assert.equal(byDate.get("2027-08-19")?.calendarStatus, "cancelled");
+    assert.equal(byDate.get("2027-08-19")?.dotTone, "neutral");
+
+    assert.equal(byDate.get("2027-08-20")?.calendarStatus, "open");
+    assert.equal(byDate.get("2027-08-20")?.dotTone, "neutral");
+
+    assert.equal(byDate.get("2027-08-22")?.calendarStatus, "no_period");
+    assert.equal(byDate.get("2027-08-22")?.dotTone, "neutral");
+  });
+});
