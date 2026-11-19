@@ -305,3 +305,70 @@ describe("readOwnerBookings bounded list, timezone window, and PII boundary", ()
     const warnings = [];
     const originalWarn = console.warn;
 
+    console.warn = (...parts) => warnings.push(parts.join(" "));
+
+    try {
+      const read = await bookingsService.readOwnerBookings(
+        { email: "secret@example.com" },
+        { now: new Date("2026-11-28T08:00:00.000Z") },
+      );
+
+      assert.equal(read.state, "invalid_query");
+      assert.equal(read.defaults.from, "2026-11-14");
+      assert.equal(read.defaults.to, "2026-12-12");
+      assert.equal(warnings.length, 0);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+});
+
+describe("readOwnerBookingDetail full owner view and live action eligibility", () => {
+  it("returns full customer details, refund_required state, and live cancel / retry flags", async () => {
+    await seedBusiness("Asia/Kolkata", 30);
+    const service = await addService({
+      name: "Deep Tissue",
+      durationMinutes: 60,
+      bufferMinutes: 15,
+      price: 120000,
+      currency: "INR",
+    });
+
+    const confirmed = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2026-12-03T05:00:00.000Z"),
+      endsAt: new Date("2026-12-03T06:00:00.000Z"),
+      status: "confirmed",
+      customer: {
+        name: "Rohan Mehta",
+        email: "rohan@example.com",
+        phone: "+919822223333",
+      },
+    });
+    const [payment] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: confirmed.id,
+        provider: "razorpay",
+        providerOrderId: "order_owner_1",
+        providerPaymentId: "pay_owner_1",
+        amount: 120000,
+        currency: "INR",
+        status: "captured",
+        refundRequired: false,
+      })
+      .returning();
+
+    const activeDetail = await bookingsService.readOwnerBookingDetail(
+      confirmed.id,
+      { now: new Date("2026-11-28T08:00:00.000Z") },
+    );
+
+    assert.equal(activeDetail.state, "ready");
+    assert.equal(activeDetail.booking.customerName, "Rohan Mehta");
+    assert.equal(activeDetail.booking.customerEmail, "rohan@example.com");
+    assert.equal(activeDetail.booking.customerPhone, "+919822223333");
+    assert.equal("holdToken" in activeDetail.booking, false);
+    assert.equal(activeDetail.booking.canCancel, true);
+    assert.equal(activeDetail.booking.canRetryRefund, false);
+
