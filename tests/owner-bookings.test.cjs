@@ -93,3 +93,74 @@ describe("owner bookings query validation", () => {
     }
   });
 });
+
+describe("readOwnerBookings bounded list, timezone window, and PII boundary", () => {
+  it("defaults to [-14, +14] local days around today in the business timezone and orders newest first", async () => {
+    await seedBusiness("Asia/Kolkata", 30);
+    const service = await addService({
+      name: "Haircut",
+      durationMinutes: 30,
+      price: 50000,
+      currency: "INR",
+    });
+    const secondService = await addService({
+      name: "Shave",
+      durationMinutes: 30,
+      price: 30000,
+      currency: "INR",
+    });
+
+    // 2026-11-27T20:00:00Z is already 2026-11-28 01:30 in Asia/Kolkata (+05:30).
+    // Default window is 2026-11-14 .. 2026-12-12 inclusive.
+    const now = new Date("2026-11-27T20:00:00.000Z");
+
+    // 2026-11-13 23:59 IST -> excluded before local 2026-11-14 00:00 (2026-11-13T18:30:00Z).
+    await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2026-11-13T18:00:00.000Z"),
+      endsAt: new Date("2026-11-13T18:30:00.000Z"),
+    });
+
+    // 2026-11-28 00:00 IST -> inside window.
+    const dayZero = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2026-11-27T18:30:00.000Z"),
+      endsAt: new Date("2026-11-27T19:00:00.000Z"),
+      customer: {
+        name: "Asha Rao",
+        email: "asha@example.com",
+        phone: "+919811112222",
+      },
+    });
+
+    // Cancelled + re-booked slot at the exact same instant -> deterministic id DESC tie-break.
+    const tieInstant = new Date("2026-12-05T06:00:00.000Z");
+    const tieOne = await addBooking({
+      serviceId: service.id,
+      startsAt: tieInstant,
+      endsAt: new Date("2026-12-05T06:30:00.000Z"),
+      status: "cancelled",
+    });
+    const tieTwo = await addBooking({
+      serviceId: secondService.id,
+      startsAt: tieInstant,
+      endsAt: new Date("2026-12-05T06:30:00.000Z"),
+      status: "confirmed",
+    });
+
+    // 2026-12-12 23:30 IST -> inclusive end of +14d window (2026-12-12T18:00:00Z).
+    const dayFourteen = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2026-12-12T18:00:00.000Z"),
+      endsAt: new Date("2026-12-12T18:30:00.000Z"),
+    });
+
+    // 2026-12-13 00:00 IST (2026-12-12T18:30:00Z) -> excluded right at +15d midnight.
+    await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2026-12-12T18:30:00.000Z"),
+      endsAt: new Date("2026-12-12T19:00:00.000Z"),
+    });
+
+    const read = await bookingsService.readOwnerBookings({}, { now });
+
