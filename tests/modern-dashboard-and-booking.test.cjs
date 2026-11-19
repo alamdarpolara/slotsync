@@ -416,3 +416,77 @@ describe("Responsive admin console, 20-field studio settings & temporary closure
     });
     assert.equal(pageRead.state, "slots");
 
+    const insights = await readBookingInsights({
+      services: pageRead.services,
+      selectedServiceId: primaryService.id,
+      date: targetDate,
+      today: "2027-08-16",
+      now: FIXED_NOW,
+    });
+    assert.ok(insights !== null);
+    assert.equal(insights.forecast.length, 14);
+    assert.equal(insights.days30.length, 30);
+    assert.equal(insights.thirtyDaySummary.windowDays, 30);
+    assert.ok(insights.thirtyDaySummary.totalSessions > 0);
+    assert.equal(insights.thirtyDaySummary.bookedSessions, 1);
+    assert.equal(insights.serviceSessions30d.length, 2);
+    assert.equal(
+      insights.serviceSessions30d.find((s) => s.id === primaryService.id)
+        ?.bookings30d,
+      1,
+    );
+    assert.equal(
+      insights.serviceSessions30d.find((s) => s.id === secondaryService.id)
+        ?.bookings30d,
+      1,
+    );
+
+    const bookMarkup = await renderedMarkup({
+      path: bookHref({ service: primaryService.id, date: targetDate }),
+      render: () =>
+        React.createElement(BookPage, {
+          searchParams: Promise.resolve({
+            service: primaryService.id,
+            date: targetDate,
+          }),
+        }),
+    });
+
+    assert.ok(bookMarkup.includes('data-booking-workspace="true"'));
+    assert.ok(bookMarkup.includes('data-smart-concierge="true"'));
+    assert.ok(bookMarkup.includes('data-github-availability-calendar="true"'));
+    assert.ok(bookMarkup.includes('data-booking-banner="true"'));
+    assert.ok(
+      bookMarkup.includes("Monsoon studio hours now open through September."),
+    );
+    assert.ok(bookMarkup.includes("CG Road Studio, Ahmedabad"));
+    assert.ok(!bookMarkup.includes('data-booking-insights-charts="true"'));
+    assert.ok(!bookMarkup.includes("recharts"));
+    assert.ok(!bookMarkup.includes('style="'));
+
+    // Verify 14 green-dot day tiles are displayed in the primary calendar grid on /book.
+    const dayTileMatches = bookMarkup.match(/data-gh-day="/g) ?? [];
+    assert.equal(dayTileMatches.length, 14);
+    assert.ok(bookMarkup.includes("Next 30 days by session type"));
+
+    const renderedControlCount = (
+      bookMarkup.match(
+        /<(?:a\b[^>]*\bhref=|button\b|input\b[^>]*type="(?!hidden")|select\b|textarea\b)/g,
+      ) ?? []
+    ).length;
+    assert.ok(renderedControlCount >= 50);
+    assertKeyboardControls(bookMarkup, visualCss.text, {
+      subject: "/book GitHub green-dot calendar workspace",
+      expectedCount: renderedControlCount,
+    });
+
+    // Verify /sign-in page source has zero charts, wraps <SignIn> in <Suspense>, and uses bookHref.
+    const signInSource = readSource(
+      path.join(ROOT, "src/app/sign-in/[[...sign-in]]/page.tsx"),
+    );
+    assert.ok(signInSource.includes('data-sign-in-workspace="true"'));
+    assert.ok(signInSource.includes("<Suspense"));
+    assert.ok(signInSource.includes("bookHref({})"));
+    assert.ok(!signInSource.includes("recharts"));
+    assert.ok(!signInSource.includes("style="));
+
