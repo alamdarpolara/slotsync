@@ -301,3 +301,76 @@ describe("Bug 2, Bug 5, Features 2, 3, 5, .ics, and Full Operator CRUD", () => {
       (item) => item.id === failedEmail.id,
     );
     assert.equal(refreshedEmail.status, "sent");
+    assert.equal(refreshedEmail.canRetry, false);
+  });
+
+  it("Feature 5 & .ics — exports PII-free formula-safe CSV and RFC 5545 .ics calendars behind requireOwner()", async () => {
+    const formulaBooking = await addBooking({
+      serviceId: mainService.id,
+      startsAt: new Date("2026-11-29T05:00:00.000Z"),
+      endsAt: new Date("2026-11-29T06:00:00.000Z"),
+      status: "confirmed",
+      customer: {
+        name: '=HYPERLINK("https://evil.example")',
+        email: "private-pii@example.com",
+        phone: "+919999888877",
+      },
+    });
+
+    // Stranger receives 403 on both route handlers.
+    signInAs("stranger");
+    const deniedCsv = await getBookingsCsv(
+      new NextRequest("http://localhost/dashboard/export/bookings"),
+    );
+    assert.equal(deniedCsv.status, 403);
+    const deniedIcs = await getCalendarIcs(
+      new NextRequest("http://localhost/dashboard/export/calendar"),
+    );
+    assert.equal(deniedIcs.status, 403);
+
+    signInAs("owner");
+    const csvRes = await getBookingsCsv(
+      new NextRequest(
+        "http://localhost/dashboard/export/bookings?from=2026-11-28&to=2026-12-01",
+      ),
+    );
+    assert.equal(csvRes.status, 200);
+    assert.match(csvRes.headers.get("content-type"), /text\/csv/);
+    const csvText = await csvRes.text();
+    assert.ok(
+      csvText.startsWith(
+        "booking_id,service,date,start_end_local,status,customer_name,amount,payment_provider,payment_status,refund_status\r\n",
+      ),
+    );
+    // Formula injection neutralized with leading apostrophe + CSV quote escaping.
+    assert.ok(csvText.includes("\"'=HYPERLINK("));
+    // Zero customer email or phone in CSV!
+    assert.ok(!csvText.includes("private-pii@example.com"));
+    assert.ok(!csvText.includes("+919999888877"));
+
+    // Range .ics export & single-booking .ics export.
+    const icsRangeRes = await getCalendarIcs(
+      new NextRequest(
+        "http://localhost/dashboard/export/calendar?from=2026-11-28&to=2026-12-01",
+      ),
+    );
+    assert.equal(icsRangeRes.status, 200);
+    assert.match(icsRangeRes.headers.get("content-type"), /text\/calendar/);
+    const icsRangeText = await icsRangeRes.text();
+    assert.ok(icsRangeText.includes("BEGIN:VCALENDAR\r\n"));
+    assert.ok(icsRangeText.includes("BEGIN:VEVENT\r\n"));
+    assert.ok(!icsRangeText.includes("private-pii@example.com"));
+    assert.ok(!icsRangeText.includes("+919999888877"));
+
+    const icsSingleRes = await getCalendarIcs(
+      new NextRequest(
+        `http://localhost/dashboard/export/calendar?bookingId=${formulaBooking.id}`,
+      ),
+    );
+    assert.equal(icsSingleRes.status, 200);
+    const icsSingleText = await icsSingleRes.text();
+    assert.ok(
+      icsSingleText.includes(`booking-${formulaBooking.id}@slotsync.local`),
+    );
+  });
+
