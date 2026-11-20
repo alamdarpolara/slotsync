@@ -231,3 +231,73 @@ describe("Bug 2, Bug 5, Features 2, 3, 5, .ics, and Full Operator CRUD", () => {
       },
     });
 
+    const [failedEmail, sentWhatsapp] = await db
+      .insert(schema.reminders)
+      .values([
+        {
+          bookingId: futureBooking.id,
+          type: "email",
+          scheduledAt: new Date("2027-08-18T05:00:00.000Z"),
+          failedAt: new Date("2027-08-18T05:05:00.000Z"),
+          failureCode: "provider_rejected_422",
+          attempts: 3,
+        },
+        {
+          bookingId: futureBooking.id,
+          type: "whatsapp",
+          scheduledAt: new Date("2027-08-18T05:00:00.000Z"),
+          sentAt: new Date("2027-08-18T05:01:00.000Z"),
+          providerMessageId: "wamid.ok.123",
+          attempts: 1,
+        },
+      ])
+      .returning();
+
+    const detailBefore = await bookingsService.readOwnerBookingDetail(
+      futureBooking.id,
+      { now },
+    );
+    assert.equal(detailBefore.state, "ready");
+    assert.equal(detailBefore.booking.reminders.length, 2);
+
+    const emailRem = detailBefore.booking.reminders.find(
+      (item) => item.id === failedEmail.id,
+    );
+    const waRem = detailBefore.booking.reminders.find(
+      (item) => item.id === sentWhatsapp.id,
+    );
+    assert.equal(emailRem.status, "failed");
+    assert.equal(emailRem.canRetry, true);
+    assert.equal(waRem.status, "sent");
+    assert.equal(waRem.canRetry, false);
+
+    // Retry failed email reminder with injected channel stub -> resets failedAt and marks sent!
+    const retried = await bookingsService.retryReminderForBooking(
+      { bookingId: futureBooking.id, reminderId: failedEmail.id },
+      {
+        now,
+        channels: {
+          email: {
+            type: "email",
+            sendReminder: async () => ({
+              ok: true,
+              delivery: {
+                providerMessageId: "resend_retried_999",
+              },
+            }),
+          },
+        },
+      },
+    );
+    assert.equal(retried.ok, true);
+    assert.equal(retried.data.outcome, "sent");
+    assert.equal(retried.data.providerMessageId, "resend_retried_999");
+
+    const detailAfter = await bookingsService.readOwnerBookingDetail(
+      futureBooking.id,
+      { now },
+    );
+    const refreshedEmail = detailAfter.booking.reminders.find(
+      (item) => item.id === failedEmail.id,
+    );
+    assert.equal(refreshedEmail.status, "sent");
