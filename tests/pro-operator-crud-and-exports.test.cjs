@@ -374,3 +374,66 @@ describe("Bug 2, Bug 5, Features 2, 3, 5, .ics, and Full Operator CRUD", () => {
     );
   });
 
+  it("Full CRUD — manual booking creation, rescheduling, internal notes, expired hold cleanup, exception updates, and service deletion guard", async () => {
+    // 1. Service delete guard: unused service deletes cleanly; booked service is rejected.
+    const unusedService = await addService({
+      name: "Temporary Trial",
+      durationMinutes: 30,
+      price: 25000,
+      currency: "INR",
+    });
+    const deleteUnused = await serviceActions.deleteService({
+      id: unusedService.id,
+    });
+    assert.equal(deleteUnused.status, "ok");
+    assert.equal(deleteUnused.data.deletedId, unusedService.id);
+
+    // 2. Manual walk-in booking creation + overlap protection + reminder scheduling.
+    const manualCreated = await bookingActions.createManualBooking({
+      serviceId: mainService.id,
+      date: "2028-05-15",
+      time: "10:00",
+      customerName: "Kiran Patel",
+      customerEmail: "kiran@example.com",
+      customerPhone: "+919812345678",
+      internalNotes: "Walk-in cash deposit verified",
+    });
+    assert.equal(manualCreated.status, "ok");
+
+    // Overlapping manual booking on the same window (including 15m buffer: 10:00..11:15) is refused.
+    const clashingManual = await bookingActions.createManualBooking({
+      serviceId: mainService.id,
+      date: "2028-05-15",
+      time: "11:00",
+      customerName: "Second Caller",
+      customerEmail: "second@example.com",
+      customerPhone: "+919812345679",
+    });
+    assert.equal(clashingManual.status, "invalid");
+    assert.equal(clashingManual.issues[0].code, "slot_conflict");
+
+    // mainService now has 1 booking -> deleteService refuses with service_has_bookings!
+    const deleteBooked = await serviceActions.deleteService({
+      id: mainService.id,
+    });
+    assert.equal(deleteBooked.status, "invalid");
+    assert.equal(deleteBooked.issues[0].code, "service_has_bookings");
+
+    // 3. Reschedule confirmed booking + update internal notes.
+    const rescheduled = await bookingActions.rescheduleBooking({
+      bookingId: manualCreated.data.bookingId,
+      date: "2028-05-16",
+      time: "14:30",
+    });
+    assert.equal(rescheduled.status, "ok");
+
+    const notesUpdated = await bookingActions.saveBookingNotes({
+      bookingId: manualCreated.data.bookingId,
+      internalNotes: "Moved to Tuesday afternoon per phone call",
+    });
+    assert.equal(notesUpdated.status, "ok");
+    assert.equal(
+      notesUpdated.data.internalNotes,
+      "Moved to Tuesday afternoon per phone call",
+    );
+
