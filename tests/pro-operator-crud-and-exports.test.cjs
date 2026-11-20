@@ -437,3 +437,70 @@ describe("Bug 2, Bug 5, Features 2, 3, 5, .ics, and Full Operator CRUD", () => {
       "Moved to Tuesday afternoon per phone call",
     );
 
+    const detail = await bookingsService.readOwnerBookingDetail(
+      manualCreated.data.bookingId,
+    );
+    assert.equal(detail.state, "ready");
+    assert.equal(detail.booking.localDate, "2028-05-16");
+    assert.equal(detail.booking.localStartTime, "14:30");
+    assert.equal(
+      detail.booking.internalNotes,
+      "Moved to Tuesday afternoon per phone call",
+    );
+    assert.equal(detail.booking.reminders.length, 2); // email + whatsapp channels
+
+    // 4. Delete & purge unpaid expired holds while protecting confirmed records.
+    const confirmedDeleteAttempt = await bookingActions.deleteTerminalBooking({
+      bookingId: manualCreated.data.bookingId,
+    });
+    assert.equal(confirmedDeleteAttempt.status, "invalid");
+    assert.equal(
+      confirmedDeleteAttempt.issues[0].code,
+      "booking_not_deletable",
+    );
+
+    const expiredOne = await addBooking({
+      serviceId: mainService.id,
+      startsAt: new Date("2028-05-17T05:00:00.000Z"),
+      endsAt: new Date("2028-05-17T06:00:00.000Z"),
+      status: "expired",
+      customer: null,
+    });
+    const expiredTwo = await addBooking({
+      serviceId: mainService.id,
+      startsAt: new Date("2028-05-18T05:00:00.000Z"),
+      endsAt: new Date("2028-05-18T06:00:00.000Z"),
+      status: "expired",
+      customer: null,
+    });
+
+    const singleDelete = await bookingActions.deleteTerminalBooking({
+      bookingId: expiredOne.id,
+    });
+    assert.equal(singleDelete.status, "ok");
+    assert.equal(singleDelete.data.deletedId, expiredOne.id);
+
+    const purged = await bookingActions.purgeExpiredBookings();
+    assert.equal(purged.status, "ok");
+    assert.equal(purged.data.purgedCount, 1);
+    const goneCheck = await bookingsService.readOwnerBookingDetail(
+      expiredTwo.id,
+    );
+    assert.equal(goneCheck.state, "not_found");
+
+    // 5. Availability exception update (custom hours -> updated split hours -> full-day closure).
+    const addedException = await availabilityActions.addExceptionBlock({
+      date: "2028-06-10",
+      startsAt: "09:00",
+      endsAt: "13:00",
+    });
+    assert.equal(addedException.status, "ok");
+
+    const editedException = await availabilityActions.updateExceptionBlock({
+      id: addedException.data.block.id,
+      date: "2028-06-10",
+      startsAt: "10:00",
+      endsAt: "15:00",
+    });
+    assert.equal(editedException.status, "ok");
+
