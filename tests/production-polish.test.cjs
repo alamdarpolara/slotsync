@@ -85,3 +85,72 @@ describe("final production polish & regression suite", () => {
     await close();
   });
 
+  it("imports @/config/clerk in a keyless production build environment without throwing EnvironmentError", () => {
+    const run = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        'require("./tests/support/load-typescript.cjs").install(); const clerk = require("@/config/clerk"); console.log(JSON.stringify({ configured: clerk.isClerkConfigured(), hasAppearance: Boolean(clerk.clerkAppearance) }));',
+      ],
+      {
+        cwd: ROOT,
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          NODE_ENV: "production",
+        },
+        encoding: "utf8",
+      },
+    );
+
+    assert.equal(run.status, 0, run.stderr);
+    const parsed = JSON.parse(run.stdout.trim());
+    assert.deepEqual(parsed, { configured: false, hasAppearance: true });
+
+    assert.equal(
+      isClerkConfigured({
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_YOUR_CLERK_PUBLISHABLE_KEY",
+        CLERK_SECRET_KEY: "sk_test_YOUR_CLERK_SECRET_KEY",
+      }),
+      false,
+    );
+    assert.equal(
+      isClerkConfigured({
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:
+          "pk_test_ValidClerkPublishableKey123",
+        CLERK_SECRET_KEY: "sk_test_ValidClerkSecretKey123",
+      }),
+      true,
+    );
+  });
+
+  it("evaluates emailRemindersEnabled and whatsappRemindersEnabled independently during reminder dispatch", async () => {
+    const now = new Date("2027-10-10T08:00:00.000Z");
+    const startsAt = new Date("2027-10-11T10:00:00.000Z");
+    const endsAt = new Date("2027-10-11T11:00:00.000Z");
+
+    const bookingA = await addBooking({
+      serviceId: service.id,
+      startsAt,
+      endsAt,
+      status: "confirmed",
+      customer: {
+        name: "Asha Rao",
+        email: "asha@example.com",
+        phone: "+919876543210",
+      },
+    });
+
+    await db.insert(schema.reminders).values([
+      {
+        bookingId: bookingA.id,
+        type: "email",
+        scheduledAt: new Date("2027-10-10T07:30:00.000Z"),
+      },
+      {
+        bookingId: bookingA.id,
+        type: "whatsapp",
+        scheduledAt: new Date("2027-10-10T07:30:00.000Z"),
+      },
+    ]);
+
