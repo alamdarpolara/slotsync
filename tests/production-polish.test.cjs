@@ -295,3 +295,76 @@ describe("final production polish & regression suite", () => {
   });
 
   it("navigates Razorpay modal completion to paymentReturnHref, guards cached script remounts, and types refund_required on return page", () => {
+    const payControlSrc = stripComments(
+      readSource(join(ROOT, "src/components/book/pay-control.tsx")),
+    );
+    assert.match(payControlSrc, /window\.Razorpay !== undefined/);
+    assert.match(
+      payControlSrc,
+      /window\.location\.assign\(paymentReturnHref\(bookingId\)\)/,
+    );
+
+    const returnPageSrc = stripComments(
+      readSource(join(ROOT, "src/app/book/return/[id]/page.tsx")),
+    );
+    assert.match(returnPageSrc, /case "refund_required":/);
+    assert.doesNotMatch(returnPageSrc, /refund_pending/);
+  });
+
+  it("aligns booking-insights notice boundary (>=) with readSlots and labels future concierge anchor dates as Selected instead of Today", async () => {
+    await db.insert(schema.weeklyHours).values({
+      weekday: 4, // Thursday 2028-06-15
+      opens: "10:00",
+      closes: "11:00",
+    });
+    await saveBusinessSettings({
+      businessName: "Precision Studio",
+      timezone: "UTC",
+      slotIntervalMinutes: 30,
+      holdMinutes: 10,
+      minBookingNoticeMinutes: 60,
+    });
+
+    // Exact boundary: now = 09:00Z + 60m notice => earliestBookableInstant = 10:00Z === slot startsAt.
+    const pinnedNow = new Date("2028-06-14T12:00:00.000Z");
+    const boundaryNow = new Date("2028-06-15T09:00:00.000Z");
+
+    const boundaryInsights = await readBookingInsights({
+      services: [
+        {
+          id: service.id,
+          name: service.name,
+          description: null,
+          durationMinutes: 60,
+          price: service.price,
+          currency: "INR",
+          bookable: true,
+        },
+      ],
+      selectedServiceId: service.id,
+      date: "2028-06-15",
+      today: "2028-06-15",
+      now: boundaryNow,
+    });
+    assert.ok(boundaryInsights);
+    assert.equal(boundaryInsights.days30[0].openSlots, 1);
+
+    const futureDayInsights = await readBookingInsights({
+      services: [
+        {
+          id: service.id,
+          name: service.name,
+          description: null,
+          durationMinutes: 60,
+          price: service.price,
+          currency: "INR",
+          bookable: true,
+        },
+      ],
+      selectedServiceId: service.id,
+      date: "2028-06-15",
+      today: "2028-06-14",
+      now: pinnedNow,
+    });
+    assert.ok(futureDayInsights);
+
