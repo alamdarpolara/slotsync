@@ -154,3 +154,69 @@ describe("final production polish & regression suite", () => {
       },
     ]);
 
+    // Email OFF, WhatsApp ON -> only WhatsApp sends.
+    const savedA = await saveBusinessSettings({
+      businessName: "Studio A",
+      timezone: "Asia/Kolkata",
+      slotIntervalMinutes: 30,
+      holdMinutes: 10,
+      emailRemindersEnabled: false,
+      whatsappRemindersEnabled: true,
+    });
+    assert.equal(savedA.ok, true);
+
+    const emailA = createFakeEmailProvider();
+    const whatsappA = createFakeWhatsAppProvider();
+    const sweepA = await sendDueReminders({
+      now,
+      channels: { email: emailA, whatsapp: whatsappA },
+    });
+
+    assert.equal(sweepA.sent, 1);
+    assert.equal(sweepA.skipped, 1);
+    assert.equal(emailA.sent.length, 0);
+    assert.equal(whatsappA.sent.length, 1);
+
+    // Flip: Email ON, WhatsApp OFF on a second booking -> only Email sends.
+    await db.delete(schema.reminders);
+    const bookingB = await addBooking({
+      serviceId: service.id,
+      startsAt: new Date("2027-10-12T10:00:00.000Z"),
+      endsAt: new Date("2027-10-12T11:00:00.000Z"),
+      status: "confirmed",
+      customer: {
+        name: "Rohan Verma",
+        email: "rohan@example.com",
+        phone: "+919876543211",
+      },
+    });
+    await db.insert(schema.reminders).values([
+      {
+        bookingId: bookingB.id,
+        type: "email",
+        scheduledAt: new Date("2027-10-10T07:30:00.000Z"),
+      },
+      {
+        bookingId: bookingB.id,
+        type: "whatsapp",
+        scheduledAt: new Date("2027-10-10T07:30:00.000Z"),
+      },
+    ]);
+
+    const savedB = await saveBusinessSettings({
+      businessName: "Studio A",
+      timezone: "Asia/Kolkata",
+      slotIntervalMinutes: 30,
+      holdMinutes: 10,
+      emailRemindersEnabled: true,
+      whatsappRemindersEnabled: false,
+    });
+    assert.equal(savedB.ok, true);
+
+    const emailB = createFakeEmailProvider();
+    const whatsappB = createFakeWhatsAppProvider();
+    const sweepB = await sendDueReminders({
+      now,
+      channels: { email: emailB, whatsapp: whatsappB },
+    });
+
