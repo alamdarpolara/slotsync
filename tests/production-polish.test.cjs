@@ -220,3 +220,78 @@ describe("final production polish & regression suite", () => {
       channels: { email: emailB, whatsapp: whatsappB },
     });
 
+    assert.equal(sweepB.sent, 1);
+    assert.equal(sweepB.skipped, 1);
+    assert.equal(emailB.sent.length, 1);
+    assert.equal(whatsappB.sent.length, 0);
+  });
+
+  it("re-anchors custom-hour date_exceptions atomically when studio timezone changes without triggering SlotGridError", async () => {
+    const setupUtc = await saveBusinessSettings({
+      businessName: "Global Studio",
+      timezone: "UTC",
+      slotIntervalMinutes: 30,
+      holdMinutes: 10,
+    });
+    assert.equal(setupUtc.ok, true);
+
+    // Two adjacent blocks whose UTC shifts would collide if updated one-by-one in place:
+    // 09:00-12:00 UTC -> 09:00-12:00 EDT (13:00-16:00 UTC), overlapping old 13:00-17:00 UTC!
+    const morning = await addExceptionBlock({
+      date: "2028-06-15",
+      startsAt: "09:00",
+      endsAt: "12:00",
+    });
+    const afternoon = await addExceptionBlock({
+      date: "2028-06-15",
+      startsAt: "13:00",
+      endsAt: "17:00",
+    });
+    const closedNextDay = await addExceptionBlock({
+      date: "2028-06-16",
+    });
+    assert.equal(morning.ok, true);
+    assert.equal(afternoon.ok, true);
+    assert.equal(closedNextDay.ok, true);
+
+    const switched = await saveBusinessSettings({
+      businessName: "Global Studio",
+      timezone: "America/New_York",
+      slotIntervalMinutes: 30,
+      holdMinutes: 10,
+    });
+    assert.equal(switched.ok, true);
+
+    const slotsResult = await readSlots(
+      { serviceId: service.id, date: "2028-06-15" },
+      { now: new Date("2028-06-01T12:00:00.000Z") },
+    );
+    assert.equal(slotsResult.ok, true);
+
+    const wallTimes = slotsResult.data.slots.map(
+      (slot) => utcToLocal("America/New_York", slot.startsAt).time,
+    );
+    assert.deepEqual(wallTimes, [
+      "09:00",
+      "09:30",
+      "10:00",
+      "10:30",
+      "11:00",
+      "13:00",
+      "13:30",
+      "14:00",
+      "14:30",
+      "15:00",
+      "15:30",
+      "16:00",
+    ]);
+
+    const closedResult = await readSlots(
+      { serviceId: service.id, date: "2028-06-16" },
+      { now: new Date("2028-06-01T12:00:00.000Z") },
+    );
+    assert.equal(closedResult.ok, true);
+    assert.equal(closedResult.data.empty, "closed_date");
+  });
+
+  it("navigates Razorpay modal completion to paymentReturnHref, guards cached script remounts, and types refund_required on return page", () => {
