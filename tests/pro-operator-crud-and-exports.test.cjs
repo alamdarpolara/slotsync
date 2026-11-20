@@ -504,3 +504,11 @@ describe("Bug 2, Bug 5, Features 2, 3, 5, .ics, and Full Operator CRUD", () => {
     });
     assert.equal(editedException.status, "ok");
 
+    const closedException = await availabilityActions.updateExceptionBlock({
+      id: addedException.data.block.id,
+      date: "2028-06-10",
+    });
+    assert.equal(closedException.status, "ok");
+    assert.equal(closedException.data.block.startsAt, null);
+  });
+});
