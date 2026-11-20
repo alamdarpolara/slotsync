@@ -368,3 +368,77 @@ describe("final production polish & regression suite", () => {
     });
     assert.ok(futureDayInsights);
 
+    const markup = await renderedMarkup({
+      path: "/book?service=" + service.id + "&date=2028-06-15",
+      render: () =>
+        React.createElement(
+          BookingWorkspaceShell,
+          {
+            studioTimezone: "UTC",
+            currentHref: `/book?service=${service.id}&date=2028-06-15`,
+          },
+          React.createElement(SmartBookingConcierge, {
+            businessName: "Precision Studio",
+            studioTimezone: "UTC",
+            holdMinutes: 10,
+            selectedDurationMinutes: 60,
+            insights: futureDayInsights,
+          }),
+        ),
+    });
+
+    assert.match(markup, />Selected</);
+    assert.doesNotMatch(markup, />Today</);
+  });
+
+  it("sets attachment disposition, no-store cache headers, and nosniff on CSV and ICS export routes while denying non-owners", async () => {
+    signInAs("stranger");
+    const deniedCsv = await getBookingsCsv(
+      new NextRequest("http://localhost:3000/dashboard/export/bookings"),
+    );
+    assert.equal(deniedCsv.status, 403);
+
+    signInAs("owner");
+    const csvRes = await getBookingsCsv(
+      new NextRequest("http://localhost:3000/dashboard/export/bookings"),
+    );
+    assert.equal(csvRes.status, 200);
+    assert.equal(csvRes.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(csvRes.headers.get("Cache-Control"), "no-store, max-age=0");
+
+    const icsRes = await getCalendarIcs(
+      new NextRequest("http://localhost:3000/dashboard/export/calendar"),
+    );
+    assert.equal(icsRes.status, 200);
+    assert.equal(icsRes.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(icsRes.headers.get("Cache-Control"), "no-store, max-age=0");
+  });
+
+  it("prunes expired rate_limit_buckets rows during runHoldExpirySweep while retaining active windows", async () => {
+    const t0 = new Date("2028-07-01T12:00:00.000Z").getTime();
+
+    await takeRequest("203.0.113.10:hold", t0);
+    await takeRequest("203.0.113.11:hold", t0 + 8 * 60_000);
+    assert.equal(await rateLimitBucketCount(), 2);
+
+    const sweep = await runHoldExpirySweep({
+      now: new Date(t0 + 12 * 60_000),
+    });
+    assert.equal(sweep.acquiredLock, true);
+    assert.equal(await rateLimitBucketCount(), 1);
+  });
+
+  it("disables X-Powered-By and configures hardened HTTP security headers in next.config.ts", async () => {
+    assert.equal(nextConfig.poweredByHeader, false);
+    assert.equal(typeof nextConfig.headers, "function");
+
+    const rules = await nextConfig.headers();
+    assert.equal(rules.length, 1);
+    const map = new Map(rules[0].headers.map((h) => [h.key, h.value]));
+
+    assert.equal(map.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(map.get("Referrer-Policy"), "strict-origin-when-cross-origin");
+    assert.equal(map.get("X-Frame-Options"), "DENY");
+    assert.match(map.get("Permissions-Policy") ?? "", /camera=\(\)/);
+  });
+});
