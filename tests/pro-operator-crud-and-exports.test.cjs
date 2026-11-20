@@ -161,3 +161,73 @@ describe("Bug 2, Bug 5, Features 2, 3, 5, .ics, and Full Operator CRUD", () => {
       customer: null,
     });
 
+    await db.insert(schema.payments).values([
+      {
+        bookingId: recentPast.id,
+        provider: "razorpay",
+        providerOrderId: "ord_kpi_1",
+        providerPaymentId: "pay_kpi_1",
+        amount: 100000,
+        currency: "INR",
+        status: "captured",
+        refundRequired: false,
+      },
+      {
+        bookingId: cancelledRefundRetry.id,
+        provider: "razorpay",
+        providerOrderId: "ord_kpi_2",
+        providerPaymentId: "pay_kpi_2",
+        amount: 100000,
+        currency: "INR",
+        status: "captured",
+        refundRequired: true,
+        providerRefundId: null,
+      },
+      {
+        bookingId: stuckPending.id,
+        provider: "razorpay",
+        providerOrderId: "ord_kpi_stuck",
+        amount: 100000,
+        currency: "INR",
+        status: "created",
+        createdAt: new Date("2027-08-20T05:15:00.000Z"),
+      },
+    ]);
+
+    const read = await bookingsService.readOwnerBookings({}, { now });
+    assert.equal(read.state, "ready");
+    assert.equal(read.filter.from, "2027-08-06");
+    assert.equal(read.filter.to, "2027-09-03");
+    assert.ok(read.items.some((item) => item.id === recentPast.id));
+
+    assert.equal(read.paymentsOverview.capturedCount, 1);
+    assert.equal(read.paymentsOverview.pendingRefundsCount, 1);
+    assert.equal(read.paymentsOverview.refundsNeedingRetryCount, 1);
+    assert.equal(read.paymentsOverview.stuckCreatedCount, 1);
+
+    const listMarkup = await renderedMarkup({
+      path: DASHBOARD_PATH,
+      render: () =>
+        React.createElement(OwnerBookingsRoute, {
+          searchParams: Promise.resolve({}),
+          readOptions: { now },
+        }),
+    });
+    assert.ok(listMarkup.includes('data-payments-overview="true"'));
+    assert.ok(!listMarkup.includes("customer@example.com"));
+  });
+
+  it("Feature 3 — projects per-channel reminder telemetry on booking detail and retries permanently failed reminders", async () => {
+    const now = new Date("2027-08-18T06:00:00.000Z");
+    const futureBooking = await addBooking({
+      serviceId: mainService.id,
+      startsAt: new Date("2027-08-25T06:00:00.000Z"),
+      endsAt: new Date("2027-08-25T07:00:00.000Z"),
+      status: "confirmed",
+      customer: {
+        name: "Devika Shah",
+        email: "devika@example.com",
+        phone: "+919876543210",
+      },
+    });
+
