@@ -343,3 +343,29 @@ describe("smooth UI booking workspace, Edge instrumentation guard, and owner ana
           continue;
         }
 
+        const matchedClient = ["", ".ts", ".tsx"]
+          .map((ext) => `${baseTarget}${ext}`)
+          .find((candidate) => clientRelPaths.has(candidate));
+        if (!matchedClient) {
+          continue;
+        }
+
+        const namedSpecifiers = match[1]
+          .split(",")
+          .map((token) => token.trim())
+          .filter(Boolean)
+          .filter((token) => !token.startsWith("type "));
+
+        for (const named of namedSpecifiers) {
+          const exportedName = named.split(/\s+as\s+/)[0].trim();
+          // Only PascalCase React Component exports may cross a Server -> Client import boundary.
+          if (!/^[A-Z]/.test(exportedName)) {
+            violations.push(`${rel} -> ${matchedClient} (${exportedName})`);
+          }
+        }
+      }
+    }
+
+    assert.deepEqual(violations, []);
+  });
+});
