@@ -208,3 +208,75 @@ describe("smooth UI booking workspace, Edge instrumentation guard, and owner ana
     assert.equal(analytics.topServices[0].confirmedCount, 1);
     assert.equal(analytics.topServices[0].settledMinorUnits, 250000);
 
+    const morningBand = analytics.peakHeatmap.bands.find(
+      (band) => band.id === "morning",
+    );
+    const afternoonBand = analytics.peakHeatmap.bands.find(
+      (band) => band.id === "afternoon",
+    );
+    const eveningBand = analytics.peakHeatmap.bands.find(
+      (band) => band.id === "evening",
+    );
+    // Thursday (index 4): 09:30 IST and 14:30 IST; Friday (index 5): 17:30 IST.
+    assert.equal(morningBand.countsByWeekday[4], 1);
+    assert.equal(afternoonBand.countsByWeekday[4], 1);
+    assert.equal(eveningBand.countsByWeekday[5], 1);
+
+    // Analytics payload must never contain customer PII.
+    const serializedAnalytics = JSON.stringify(analytics);
+    assert.ok(!serializedAnalytics.includes("Ananya"));
+    assert.ok(!serializedAnalytics.includes("ananya.secret@example.com"));
+    assert.ok(!serializedAnalytics.includes("+919811112222"));
+
+    // SSR dashboard markup renders analytics cards & peak-hour heatmap without inline styles or leaked email/phone.
+    const dashboardMarkup = await renderedMarkup({
+      path: DASHBOARD_PATH,
+      render: () =>
+        React.createElement(OwnerBookingsRoute, {
+          searchParams: Promise.resolve({
+            from: "2027-08-10",
+            to: "2027-08-16",
+          }),
+          readOptions: { now: FIXED_NOW },
+        }),
+    });
+    assert.ok(dashboardMarkup.includes('data-analytics-charts="true"'));
+    assert.ok(dashboardMarkup.includes('data-peak-heatmap="true"'));
+    assert.ok(!dashboardMarkup.includes('style="'));
+    assert.ok(!dashboardMarkup.includes("ananya.secret@example.com"));
+    assert.ok(!dashboardMarkup.includes("+919811112222"));
+  });
+
+  it("renders the interactive landing preview and 3-panel /book workspace with accessible focus rings", async () => {
+    await availabilityActions.updateWeeklyHours([
+      { weekday: 0, hours: { opens: "09:00", closes: "18:00" } },
+      { weekday: 1, hours: { opens: "09:00", closes: "18:00" } },
+      { weekday: 2, hours: { opens: "09:00", closes: "18:00" } },
+      { weekday: 3, hours: { opens: "09:00", closes: "18:00" } },
+      { weekday: 4, hours: { opens: "09:00", closes: "18:00" } },
+      { weekday: 5, hours: { opens: "09:00", closes: "18:00" } },
+      { weekday: 6, hours: { opens: "09:00", closes: "18:00" } },
+    ]);
+
+    const landingMarkup = await renderedMarkup({
+      path: "/",
+      render: () => React.createElement(HomePage),
+    });
+    assert.ok(landingMarkup.includes("Interactive flow preview"));
+    assertKeyboardControls(landingMarkup, visualCss.text, {
+      subject: "/ landing interactive preview",
+      expectedCount: 15,
+    });
+
+    const futureDate = addDays(todayIn(KOLKATA), 7);
+    const bookMarkup = await renderedMarkup({
+      path: bookHref({ service: primaryService.id, date: futureDate }),
+      render: () =>
+        React.createElement(BookPage, {
+          searchParams: Promise.resolve({
+            service: primaryService.id,
+            date: futureDate,
+          }),
+        }),
+    });
+
