@@ -144,3 +144,67 @@ describe("smooth UI booking workspace, Edge instrumentation guard, and owner ana
         status: "captured",
         refundRequired: false,
       },
+      {
+        bookingId: confirmedAfternoon.id,
+        provider: "razorpay",
+        providerOrderId: "order_analytics_2",
+        providerPaymentId: "pay_analytics_2",
+        amount: 90000,
+        currency: "INR",
+        status: "captured",
+        refundRequired: false,
+      },
+      // Cancelled booking awaiting refund must NOT count toward net settled revenue.
+      {
+        bookingId: cancelledRefund.id,
+        provider: "razorpay",
+        providerOrderId: "order_analytics_3",
+        providerPaymentId: "pay_analytics_3",
+        amount: 250000,
+        currency: "INR",
+        status: "captured",
+        refundRequired: true,
+      },
+      {
+        bookingId: pendingEvening.id,
+        provider: "razorpay",
+        providerOrderId: "order_analytics_4",
+        amount: 250000,
+        currency: "INR",
+        status: "created",
+        refundRequired: false,
+      },
+    ]);
+
+    const read = await readOwnerBookings(
+      { from: "2027-08-10", to: "2027-08-16" },
+      { now: FIXED_NOW },
+    );
+    assert.equal(read.state, "ready");
+
+    const { analytics } = read;
+    assert.equal(analytics.primaryCurrency, "INR");
+    assert.equal(analytics.dailySeries.length, 7);
+
+    const aug12 = analytics.dailySeries.find((pt) => pt.date === "2027-08-12");
+    assert.ok(aug12);
+    assert.equal(aug12.confirmedCount, 2);
+    assert.equal(aug12.settledMinorUnits, 340000);
+
+    assert.deepEqual(analytics.statusBreakdown, {
+      confirmedCount: 2,
+      pendingCount: 1,
+      cancelledCount: 1,
+      expiredCount: 0,
+      totalWindowCount: 4,
+      conversionRatePct: 50,
+    });
+
+    assert.equal(analytics.topServices.length, 2);
+    assert.equal(
+      analytics.topServices[0].serviceName,
+      "Executive Strategy Consultation",
+    );
+    assert.equal(analytics.topServices[0].confirmedCount, 1);
+    assert.equal(analytics.topServices[0].settledMinorUnits, 250000);
+
