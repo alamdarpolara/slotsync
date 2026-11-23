@@ -280,3 +280,66 @@ describe("smooth UI booking workspace, Edge instrumentation guard, and owner ana
         }),
     });
 
+    assert.ok(bookMarkup.includes('aria-label="Booking progress"'));
+    assert.ok(bookMarkup.includes('aria-label="Next month"'));
+    assert.ok(bookMarkup.includes('aria-current="date"'));
+    assert.ok(bookMarkup.includes('aria-label="Clock format"'));
+    const slotCount = (bookMarkup.match(/<form /g) ?? []).length;
+    assert.ok(slotCount > 0, "expected at least one bookable slot form");
+  });
+
+  it("skips Node-only background job imports when NEXT_RUNTIME is edge", async () => {
+    const previousRuntime = process.env.NEXT_RUNTIME;
+    process.env.NEXT_RUNTIME = "edge";
+    try {
+      await assert.doesNotReject(() => registerInstrumentation());
+    } finally {
+      if (previousRuntime === undefined) {
+        delete process.env.NEXT_RUNTIME;
+      } else {
+        process.env.NEXT_RUNTIME = previousRuntime;
+      }
+    }
+  });
+
+  it("ensures no Server Component imports plain helper functions from a 'use client' module", () => {
+    const allSources = sourcesInSrc();
+    const clientRelPaths = new Set();
+
+    for (const file of allSources) {
+      const src = readSource(file);
+      if (/^\s*["']use client["']/.test(src)) {
+        clientRelPaths.add(repoRelative(file));
+      }
+    }
+
+    const violations = [];
+
+    for (const file of allSources) {
+      const rel = repoRelative(file);
+      if (clientRelPaths.has(rel)) {
+        continue;
+      }
+
+      const src = readSource(file);
+      const importRegex =
+        /import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+["']([^"']+)["']/g;
+      let match;
+
+      while ((match = importRegex.exec(src)) !== null) {
+        if (match[0].startsWith("import type")) {
+          continue;
+        }
+
+        const specifier = match[2];
+        const baseTarget = specifier.startsWith("@/")
+          ? path.posix.join("src", specifier.slice(2))
+          : specifier.startsWith(".")
+            ? path.posix.normalize(
+                path.posix.join(path.posix.dirname(rel), specifier),
+              )
+            : null;
+        if (!baseTarget) {
+          continue;
+        }
+
