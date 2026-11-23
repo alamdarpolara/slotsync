@@ -127,6 +127,13 @@
       "when": 1795910063387,
       "tag": "0017_breezy_terror",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795939705966,
+      "tag": "0018_booking_internal_notes",
+      "breakpoints": true
     }
   ]
 }
