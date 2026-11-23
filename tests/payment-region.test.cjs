@@ -85,3 +85,54 @@ function settingsFormData({
   return form;
 }
 
+describe("Payment region — /dashboard/settings UI, currency defaults, provider routing, migration defaults, and booked-service warning gate", () => {
+  before(async () => {
+    await emptyEveryTable();
+  });
+
+  beforeEach(async () => {
+    await emptyEveryTable();
+    await resetRateLimits();
+    signInAs("owner");
+  });
+
+  after(async () => {
+    await emptyEveryTable();
+    await close();
+  });
+
+  it("renders Payment region ('India' / 'Worldwide') right beside Business timezone (IANA) on /dashboard/settings", async () => {
+    await settingsActions.updateBusinessSettings({
+      businessName: "Patan Dental Care",
+      timezone: "Asia/Kolkata",
+      paymentRegion: "india",
+      slotIntervalMinutes: 30,
+      holdMinutes: 15,
+    });
+
+    const markup = await renderedMarkup({
+      path: DASHBOARD_SETTINGS_PATH,
+      render: () =>
+        React.createElement(OwnerSettingsRoute, {
+          onUpdateSettings: settingsActions.updateBusinessSettings,
+          onRunMaintenanceSweeps: settingsActions.runOwnerMaintenanceSweeps,
+        }),
+    });
+
+    const selects = tagsOf(markup, "select");
+    const selectIds = selects.map((tag) => attributeOf(tag, "id"));
+    assert.deepEqual(selectIds.slice(0, 2), [
+      "settings-timezone",
+      "settings-payment-region",
+    ]);
+
+    const options = tagsOf(markup, "option").filter((tag) => {
+      const val = attributeOf(tag, "value");
+      return val === "india" || val === "worldwide";
+    });
+    assert.equal(options.length, 2);
+    assert.ok(markup.includes(">India</option>"));
+    assert.ok(markup.includes(">Worldwide</option>"));
+    assert.ok(markup.includes("Payment region"));
+  });
+
