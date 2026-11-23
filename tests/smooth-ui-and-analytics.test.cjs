@@ -84,3 +84,63 @@ describe("smooth UI booking workspace, Edge instrumentation guard, and owner ana
     await close();
   });
 
+  it("aggregates timezone-aware daily settled revenue, funnel conversion, top services, and peak-hour heatmap with zero PII", async () => {
+    // 2027-08-12 is a Thursday in Asia/Kolkata (+05:30).
+    // 04:00Z -> 09:30 IST ("morning" 08–11 band, weekday 4 = Thu)
+    // 09:00Z -> 14:30 IST ("afternoon" 14–17 band, weekday 4 = Thu)
+    const [
+      confirmedMorning,
+      confirmedAfternoon,
+      pendingEvening,
+      cancelledRefund,
+    ] = await db
+      .insert(schema.bookings)
+      .values([
+        {
+          serviceId: primaryService.id,
+          startsAt: new Date("2027-08-12T04:00:00.000Z"),
+          endsAt: new Date("2027-08-12T05:00:00.000Z"),
+          status: "confirmed",
+          customerName: "Ananya Rao",
+          customerEmail: "ananya.secret@example.com",
+          customerPhone: "+919811112222",
+        },
+        {
+          serviceId: secondaryService.id,
+          startsAt: new Date("2027-08-12T09:00:00.000Z"),
+          endsAt: new Date("2027-08-12T09:30:00.000Z"),
+          status: "confirmed",
+          customerName: "Vikram Patel",
+          customerEmail: "vikram.secret@example.com",
+          customerPhone: "+919833334444",
+        },
+        {
+          serviceId: primaryService.id,
+          startsAt: new Date("2027-08-13T12:00:00.000Z"),
+          endsAt: new Date("2027-08-13T13:00:00.000Z"),
+          status: "pending",
+          holdExpiresAt: new Date("2027-08-10T06:20:00.000Z"),
+        },
+        {
+          serviceId: primaryService.id,
+          startsAt: new Date("2027-08-14T05:00:00.000Z"),
+          endsAt: new Date("2027-08-14T06:00:00.000Z"),
+          status: "cancelled",
+          customerName: "Neha Kulkarni",
+          customerEmail: "neha.secret@example.com",
+          customerPhone: "+919855556666",
+        },
+      ])
+      .returning();
+
+    await db.insert(schema.payments).values([
+      {
+        bookingId: confirmedMorning.id,
+        provider: "razorpay",
+        providerOrderId: "order_analytics_1",
+        providerPaymentId: "pay_analytics_1",
+        amount: 250000,
+        currency: "INR",
+        status: "captured",
+        refundRequired: false,
+      },
