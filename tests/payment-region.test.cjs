@@ -395,3 +395,68 @@ describe("Payment region — /dashboard/settings UI, currency defaults, provider
     assert.equal(immediateSwitch.data.paymentRegion, "worldwide");
     assert.equal(immediateSwitch.data.updatedServicesCount, 1);
 
+    let rows = await db.select().from(schema.services);
+    let byId = new Map(rows.map((r) => [r.id, r.currency]));
+    assert.equal(byId.get(unbookedRupees.id), "USD");
+    assert.equal(byId.get(euroService.id), "EUR");
+
+    // 2. Now create a booking + payment on `euroService` (EUR) and attempt switching Worldwide -> India
+    // WITHOUT confirming booked-service currency changes.
+    const bookedRow = await addBooking({
+      serviceId: euroService.id,
+      startsAt: HOLD_STARTS_AT,
+      endsAt: HOLD_ENDS_AT,
+      status: "confirmed",
+    });
+    const [paymentRow] = await db
+      .insert(schema.payments)
+      .values({
+        bookingId: bookedRow.id,
+        provider: "stripe",
+        providerOrderId: "cs_test_existing_eur",
+        providerPaymentId: "pi_existing_eur",
+        amount: 12000,
+        currency: "EUR",
+        status: "captured",
+      })
+      .returning();
+
+    const readBefore = await readOwnerSettings({ now: FIXED_NOW });
+    assert.deepEqual(readBefore.bookedServiceImpact.india, {
+      count: 1,
+      serviceNames: ["European Trunk Show"],
+    });
+    assert.deepEqual(readBefore.bookedServiceImpact.worldwide, {
+      count: 0,
+      serviceNames: [],
+    });
+
+    const { result: warnedSwitch } = await inActionScope(
+      { path: DASHBOARD_SETTINGS_PATH },
+      () =>
+        runUpdateBusinessSettingsForm(
+          settingsActions.updateBusinessSettings,
+          null,
+          settingsFormData({
+            businessName: "Bespoke Atelier",
+            timezone: "Asia/Kolkata",
+            paymentRegion: "india",
+            confirmBookedServiceCurrencyChange: false,
+          }),
+        ),
+    );
+    assert.equal(warnedSwitch.status, "invalid");
+    assert.equal(
+      warnedSwitch.issues[0].code,
+      "confirm_booked_service_currency_change",
+    );
+    assert.ok(warnedSwitch.issues[0].message.includes("European Trunk Show"));
+
+    // Verify NOTHING was mutated when confirmation was withheld.
+    const settingsAfterRefusal = await readOwnerSettings({ now: FIXED_NOW });
+    assert.equal(settingsAfterRefusal.values.paymentRegion, "worldwide");
+    rows = await db.select().from(schema.services);
+    byId = new Map(rows.map((r) => [r.id, r.currency]));
+    assert.equal(byId.get(unbookedRupees.id), "USD");
+    assert.equal(byId.get(euroService.id), "EUR");
+
