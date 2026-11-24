@@ -533,3 +533,54 @@ describe("Payment region — /dashboard/settings UI, currency defaults, provider
       holdMinutes: 15,
     });
 
+    const indiaService = await addService({
+      name: "India Session",
+      durationMinutes: 30,
+      price: 50000,
+      currency: "INR",
+    });
+    const worldwideService = await addService({
+      name: "Worldwide Session",
+      durationMinutes: 30,
+      price: 5000,
+      currency: "USD",
+    });
+
+    const indiaHold = await addBooking({
+      serviceId: indiaService.id,
+      startsAt: HOLD_STARTS_AT,
+      endsAt: HOLD_ENDS_AT,
+      status: "pending",
+      holdExpiresAt: new Date(FIXED_NOW.getTime() + 15 * 60_000),
+      customer: null,
+    });
+    const worldwideHold = await addBooking({
+      serviceId: worldwideService.id,
+      startsAt: new Date("2027-09-16T10:00:00.000Z"),
+      endsAt: new Date("2027-09-16T11:00:00.000Z"),
+      status: "pending",
+      holdExpiresAt: new Date(FIXED_NOW.getTime() + 15 * 60_000),
+      customer: null,
+    });
+
+    // Spawn an isolated child process with all payment provider env vars stripped so `env` resolves
+    // with neither Razorpay nor Stripe configured.
+    const emptyEnvFile = join(
+      mkdtempSync(join(tmpdir(), "payment-region-not-configured-")),
+      "empty.env",
+    );
+    writeFileSync(emptyEnvFile, "");
+
+    const childEnv = { ...process.env };
+    for (const key of [
+      "RAZORPAY_KEY_ID",
+      "RAZORPAY_KEY_SECRET",
+      "RAZORPAY_WEBHOOK_SECRET",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_WEBHOOK_SECRET",
+      "APP_URL",
+      "NODE_OPTIONS",
+    ]) {
+      delete childEnv[key];
+    }
+
