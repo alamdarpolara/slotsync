@@ -323,3 +323,75 @@ describe("Payment region — /dashboard/settings UI, currency defaults, provider
         'ALTER TABLE "business_settings" ALTER COLUMN "payment_region" DROP NOT NULL',
       );
 
+      const evaluateBackfillForCurrencies = async (currencies) => {
+        await client.query('DELETE FROM "services"');
+        await client.query('DELETE FROM "business_settings"');
+        await client.query(
+          `INSERT INTO "business_settings" ("business_name", "timezone", "slot_interval_minutes", "hold_minutes", "payment_region")
+           VALUES ('Migration Probe', 'Asia/Kolkata', 30, 15, NULL)`,
+        );
+        for (let i = 0; i < currencies.length; i += 1) {
+          await client.query(
+            `INSERT INTO "services" ("name", "duration_minutes", "buffer_minutes", "price", "currency", "active")
+             VALUES ($1, 30, 0, 5000, $2, true)`,
+            [`Service ${i + 1}`, currencies[i]],
+          );
+        }
+        await client.query(backfillSql);
+        const res = await client.query(
+          'SELECT "payment_region" FROM "business_settings" LIMIT 1',
+        );
+        return res.rows[0].payment_region;
+      };
+
+      assert.equal(await evaluateBackfillForCurrencies(["INR"]), "india");
+      assert.equal(
+        await evaluateBackfillForCurrencies(["INR", "INR"]),
+        "india",
+      );
+      assert.equal(await evaluateBackfillForCurrencies([]), "worldwide");
+      assert.equal(await evaluateBackfillForCurrencies(["USD"]), "worldwide");
+      assert.equal(
+        await evaluateBackfillForCurrencies(["INR", "EUR"]),
+        "worldwide",
+      );
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+
+  it("syncs unbooked services immediately when Payment region changes, and warns before touching services with bookings or payments", async () => {
+    await settingsActions.updateBusinessSettings({
+      businessName: "Bespoke Atelier",
+      timezone: "Asia/Kolkata",
+      paymentRegion: "india",
+      slotIntervalMinutes: 30,
+      holdMinutes: 15,
+    });
+
+    const unbookedRupees = await addService({
+      name: "Unbooked Styling",
+      durationMinutes: 30,
+      price: 40000,
+      currency: "INR",
+    });
+    const euroService = await addService({
+      name: "European Trunk Show",
+      durationMinutes: 60,
+      price: 12000,
+      currency: "EUR",
+    });
+
+    // 1. With ZERO bookings/payments, switching India -> Worldwide updates INR -> USD immediately and keeps EUR!
+    const immediateSwitch = await settingsActions.updateBusinessSettings({
+      businessName: "Bespoke Atelier",
+      timezone: "Asia/Kolkata",
+      paymentRegion: "worldwide",
+      slotIntervalMinutes: 30,
+      holdMinutes: 15,
+    });
+    assert.equal(immediateSwitch.status, "ok");
+    assert.equal(immediateSwitch.data.paymentRegion, "worldwide");
+    assert.equal(immediateSwitch.data.updatedServicesCount, 1);
+
