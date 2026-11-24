@@ -136,3 +136,73 @@ describe("Payment region — /dashboard/settings UI, currency defaults, provider
     assert.ok(markup.includes("Payment region"));
   });
 
+  it("prices India services in INR and routes checkout to Razorpay", async () => {
+    const { result: saved } = await inActionScope(
+      { path: DASHBOARD_SETTINGS_PATH },
+      () =>
+        runUpdateBusinessSettingsForm(
+          settingsActions.updateBusinessSettings,
+          null,
+          settingsFormData({
+            businessName: "Mumbai Skin Clinic",
+            timezone: "Asia/Kolkata",
+            paymentRegion: "india",
+          }),
+        ),
+    );
+    assert.equal(saved.status, "ok");
+    assert.equal(saved.data.paymentRegion, "india");
+
+    // Verify /dashboard/services prefills INR for India region.
+    const servicesMarkup = await renderedMarkup({
+      path: DASHBOARD_SERVICES_PATH,
+      render: () =>
+        React.createElement(OwnerServicesRoute, {
+          onCreateService: serviceActions.createService,
+          onUpdateService: serviceActions.updateService,
+          onToggleServiceActive: serviceActions.toggleServiceActive,
+        }),
+    });
+    assert.ok(
+      servicesMarkup.includes('id="create-service-currency"') &&
+        servicesMarkup.includes('value="INR"'),
+    );
+
+    // Omitting currency on createService defaults to INR when paymentRegion is india.
+    const createForm = new FormData();
+    createForm.set("name", "Ayurvedic Consultation");
+    createForm.set("durationMinutes", "60");
+    createForm.set("bufferMinutes", "0");
+    createForm.set("price", "75000");
+    createForm.set("active", "on");
+
+    const { result: created } = await inActionScope(
+      { path: DASHBOARD_SERVICES_PATH },
+      () =>
+        runCreateServiceForm(serviceActions.createService, null, createForm),
+    );
+    assert.equal(created.status, "ok");
+    assert.equal(created.data.currency, "INR");
+
+    // Hold a booking on this INR service and place an order — providerForCurrency routes to Razorpay.
+    const hold = await addBooking({
+      serviceId: created.data.id,
+      startsAt: HOLD_STARTS_AT,
+      endsAt: HOLD_ENDS_AT,
+      status: "pending",
+      holdExpiresAt: new Date(FIXED_NOW.getTime() + 15 * 60_000),
+      customer: null,
+    });
+
+    const razorpayScript = createRazorpayScript();
+    const orderOutcome = await placeOrder(
+      {
+        holdId: hold.id,
+        ...CUSTOMER,
+      },
+      {
+        now: FIXED_NOW,
+        transport: razorpayScript.transport,
+      },
+    );
+
