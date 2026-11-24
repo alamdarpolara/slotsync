@@ -134,6 +134,27 @@
       "when": 1795939705966,
       "tag": "0018_booking_internal_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795956000000,
+      "tag": "0019_payment_region",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795963200000,
+      "tag": "0020_expanded_business_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795970400000,
+      "tag": "0021_studio_closure_and_booking_settings",
+      "breakpoints": true
     }
   ]
 }
