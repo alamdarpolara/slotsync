@@ -206,3 +206,67 @@ describe("Payment region — /dashboard/settings UI, currency defaults, provider
       },
     );
 
+    assert.equal(orderOutcome.status, "ordered");
+    assert.equal(orderOutcome.order.provider, "razorpay");
+    assert.equal(orderOutcome.order.currency, "INR");
+    assert.equal(orderOutcome.order.amount, 75000);
+    assert.equal(razorpayScript.requests.length, 1);
+  });
+
+  it("prices Worldwide services in USD by default (preserving non-INR currencies) and routes checkout to Stripe", async () => {
+    const { result: saved } = await inActionScope(
+      { path: DASHBOARD_SETTINGS_PATH },
+      () =>
+        runUpdateBusinessSettingsForm(
+          settingsActions.updateBusinessSettings,
+          null,
+          settingsFormData({
+            businessName: "Global Coaching Studio",
+            timezone: "America/New_York",
+            paymentRegion: "worldwide",
+          }),
+        ),
+    );
+    assert.equal(saved.status, "ok");
+    assert.equal(saved.data.paymentRegion, "worldwide");
+
+    // Verify /dashboard/services prefills USD for Worldwide region.
+    const servicesMarkup = await renderedMarkup({
+      path: DASHBOARD_SERVICES_PATH,
+      render: () =>
+        React.createElement(OwnerServicesRoute, {
+          onCreateService: serviceActions.createService,
+          onUpdateService: serviceActions.updateService,
+          onToggleServiceActive: serviceActions.toggleServiceActive,
+        }),
+    });
+    assert.ok(
+      servicesMarkup.includes('id="create-service-currency"') &&
+        servicesMarkup.includes('value="USD"'),
+    );
+
+    // Omitting currency on createService defaults to USD when paymentRegion is worldwide.
+    const createForm = new FormData();
+    createForm.set("name", "Executive Coaching");
+    createForm.set("durationMinutes", "60");
+    createForm.set("bufferMinutes", "0");
+    createForm.set("price", "15000");
+    createForm.set("active", "on");
+
+    const { result: created } = await inActionScope(
+      { path: DASHBOARD_SERVICES_PATH },
+      () =>
+        runCreateServiceForm(serviceActions.createService, null, createForm),
+    );
+    assert.equal(created.status, "ok");
+    assert.equal(created.data.currency, "USD");
+
+    const hold = await addBooking({
+      serviceId: created.data.id,
+      startsAt: HOLD_STARTS_AT,
+      endsAt: HOLD_ENDS_AT,
+      status: "pending",
+      holdExpiresAt: new Date(FIXED_NOW.getTime() + 15 * 60_000),
+      customer: null,
+    });
+
