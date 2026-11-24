@@ -270,3 +270,56 @@ describe("Payment region — /dashboard/settings UI, currency defaults, provider
       customer: null,
     });
 
+    const stripeScript = createStripeScript();
+    const orderOutcome = await placeOrder(
+      {
+        holdId: hold.id,
+        ...CUSTOMER,
+      },
+      {
+        now: FIXED_NOW,
+        transport: stripeScript.transport,
+      },
+    );
+
+    assert.equal(orderOutcome.status, "ordered");
+    assert.equal(orderOutcome.order.provider, "stripe");
+    assert.equal(orderOutcome.order.currency, "USD");
+    assert.equal(orderOutcome.order.amount, 15000);
+    assert.ok(
+      orderOutcome.order.redirectUrl.startsWith("https://checkout.stripe.com/"),
+    );
+    assert.equal(stripeScript.requests.length, 1);
+  });
+
+  it("backfills existing INR-only businesses to 'india' and all other businesses to 'worldwide' in migration 0019", async () => {
+    // Pure helper truth table.
+    assert.equal(inferPaymentRegionFromCurrencies(["INR", "inr "]), "india");
+    assert.equal(inferPaymentRegionFromCurrencies([]), "worldwide");
+    assert.equal(inferPaymentRegionFromCurrencies(["USD"]), "worldwide");
+    assert.equal(inferPaymentRegionFromCurrencies(["INR", "USD"]), "worldwide");
+    assert.equal(resolveServiceCurrencyForRegion("india", "USD"), "INR");
+    assert.equal(resolveServiceCurrencyForRegion("worldwide", "INR"), "USD");
+    assert.equal(resolveServiceCurrencyForRegion("worldwide", "EUR"), "EUR");
+
+    // Extract the exact UPDATE backfill statement from drizzle/0019_payment_region.sql and execute it
+    // against real PostgreSQL states inside a rolled-back transaction.
+    const migrationSql = readFileSync(
+      join(process.cwd(), "drizzle/0019_payment_region.sql"),
+      "utf8",
+    );
+    const statements = migrationSql
+      .split("--> statement-breakpoint")
+      .map((chunk) => chunk.trim());
+    const backfillSql = statements.find((stmt) =>
+      stmt.startsWith('UPDATE "business_settings"'),
+    );
+    assert.ok(backfillSql, "0019_payment_region.sql contains backfill UPDATE");
+
+    const client = await db.session.client.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        'ALTER TABLE "business_settings" ALTER COLUMN "payment_region" DROP NOT NULL',
+      );
+
