@@ -460,3 +460,76 @@ describe("Payment region — /dashboard/settings UI, currency defaults, provider
     assert.equal(byId.get(unbookedRupees.id), "USD");
     assert.equal(byId.get(euroService.id), "EUR");
 
+    // 3. Submit again WITH explicit confirmation — updates business_settings + services atomically,
+    // while leaving historical payment records untouched.
+    const { result: confirmedSwitch } = await inActionScope(
+      { path: DASHBOARD_SETTINGS_PATH },
+      () =>
+        runUpdateBusinessSettingsForm(
+          settingsActions.updateBusinessSettings,
+          null,
+          settingsFormData({
+            businessName: "Bespoke Atelier",
+            timezone: "Asia/Kolkata",
+            paymentRegion: "india",
+            confirmBookedServiceCurrencyChange: true,
+          }),
+        ),
+    );
+    assert.equal(confirmedSwitch.status, "ok");
+    assert.equal(confirmedSwitch.data.paymentRegion, "india");
+    assert.equal(confirmedSwitch.data.updatedServicesCount, 2);
+
+    rows = await db.select().from(schema.services);
+    byId = new Map(rows.map((r) => [r.id, r.currency]));
+    assert.equal(byId.get(unbookedRupees.id), "INR");
+    assert.equal(byId.get(euroService.id), "INR");
+
+    const [storedPayment] = await db.select().from(schema.payments);
+    assert.equal(storedPayment.id, paymentRow.id);
+    assert.equal(storedPayment.currency, "EUR");
+
+    // 4. Switching India -> Worldwide now warns about `euroService` (now INR, with a booking/payment)
+    // until confirmed, and once confirmed converts INR -> USD.
+    const unconfirmedBack = await settingsActions.updateBusinessSettings({
+      businessName: "Bespoke Atelier",
+      timezone: "Asia/Kolkata",
+      paymentRegion: "worldwide",
+      slotIntervalMinutes: 30,
+      holdMinutes: 15,
+    });
+    assert.equal(unconfirmedBack.status, "invalid");
+    assert.equal(
+      unconfirmedBack.issues[0].code,
+      "confirm_booked_service_currency_change",
+    );
+
+    const confirmedBack = await settingsActions.updateBusinessSettings({
+      businessName: "Bespoke Atelier",
+      timezone: "Asia/Kolkata",
+      paymentRegion: "worldwide",
+      slotIntervalMinutes: 30,
+      holdMinutes: 15,
+      confirmBookedServiceCurrencyChange: true,
+    });
+    assert.equal(confirmedBack.status, "ok");
+    rows = await db.select().from(schema.services);
+    byId = new Map(rows.map((r) => [r.id, r.currency]));
+    assert.equal(byId.get(unbookedRupees.id), "USD");
+    assert.equal(byId.get(euroService.id), "USD");
+  });
+
+  it("keeps the 'This business cannot take a payment yet' not_configured error working for both India and Worldwide", async () => {
+    assert.equal(
+      payNoticeCopyFor("not_configured").title,
+      "This business cannot take a payment yet",
+    );
+
+    await settingsActions.updateBusinessSettings({
+      businessName: "Unconfigured Provider Studio",
+      timezone: "Asia/Kolkata",
+      paymentRegion: "india",
+      slotIntervalMinutes: 30,
+      holdMinutes: 15,
+    });
+
