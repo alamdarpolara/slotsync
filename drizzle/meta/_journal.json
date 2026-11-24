@@ -134,6 +134,13 @@
       "when": 1795939705966,
       "tag": "0018_booking_internal_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795956000000,
+      "tag": "0019_payment_region",
+      "breakpoints": true
     }
   ]
 }
