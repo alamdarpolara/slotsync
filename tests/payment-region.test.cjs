@@ -584,3 +584,44 @@ describe("Payment region — /dashboard/settings UI, currency defaults, provider
       delete childEnv[key];
     }
 
+    const probeScript = `
+      require("./tests/support/load-typescript.cjs").install();
+      const { placeOrder } = require("@/services/payments/orders");
+      const { payNoticeCopyFor } = require("@/components/book/state-copy");
+      const { closeDb } = require("@/db");
+      (async () => {
+        const now = new Date(${JSON.stringify(FIXED_NOW.toISOString())});
+        const customer = ${JSON.stringify(CUSTOMER)};
+        const inr = await placeOrder({ holdId: ${JSON.stringify(indiaHold.id)}, ...customer }, { now });
+        const usd = await placeOrder({ holdId: ${JSON.stringify(worldwideHold.id)}, ...customer }, { now });
+        await closeDb();
+        process.stdout.write(JSON.stringify({
+          inrReason: inr.status === "refused" ? inr.reason : inr.status,
+          usdReason: usd.status === "refused" ? usd.reason : usd.status,
+          title: payNoticeCopyFor("not_configured").title,
+        }));
+      })().catch((err) => {
+        console.error(err);
+        process.exit(1);
+      });
+    `;
+
+    const child = spawnSync(
+      process.execPath,
+      [`--env-file=${emptyEnvFile}`, "-e", probeScript],
+      {
+        cwd: process.cwd(),
+        env: childEnv,
+        encoding: "utf8",
+      },
+    );
+
+    assert.equal(child.status, 0, child.stderr);
+    const parsed = JSON.parse(child.stdout);
+    assert.deepEqual(parsed, {
+      inrReason: "not_configured",
+      usdReason: "not_configured",
+      title: "This business cannot take a payment yet",
+    });
+  });
+});
