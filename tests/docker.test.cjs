@@ -135,3 +135,77 @@ describe("compiled production CLI runtimes (migrate.mjs & run-jobs.mjs without d
         "pg-pool",
         "pg-protocol",
         "pg-types",
+        "pgpass",
+        "postgres-array",
+        "postgres-bytea",
+        "postgres-date",
+        "postgres-interval",
+        "split2",
+        "xtend",
+      ]) {
+        const target = path.join(ROOT, "node_modules", entry);
+        if (existsSync(target)) {
+          symlinkSync(
+            target,
+            path.join(isolatedRoot, "node_modules", entry),
+            "dir",
+          );
+        }
+      }
+
+      assert.equal(existsSync(path.join(isolatedRoot, "src")), false);
+      assert.equal(existsSync(path.join(isolatedRoot, "tests")), false);
+      assert.equal(
+        existsSync(path.join(isolatedRoot, "node_modules", "typescript")),
+        false,
+      );
+
+      const migrateRun = spawnSync(
+        process.execPath,
+        [path.join(isolatedRoot, "scripts", "migrate.mjs")],
+        {
+          cwd: isolatedRoot,
+          env: {
+            PATH: process.env.PATH,
+            DATABASE_URL: process.env.DATABASE_URL,
+          },
+          encoding: "utf8",
+        },
+      );
+      assert.equal(migrateRun.status, 0, migrateRun.stderr);
+
+      const migrateRecord = JSON.parse(migrateRun.stdout.trim());
+      assert.equal(migrateRecord.level, "info");
+      assert.equal(migrateRecord.event, "db.migrations.completed");
+      assert.equal(migrateRecord.appliedMigrations, 22);
+
+      const jobsRun = spawnSync(
+        process.execPath,
+        [path.join(isolatedRoot, "scripts", "run-jobs.mjs"), "--once"],
+        {
+          cwd: isolatedRoot,
+          env: {
+            PATH: process.env.PATH,
+            DATABASE_URL: process.env.DATABASE_URL,
+            CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY,
+            NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:
+              process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+            OWNER_EMAIL: process.env.OWNER_EMAIL,
+          },
+          encoding: "utf8",
+        },
+      );
+      assert.equal(jobsRun.status, 0, jobsRun.stderr);
+
+      const jobEvents = jobsRun.stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      assert.equal(jobEvents.length, 4);
+      assert.deepEqual(jobEvents.map((entry) => entry.sweep).sort(), [
+        "holds",
+        "payment_reconciliation",
+        "reminders",
+        "webhooks_and_refunds",
+      ]);
+
