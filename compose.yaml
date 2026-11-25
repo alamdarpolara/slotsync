@@ -14,3 +14,65 @@ x-app-env: &app-env
   NEXT_TELEMETRY_DISABLED: "1"
   DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://${POSTGRES_USER:-slotsync}:${POSTGRES_PASSWORD:-slotsync}@db:5432/${POSTGRES_DB:-slotsync}}
 
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-slotsync}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-slotsync}
+      POSTGRES_DB: ${POSTGRES_DB:-slotsync}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $${POSTGRES_USER:-slotsync} -d $${POSTGRES_DB:-slotsync}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - slotsync_internal
+
+  migrate:
+    image: slotsync:production
+    build: *app-build
+    restart: "no"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    command: ["node", "scripts/migrate.mjs"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - slotsync_internal
+
+  web:
+    image: slotsync:production
+    build: *app-build
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      ENABLE_BACKGROUND_JOBS: "${ENABLE_BACKGROUND_JOBS:-false}"
+    ports:
+      - "${PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
