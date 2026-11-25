@@ -1,0 +1,29 @@
+# Version control & local metadata
+.git
+.gitignore
+.DS_Store
+
+# Environment files — never copy host secrets into image layers or build context
+.env
+.env.*
+
+# Dependencies & build outputs (rebuilt deterministically inside builder stage)
+node_modules
+.next
+out
+build
+dist
+coverage
+.npm
+.cache
+*.tsbuildinfo
+next-env.d.ts
+
+# Test suite, local provisioning script, & operator docs (not needed in runtime image)
+tests
+docs
+README.md
+*.md
+*.log
+*.pem
+scripts/database.sh
