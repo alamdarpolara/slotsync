@@ -209,3 +209,62 @@ describe("compiled production CLI runtimes (migrate.mjs & run-jobs.mjs without d
         "webhooks_and_refunds",
       ]);
 
+      // Refuses placeholder DATABASE_URL without echoing credentials.
+      const placeholderSecret = "YOUR_SUPER_SECRET_DB_PASSWORD";
+      const badMigrateRun = spawnSync(
+        process.execPath,
+        [path.join(isolatedRoot, "scripts", "migrate.mjs")],
+        {
+          cwd: isolatedRoot,
+          env: {
+            PATH: process.env.PATH,
+            DATABASE_URL: `postgresql://slotsync:${placeholderSecret}@db:5432/slotsync`,
+          },
+          encoding: "utf8",
+        },
+      );
+      assert.equal(badMigrateRun.status, 1);
+      assert.ok(!badMigrateRun.stdout.includes(placeholderSecret));
+      assert.ok(!badMigrateRun.stderr.includes(placeholderSecret));
+      const badRecord = JSON.parse(badMigrateRun.stderr.trim());
+      assert.equal(badRecord.event, "db.migrations.invalid_env");
+    } finally {
+      rmSync(isolatedRoot, { recursive: true, force: true });
+      rmSync(path.join(ROOT, "dist"), { recursive: true, force: true });
+    }
+  });
+});
+
+describe("production Docker & Compose artifacts", () => {
+  it("enables standalone output, hardens Dockerfile & .dockerignore, and wires db -> migrate -> web + jobs in compose.yaml", () => {
+    const nextConfig = readSource("next.config.ts");
+    const dockerfile = readFileSync(path.join(ROOT, "Dockerfile"), "utf8");
+    const dockerignore = readFileSync(path.join(ROOT, ".dockerignore"), "utf8");
+    const compose = readFileSync(path.join(ROOT, "compose.yaml"), "utf8");
+
+    assert.match(nextConfig, /output:\s*"standalone"/);
+
+    for (const ignored of [
+      ".git",
+      ".env",
+      ".env.*",
+      "node_modules",
+      ".next",
+      "dist",
+      "tests",
+    ]) {
+      assert.match(
+        dockerignore,
+        new RegExp(`^${ignored.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"),
+        `${ignored} missing from .dockerignore`,
+      );
+    }
+
+    assert.match(dockerfile, /^FROM node:20-bookworm-slim AS deps$/m);
+    assert.match(dockerfile, /^FROM node:20-bookworm-slim AS builder$/m);
+    assert.match(dockerfile, /^FROM node:20-bookworm-slim AS runner$/m);
+    assert.match(dockerfile, /^USER nextjs$/m);
+    assert.match(dockerfile, /^ENTRYPOINT \["\/usr\/bin\/tini", "--"\]$/m);
+    assert.match(dockerfile, /^CMD \["node", "server\.js"\]$/m);
+    assert.match(dockerfile, /HEALTHCHECK[\s\S]*\/api\/health/);
+
