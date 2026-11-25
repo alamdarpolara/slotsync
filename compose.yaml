@@ -76,3 +76,52 @@ services:
       test:
         [
           "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    stop_grace_period: 20s
+    networks:
+      - slotsync_internal
+
+  jobs:
+    image: slotsync:production
+    build: *app-build
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    command: ["node", "scripts/run-jobs.mjs"]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const { checkDatabaseReadiness } = require('./dist/jobs-runtime.cjs'); checkDatabaseReadiness().then((r) => process.exit(r.ready ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 30s
+    networks:
+      - slotsync_internal
+
+volumes:
+  postgres_data:
+
+networks:
+  slotsync_internal:
+    driver: bridge
