@@ -21,3 +21,40 @@ const sharedOptions = {
   external: ["pg"],
   logLevel: "warning",
 };
+
+await esbuild.build({
+  ...sharedOptions,
+  stdin: {
+    contents: `
+      export { checkDatabaseReadiness } from "@/db/preflight";
+      export { closeDb } from "@/db";
+      export { formatStructuredLog } from "@/lib/logger";
+      export {
+        runScheduledSweeps,
+        serializeJobLogRecord,
+        startScheduler,
+      } from "@/services/jobs";
+    `,
+    resolveDir: ROOT,
+    sourcefile: "jobs-runtime-entry.ts",
+    loader: "ts",
+  },
+  outfile: path.join(DIST_DIR, "jobs-runtime.cjs"),
+});
+
+await esbuild.build({
+  ...sharedOptions,
+  stdin: {
+    contents: `
+      export { drizzle } from "drizzle-orm/node-postgres";
+      export { migrate } from "drizzle-orm/node-postgres/migrator";
+      export { Pool } from "pg";
+      export { checkDatabaseReadiness } from "@/db/preflight";
+      export { formatStructuredLog } from "@/lib/logger";
+    `,
+    resolveDir: ROOT,
+    sourcefile: "migrate-runtime-entry.ts",
+    loader: "ts",
+  },
+  outfile: path.join(DIST_DIR, "migrate-runtime.cjs"),
+});
