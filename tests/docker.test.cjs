@@ -86,3 +86,52 @@ describe("container health readiness endpoint (/api/health)", () => {
   });
 });
 
+describe("compiled production CLI runtimes (migrate.mjs & run-jobs.mjs without devDependencies)", () => {
+  it("bundles standalone migrate and jobs runtimes that run cleanly with no src/, tests/, or typescript present", () => {
+    const buildRun = spawnSync(
+      process.execPath,
+      [path.join(ROOT, "scripts", "build-runtime.mjs")],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+      },
+    );
+    assert.equal(buildRun.status, 0, buildRun.stderr);
+
+    const isolatedRoot = mkdtempSync(path.join(tmpdir(), "slotsync-docker-"));
+
+    try {
+      mkdirSync(path.join(isolatedRoot, "dist"), { recursive: true });
+      mkdirSync(path.join(isolatedRoot, "scripts"), { recursive: true });
+      mkdirSync(path.join(isolatedRoot, "node_modules"), { recursive: true });
+
+      cpSync(
+        path.join(ROOT, "dist", "migrate-runtime.cjs"),
+        path.join(isolatedRoot, "dist", "migrate-runtime.cjs"),
+      );
+      cpSync(
+        path.join(ROOT, "dist", "jobs-runtime.cjs"),
+        path.join(isolatedRoot, "dist", "jobs-runtime.cjs"),
+      );
+      cpSync(
+        path.join(ROOT, "scripts", "migrate.mjs"),
+        path.join(isolatedRoot, "scripts", "migrate.mjs"),
+      );
+      cpSync(
+        path.join(ROOT, "scripts", "run-jobs.mjs"),
+        path.join(isolatedRoot, "scripts", "run-jobs.mjs"),
+      );
+      symlinkSync(
+        path.join(ROOT, "drizzle"),
+        path.join(isolatedRoot, "drizzle"),
+        "dir",
+      );
+
+      // Symlink only the runtime `pg` dependency cluster to mirror Next standalone's traced node_modules.
+      for (const entry of [
+        "pg",
+        "pg-connection-string",
+        "pg-int8",
+        "pg-pool",
+        "pg-protocol",
+        "pg-types",
