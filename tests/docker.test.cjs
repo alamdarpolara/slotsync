@@ -268,3 +268,30 @@ describe("production Docker & Compose artifacts", () => {
     assert.match(dockerfile, /^CMD \["node", "server\.js"\]$/m);
     assert.match(dockerfile, /HEALTHCHECK[\s\S]*\/api\/health/);
 
+    // Never declare secret keys as Dockerfile ARG or ENV instructions.
+    for (const secretKey of [
+      "DATABASE_URL",
+      "CLERK_SECRET_KEY",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_WEBHOOK_SECRET",
+      "RAZORPAY_KEY_SECRET",
+      "RAZORPAY_WEBHOOK_SECRET",
+      "RESEND_API_KEY",
+      "WHATSAPP_ACCESS_TOKEN",
+    ]) {
+      assert.doesNotMatch(
+        dockerfile,
+        new RegExp(`^(?:ARG|ENV)\\s+.*\\b${secretKey}\\b`, "m"),
+        `${secretKey} must never be baked into Dockerfile ARG/ENV`,
+      );
+    }
+
+    assert.match(compose, /^\s*db:\s*$/m);
+    assert.match(compose, /^\s*migrate:\s*$/m);
+    assert.match(compose, /^\s*web:\s*$/m);
+    assert.match(compose, /^\s*jobs:\s*$/m);
+    assert.match(compose, /image:\s*postgres:17-bookworm/);
+    assert.match(compose, /condition:\s*service_completed_successfully/);
+    assert.doesNotMatch(compose, /5432:5432/);
+  });
+});
