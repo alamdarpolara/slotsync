@@ -420,3 +420,76 @@ async function executeRaceAttempt(vus, serverEntry, nofileLimit) {
       nofileLimit,
     });
 
+    const summary = existsSync(summaryPath)
+      ? JSON.parse(readFileSync(summaryPath, "utf8"))
+      : null;
+
+    const dbCheck = await inspectBookingsAfterRace(arena.serviceId);
+
+    return {
+      vus,
+      arena,
+      formMeta,
+      k6Result,
+      summary,
+      dbCheck,
+      serverErrors,
+    };
+  } finally {
+    serverProc.kill("SIGTERM");
+    await new Promise((r) => setTimeout(r, 150));
+    if (!serverProc.killed) {
+      serverProc.kill("SIGKILL");
+    }
+    rmSync(summaryPath, { force: true });
+  }
+}
+
+function readMetricCount(summary, name) {
+  const metric = summary?.metrics?.[name];
+  if (!metric) return null;
+  if (typeof metric.count === "number") return metric.count;
+  if (typeof metric.values?.count === "number") return metric.values.count;
+  return null;
+}
+
+function readTrendStat(summary, name, stat) {
+  const metric = summary?.metrics?.[name];
+  if (!metric) return null;
+  if (typeof metric[stat] === "number") return metric[stat];
+  if (typeof metric.values?.[stat] === "number") return metric.values[stat];
+  return null;
+}
+
+function formatMs(val) {
+  return typeof val === "number" ? `${val.toFixed(1)} ms` : "n/a";
+}
+
+async function main() {
+  const k6Version = verifyK6Installed();
+  const requestedVus = parseRequestedVus();
+  const hardNofile = readHardNofileLimit();
+  const nofileLimit = Math.min(hardNofile, TARGET_NOFILE);
+  const availableRamMb = readAvailableMemoryMb();
+
+  console.log(`[env] ${k6Version}`);
+  console.log(
+    `[env] Available RAM: ${availableRamMb.toLocaleString()} MB | Max Open FDs: ${nofileLimit.toLocaleString()}`,
+  );
+
+  let effectiveVus = requestedVus;
+  if (requestedVus >= HIGH_CONCURRENCY_THRESHOLD) {
+    if (availableRamMb < MIN_AVAILABLE_RAM_MB_FOR_10K) {
+      console.log(
+        `[auto-scale] ${requestedVus.toLocaleString()} VUs requires >= ${MIN_AVAILABLE_RAM_MB_FOR_10K} MB free RAM (found ${availableRamMb} MB). Falling back to ${FALLBACK_VUS.toLocaleString()} concurrent users.`,
+      );
+      effectiveVus = FALLBACK_VUS;
+    } else if (nofileLimit < MIN_HARD_NOFILE_FOR_10K) {
+      console.log(
+        `[auto-scale] ${requestedVus.toLocaleString()} VUs requires ulimit -Hn >= ${MIN_HARD_NOFILE_FOR_10K} (found ${nofileLimit}). Falling back to ${FALLBACK_VUS.toLocaleString()} concurrent users.`,
+      );
+      effectiveVus = FALLBACK_VUS;
+    }
+  }
+
+  const serverEntry = ensureStandaloneBuild();
