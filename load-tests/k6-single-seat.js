@@ -14,3 +14,74 @@ const WARMUP_MS = Number(__ENV.WARMUP_MS || (VUS >= 5000 ? 6000 : 2000));
 
 const BOUNDARY = "----SlotSyncK6SingleSeatBoundary7f3a9d";
 
+const seatWonTotal = new Counter("seat_won_total");
+const seatRejectedJustTakenTotal = new Counter(
+  "seat_rejected_just_taken_total",
+);
+const unexpectedResponseTotal = new Counter("unexpected_response_total");
+const bookingAttemptDurationMs = new Trend("booking_attempt_duration_ms", true);
+
+export const options = {
+  scenarios: {
+    single_seat_stampede: {
+      executor: "per-vu-iterations",
+      vus: VUS,
+      iterations: 1,
+      maxDuration: "6m",
+    },
+  },
+  thresholds: {
+    seat_won_total: ["count==1"],
+    seat_rejected_just_taken_total: [`count==${VUS - 1}`],
+    unexpected_response_total: ["count==0"],
+    "http_req_failed{phase:booking_attempt}": ["rate==0"],
+  },
+};
+
+function buildMultipartBody(fields) {
+  let body = "";
+  const keys = Object.keys(fields);
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i];
+    body += `--${BOUNDARY}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${fields[key]}\r\n`;
+  }
+  body += `--${BOUNDARY}--\r\n`;
+  return body;
+}
+
+function ipForVu(vuId) {
+  const b1 = Math.floor(vuId / 65025) % 250;
+  const b2 = Math.floor(vuId / 255) % 255;
+  const b3 = (vuId % 254) + 1;
+  return `10.${b1}.${b2}.${b3}`;
+}
+
+export function setup() {
+  return {
+    startAtMs: Date.now() + WARMUP_MS,
+  };
+}
+
+export default function (data) {
+  const vuId = exec.vu.idInTest;
+  const clientIp = ipForVu(vuId);
+  const holdToken = crypto.randomUUID();
+
+  // Stagger TCP keep-alive socket creation lightly during warmup so all VUs
+  // hold an open HTTP/1.1 socket before firing simultaneously at startAtMs.
+  const staggerSec =
+    (((vuId - 1) % 200) / 200) * Math.max(0.4, (WARMUP_MS - 600) / 1000);
+  if (staggerSec > 0) {
+    sleep(staggerSec);
+  }
+
+  http.get(`${BASE_URL}/api/health`, {
+    tags: { phase: "warmup" },
+    timeout: "30s",
+  });
+
+  const remainingSec = (data.startAtMs - Date.now()) / 1000;
+  if (remainingSec > 0) {
+    sleep(remainingSec);
+  }
+
