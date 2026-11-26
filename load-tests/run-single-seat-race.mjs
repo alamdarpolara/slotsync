@@ -344,3 +344,79 @@ function isResourceExhaustionFailure(runResult) {
   );
 }
 
+async function executeRaceAttempt(vus, serverEntry, nofileLimit) {
+  const arena = await seedSingleSeatArena();
+  const port = await findFreePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const tuneHook = path.join(__dirname, "tune-server.cjs");
+  const summaryPath = path.join(
+    os.tmpdir(),
+    `slotsync-k6-summary-${process.pid}-${Date.now()}.json`,
+  );
+
+  const existingNodeOptions = process.env.NODE_OPTIONS ?? "";
+  const serverProc = spawnWithNofile(
+    process.execPath,
+    [serverEntry],
+    {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        HOSTNAME: "0.0.0.0",
+        PORT: String(port),
+        ENABLE_BACKGROUND_JOBS: "false",
+        NODE_OPTIONS: `${existingNodeOptions} --require=${tuneHook}`.trim(),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+    nofileLimit,
+  );
+
+  // Drain server streams to avoid pipe backpressure during 1k–10k bursts.
+  let serverErrors = "";
+  serverProc.stdout.on("data", () => {});
+  serverProc.stderr.on("data", (chunk) => {
+    if (serverErrors.length < 4000) {
+      serverErrors += chunk.toString();
+    }
+  });
+
+  try {
+    await waitForServerReady(baseUrl);
+    const formMeta = await scrapeSingleSeatForm(
+      baseUrl,
+      arena.serviceId,
+      arena.targetDate,
+    );
+
+    console.log(
+      `\n========================================================================`,
+    );
+    console.log(
+      `  SlotSync k6 Single-Seat Race — ${vus.toLocaleString()} Concurrent Users`,
+    );
+    console.log(
+      `========================================================================`,
+    );
+    console.log(`  Target URL    : ${baseUrl}${formMeta.bookPath}`);
+    console.log(
+      `  Single Seat   : ${arena.targetDate} @ 10:00 IST (${formMeta.startsAt})`,
+    );
+    console.log(`  Open FD Limit : ${nofileLimit.toLocaleString()}`);
+    console.log(
+      `========================================================================\n`,
+    );
+
+    const k6Result = await runK6Process({
+      vus,
+      baseUrl,
+      bookPath: formMeta.bookPath,
+      actionId: formMeta.actionId,
+      serviceId: arena.serviceId,
+      targetDate: arena.targetDate,
+      startsAt: formMeta.startsAt,
+      summaryPath,
+      nofileLimit,
+    });
+
