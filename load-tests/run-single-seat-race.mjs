@@ -130,3 +130,77 @@ async function seedSingleSeatArena() {
     RESTART IDENTITY CASCADE
   `);
 
+  const today = todayIn(STUDIO_TZ, new Date());
+  const targetDate = addDays(today, 1);
+  const targetWeekday = weekdayOf(targetDate);
+
+  await db.insert(businessSettings).values({
+    singleton: true,
+    businessName: "SlotSync Concurrency Arena",
+    businessTagline: "Single-seat race verification",
+    timezone: STUDIO_TZ,
+    paymentRegion: "india",
+    slotIntervalMinutes: 60,
+    holdMinutes: 15,
+    defaultClockFormat: "12h",
+    minBookingNoticeMinutes: 0,
+    maxBookingHorizonDays: 90,
+    showBookingInsights: true,
+    showVisitorTimezoneToggle: true,
+    emailRemindersEnabled: false,
+    whatsappRemindersEnabled: false,
+    studioClosed: false,
+    studioClosureMessage: "",
+    studioLocationText: "Concurrency Test Bench",
+    bookingBannerText: "",
+    contactEmail: "bench@slotsync.example",
+    contactPhone: "+919876500000",
+    cancellationPolicyText: "",
+  });
+
+  // Open ONLY 10:00–11:00 on targetWeekday -> exactly 1 single 60-minute seat exists.
+  await db.insert(weeklyHours).values({
+    weekday: targetWeekday,
+    opens: "10:00",
+    closes: "11:00",
+  });
+
+  const [service] = await db
+    .insert(services)
+    .values({
+      name: "Single-Seat Flash Session",
+      description: "Exactly one 60-minute seat available for race testing.",
+      durationMinutes: 60,
+      bufferMinutes: 0,
+      price: 150000,
+      currency: "INR",
+      active: true,
+    })
+    .returning();
+
+  await closeDb();
+
+  return {
+    serviceId: service.id,
+    serviceName: service.name,
+    targetDate,
+  };
+}
+
+async function inspectBookingsAfterRace(serviceId) {
+  require("../tests/support/load-typescript.cjs").install();
+  const { closeDb, getDb } = require("@/db");
+  const schema = require("@/db/schema");
+  const { eq } = require("drizzle-orm");
+
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.serviceId, serviceId));
+  await closeDb();
+
+  const activeRows = rows.filter(
+    (r) => r.status === "pending" || r.status === "confirmed",
+  );
+
