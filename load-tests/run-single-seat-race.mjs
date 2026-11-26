@@ -204,3 +204,75 @@ async function inspectBookingsAfterRace(serviceId) {
     (r) => r.status === "pending" || r.status === "confirmed",
   );
 
+  return {
+    totalRows: rows.length,
+    activeRowsCount: activeRows.length,
+    winner: activeRows[0] ?? null,
+  };
+}
+
+function spawnWithNofile(command, args, options, nofileLimit) {
+  if (process.platform === "win32") {
+    return spawn(command, args, options);
+  }
+  const escaped = [command, ...args]
+    .map((part) => `'${String(part).replaceAll("'", "'\\''")}'`)
+    .join(" ");
+  return spawn(
+    "sh",
+    ["-c", `ulimit -n ${nofileLimit} 2>/dev/null || true; exec ${escaped}`],
+    options,
+  );
+}
+
+async function waitForServerReady(baseUrl, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${baseUrl}/api/health`, {
+        signal: AbortSignal.timeout(1500),
+      });
+      if (res.ok) return;
+    } catch {
+      // Server still booting.
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  throw new Error(`Timed out waiting for ${baseUrl}/api/health`);
+}
+
+async function scrapeSingleSeatForm(baseUrl, serviceId, targetDate) {
+  const bookPath = `/book?service=${encodeURIComponent(serviceId)}&date=${encodeURIComponent(targetDate)}`;
+  const res = await fetch(`${baseUrl}${bookPath}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    throw new Error(`GET ${bookPath} returned HTTP ${res.status}`);
+  }
+  const html = await res.text();
+  const forms = html.match(/<form[^>]*>[\s\S]*?<\/form>/g) ?? [];
+  const holdForms = forms.filter((f) => f.includes('name="holdToken"'));
+
+  if (holdForms.length !== 1) {
+    throw new Error(
+      `Expected exactly 1 open seat form on ${bookPath}, found ${holdForms.length}.`,
+    );
+  }
+
+  const form = holdForms[0];
+  const actionMatch = form.match(/name="(\$ACTION_ID_[^"]+)"/);
+  const startsAtMatch = form.match(/name="startsAt"\s+value="([^"]+)"/);
+
+  if (!actionMatch || !startsAtMatch) {
+    throw new Error(
+      "Could not extract Next.js Server Action ID or startsAt from /book form.",
+    );
+  }
+
+  return {
+    bookPath,
+    actionId: actionMatch[1],
+    startsAt: startsAtMatch[1],
+  };
+}
+
