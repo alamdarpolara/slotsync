@@ -85,3 +85,43 @@ export default function (data) {
     sleep(remainingSec);
   }
 
+  const payload = buildMultipartBody({
+    [ACTION_ID]: "",
+    serviceId: SERVICE_ID,
+    date: TARGET_DATE,
+    startsAt: STARTS_AT,
+    holdToken,
+  });
+
+  const res = http.post(`${BASE_URL}${BOOK_PATH}`, payload, {
+    redirects: 0,
+    timeout: "300s",
+    tags: { phase: "booking_attempt" },
+    headers: {
+      "Content-Type": `multipart/form-data; boundary=${BOUNDARY}`,
+      Origin: BASE_URL,
+      "X-Forwarded-For": clientIp,
+    },
+  });
+
+  bookingAttemptDurationMs.add(res.timings.duration);
+
+  const location = res.headers.Location || res.headers.location || "";
+  const wonSeat = res.status === 303 && location.startsWith("/book/hold/");
+  const rejectedCleanly =
+    res.status === 303 && location.includes("notice=just_taken");
+
+  if (wonSeat) {
+    seatWonTotal.add(1);
+  } else if (rejectedCleanly) {
+    seatRejectedJustTakenTotal.add(1);
+  } else {
+    unexpectedResponseTotal.add(1);
+  }
+
+  check(res, {
+    "HTTP 303 Server Action redirect": (r) => r.status === 303,
+    "outcome is either 1 winner (/book/hold/*) or clean refusal (notice=just_taken)":
+      () => wonSeat || rejectedCleanly,
+  });
+}
