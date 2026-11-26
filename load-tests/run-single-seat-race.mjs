@@ -276,3 +276,71 @@ async function scrapeSingleSeatForm(baseUrl, serviceId, targetDate) {
   };
 }
 
+function runK6Process({
+  vus,
+  baseUrl,
+  bookPath,
+  actionId,
+  serviceId,
+  targetDate,
+  startsAt,
+  summaryPath,
+  nofileLimit,
+}) {
+  return new Promise((resolve) => {
+    const scriptPath = path.join(__dirname, "k6-single-seat.js");
+    let stderrAndStdout = "";
+
+    const child = spawnWithNofile(
+      "k6",
+      [
+        "run",
+        "--compatibility-mode=base",
+        "--summary-export",
+        summaryPath,
+        scriptPath,
+      ],
+      {
+        cwd: ROOT,
+        env: {
+          ...process.env,
+          VUS: String(vus),
+          BASE_URL: baseUrl,
+          BOOK_PATH: bookPath,
+          ACTION_ID: actionId,
+          SERVICE_ID: serviceId,
+          TARGET_DATE: targetDate,
+          STARTS_AT: startsAt,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+      nofileLimit,
+    );
+
+    child.stdout.on("data", (chunk) => {
+      const text = chunk.toString();
+      stderrAndStdout += text;
+      process.stdout.write(text);
+    });
+
+    child.stderr.on("data", (chunk) => {
+      const text = chunk.toString();
+      stderrAndStdout += text;
+      process.stderr.write(text);
+    });
+
+    child.on("close", (code, signal) => {
+      resolve({ code: code ?? 1, signal, output: stderrAndStdout });
+    });
+  });
+}
+
+function isResourceExhaustionFailure(runResult) {
+  if (runResult.signal === "SIGKILL" || runResult.code === 137) {
+    return true;
+  }
+  return /too many open files|cannot assign requested address|out of memory|socket:|connection reset by peer|EOF/i.test(
+    runResult.output,
+  );
+}
+
