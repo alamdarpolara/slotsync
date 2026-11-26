@@ -80,3 +80,53 @@ function ensureStandaloneBuild() {
   }
   return serverEntry;
 }
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const address = srv.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+async function seedSingleSeatArena() {
+  require("../tests/support/load-typescript.cjs").install();
+  const { ensureSchemaMigrated } = require("@/db/auto-migrate");
+  const { closeDb, getDb } = require("@/db");
+  const {
+    bookings,
+    businessSettings,
+    dateExceptions,
+    payments,
+    rateLimitBuckets,
+    reminders,
+    services,
+    webhookEvents,
+    weeklyHours,
+  } = require("@/db/schema");
+  const { addDays, weekdayOf } = require("@/lib/dates");
+  const { todayIn } = require("@/services/time");
+  const { sql } = require("drizzle-orm");
+
+  await ensureSchemaMigrated();
+  const db = getDb();
+
+  await db.execute(sql`
+    TRUNCATE TABLE
+      ${webhookEvents},
+      ${reminders},
+      ${payments},
+      ${bookings},
+      ${dateExceptions},
+      ${weeklyHours},
+      ${services},
+      ${rateLimitBuckets},
+      ${businessSettings}
+    RESTART IDENTITY CASCADE
+  `);
+
