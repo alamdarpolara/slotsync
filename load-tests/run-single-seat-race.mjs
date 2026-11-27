@@ -493,3 +493,66 @@ async function main() {
   }
 
   const serverEntry = ensureStandaloneBuild();
+  let outcome = await executeRaceAttempt(
+    effectiveVus,
+    serverEntry,
+    nofileLimit,
+  );
+
+  if (
+    outcome.k6Result.code !== 0 &&
+    effectiveVus > FALLBACK_VUS &&
+    isResourceExhaustionFailure(outcome.k6Result)
+  ) {
+    console.log(
+      `\n[auto-scale] Host hit local OS socket/memory limits at ${effectiveVus.toLocaleString()} VUs. Automatically re-running at ${FALLBACK_VUS.toLocaleString()} concurrent users...\n`,
+    );
+    effectiveVus = FALLBACK_VUS;
+    outcome = await executeRaceAttempt(effectiveVus, serverEntry, nofileLimit);
+  }
+
+  const wonCount = readMetricCount(outcome.summary, "seat_won_total") ?? 0;
+  const rejectedCount =
+    readMetricCount(outcome.summary, "seat_rejected_just_taken_total") ?? 0;
+  const unexpectedCount =
+    readMetricCount(outcome.summary, "unexpected_response_total") ?? 0;
+  const medMs = readTrendStat(
+    outcome.summary,
+    "booking_attempt_duration_ms",
+    "med",
+  );
+  const p95Ms = readTrendStat(
+    outcome.summary,
+    "booking_attempt_duration_ms",
+    "p(95)",
+  );
+  const maxMs = readTrendStat(
+    outcome.summary,
+    "booking_attempt_duration_ms",
+    "max",
+  );
+
+  const dbCheck = outcome.dbCheck;
+  const doubleBookings = Math.max(0, dbCheck.activeRowsCount - 1);
+
+  console.log(
+    `\n========================================================================`,
+  );
+  console.log(`  SINGLE-SEAT RACE FINAL VERDICT (k6 + PostgreSQL Proof)`);
+  console.log(
+    `========================================================================`,
+  );
+  console.log(`  Concurrent Users Tested    : ${outcome.vus.toLocaleString()}`);
+  console.log(`  k6 Winner Redirects (303)  : ${wonCount}`);
+  console.log(
+    `  k6 Clean Refusals (303)    : ${rejectedCount.toLocaleString()} (notice=just_taken)`,
+  );
+  console.log(`  k6 Unexpected Responses    : ${unexpectedCount}`);
+  console.log(`  PostgreSQL Active Bookings : ${dbCheck.activeRowsCount}`);
+  console.log(`  Double-Bookings in DB      : ${doubleBookings}`);
+  console.log(
+    `  Winning Hold ID            : ${dbCheck.winner ? dbCheck.winner.id : "NONE"}`,
+  );
+  console.log(
+    `  Booking POST Latency       : median ${formatMs(medMs)} | p95 ${formatMs(p95Ms)} | max ${formatMs(maxMs)}`,
+  );
