@@ -135,3 +135,71 @@ async function seedComprehensiveDemoData(options = {}) {
         bufferMinutes: 0,
         price: 150000,
         currency: CURRENCY,
+        active: true,
+      },
+      {
+        name: "Signature 90m Restoration",
+        description:
+          "Comprehensive 90-minute neuromuscular recovery and guided breathwork.",
+        durationMinutes: 90,
+        bufferMinutes: 15,
+        price: 480000,
+        currency: CURRENCY,
+        active: true,
+      },
+      {
+        name: "Seasonal Hydro-Recovery",
+        description:
+          "Archived seasonal wellness package retained for historical ledger records.",
+        durationMinutes: 60,
+        bufferMinutes: 0,
+        price: 280000,
+        currency: CURRENCY,
+        active: false,
+      },
+      {
+        name: "Initial Discovery Consult",
+        description:
+          "First-time movement screening (0 bookings yet — demonstrates safe delete).",
+        durationMinutes: 30,
+        bufferMinutes: 0,
+        price: 90000,
+        currency: CURRENCY,
+        active: true,
+      },
+    ])
+    .returning();
+
+  const [
+    svcExecutive,
+    svcDeepTissue,
+    svcExpress,
+    svcSignature,
+    svcRetired,
+    svcUnused,
+  ] = insertedServices;
+
+  // Identify upcoming non-Sunday dates in the next 14 days so every calendar
+  // status case lands deterministically on an operating day regardless of what
+  // day of the week the user runs the command.
+  const upcomingNonSundays = [];
+  for (let offset = 1; offset <= 13; offset += 1) {
+    const candidate = addDays(today, offset);
+    if (weekdayOf(candidate) !== 0) {
+      upcomingNonSundays.push(candidate);
+    }
+  }
+
+  const bookedDayA = upcomingNonSundays[0]; // Green ("booked")
+  const fullyTakenDay = upcomingNonSundays[1]; // Amber ("taken_or_locked" - 100% full)
+  const lockedHoldDay = upcomingNonSundays[2]; // Amber ("taken_or_locked" - active pending hold)
+  const holidayClosedDay = upcomingNonSundays[3]; // Neutral ("no_period" - closed holiday exception)
+  const cancelledOnlyDay = upcomingNonSundays[4]; // Neutral ("cancelled" - only cancelled bookings)
+  const splitHoursBookedDay = upcomingNonSundays[5]; // Green ("booked" + split exception blocks)
+  const bookedDayB = upcomingNonSundays[6]; // Green ("booked")
+  const openUnbookedDay = upcomingNonSundays[7]; // Neutral ("open" - 0 bookings)
+
+  // 4. Date Exceptions:
+  // - fullyTakenDay: compact 10:00–13:00 window completely filled by 3 back-to-back 60m sessions
+  // - holidayClosedDay: full-day studio closure (startsAt: null, endsAt: null)
+  // - splitHoursBookedDay: custom split morning (09:00–12:00) + afternoon (14:00–18:00) blocks
