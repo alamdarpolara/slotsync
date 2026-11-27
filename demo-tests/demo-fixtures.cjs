@@ -203,3 +203,73 @@ async function seedComprehensiveDemoData(options = {}) {
   // - fullyTakenDay: compact 10:00–13:00 window completely filled by 3 back-to-back 60m sessions
   // - holidayClosedDay: full-day studio closure (startsAt: null, endsAt: null)
   // - splitHoursBookedDay: custom split morning (09:00–12:00) + afternoon (14:00–18:00) blocks
+  await db.insert(dateExceptions).values([
+    {
+      date: fullyTakenDay,
+      startsAt: localInstant(fullyTakenDay, "10:00"),
+      endsAt: localInstant(fullyTakenDay, "13:00"),
+    },
+    {
+      date: holidayClosedDay,
+      startsAt: null,
+      endsAt: null,
+    },
+    {
+      date: splitHoursBookedDay,
+      startsAt: localInstant(splitHoursBookedDay, "09:00"),
+      endsAt: localInstant(splitHoursBookedDay, "12:00"),
+    },
+    {
+      date: splitHoursBookedDay,
+      startsAt: localInstant(splitHoursBookedDay, "14:00"),
+      endsAt: localInstant(splitHoursBookedDay, "18:00"),
+    },
+  ]);
+
+  let orderSeq = 1000;
+  const nextOrderId = () => `order_demo_${++orderSeq}`;
+  const nextPaymentId = () => `pay_demo_${orderSeq}`;
+
+  async function createConfirmedPaidBooking({
+    service,
+    date,
+    startTime,
+    customerName,
+    customerEmail,
+    customerPhone,
+    notes = null,
+    reminderState = "sent_both",
+  }) {
+    const startsAt = localInstant(date, startTime);
+    const endsAt = shiftByMinutes(startsAt, service.durationMinutes);
+    const [booking] = await db
+      .insert(bookings)
+      .values({
+        serviceId: service.id,
+        startsAt,
+        endsAt,
+        customerName,
+        customerEmail,
+        customerPhone,
+        status: "confirmed",
+        holdExpiresAt: null,
+        internalNotes: notes,
+      })
+      .returning();
+
+    const orderId = nextOrderId();
+    const paymentRefId = nextPaymentId();
+
+    await db.insert(payments).values({
+      bookingId: booking.id,
+      provider: PROVIDER,
+      providerOrderId: orderId,
+      providerPaymentId: paymentRefId,
+      providerRefundId: null,
+      amount: service.price,
+      currency: service.currency,
+      status: "captured",
+      refundRequired: false,
+      refundAttempt: 1,
+    });
+
