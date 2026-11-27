@@ -403,3 +403,75 @@ async function seedComprehensiveDemoData(options = {}) {
       email: "rohan.kulkarni@example.com",
       phone: "+919810010007",
     },
+    {
+      daysAgo: 5,
+      time: "15:00",
+      service: svcSignature,
+      name: "Meera Nair",
+      email: "meera.nair@example.com",
+      phone: "+919810010008",
+    },
+    {
+      daysAgo: 4,
+      time: "11:00",
+      service: svcExecutive,
+      name: "Siddharth Rao",
+      email: "siddharth.rao@example.com",
+      phone: "+919810010009",
+    },
+    {
+      daysAgo: 3,
+      time: "16:00",
+      service: svcDeepTissue,
+      name: "Kavya Menon",
+      email: "kavya.menon@example.com",
+      phone: "+919810010010",
+    },
+    {
+      daysAgo: 2,
+      time: "10:00",
+      service: svcSignature,
+      name: "Arjun Verma",
+      email: "arjun.verma@example.com",
+      phone: "+919810010011",
+    },
+    {
+      daysAgo: 2,
+      time: "14:00",
+      service: svcExpress,
+      name: "Pooja Trivedi",
+      email: "pooja.trivedi@example.com",
+      phone: "+919810010012",
+    },
+    {
+      daysAgo: 1,
+      time: "11:00",
+      service: svcExecutive,
+      name: "Devansh Shah",
+      email: "devansh.shah@example.com",
+      phone: "+919810010013",
+    },
+    {
+      daysAgo: 1,
+      time: "16:30",
+      service: svcDeepTissue,
+      name: "Ishita Parekh",
+      email: "ishita.parekh@example.com",
+      phone: "+919810010014",
+    },
+  ];
+
+  for (const spec of historicalSpecs) {
+    await createConfirmedPaidBooking({
+      service: spec.service,
+      date: addDays(today, -spec.daysAgo),
+      startTime: spec.time,
+      customerName: spec.name,
+      customerEmail: spec.email,
+      customerPhone: spec.phone,
+      notes: spec.notes ?? null,
+      reminderState: "sent_both",
+    });
+  }
+
+  // 6. Today's Confirmed Appointments (populates "Today's agenda" strip on /dashboard)
