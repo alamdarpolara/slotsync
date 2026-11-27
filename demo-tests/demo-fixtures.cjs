@@ -273,3 +273,73 @@ async function seedComprehensiveDemoData(options = {}) {
       refundAttempt: 1,
     });
 
+    await db.insert(webhookEvents).values({
+      provider: PROVIDER,
+      providerEventId: `evt_confirmed_${orderSeq}`,
+      eventType: "payment.captured",
+      outcome: "confirmed",
+      refusal: null,
+      bookingId: booking.id,
+      processedAt: shiftByMinutes(startsAt, -1440),
+    });
+
+    const scheduledAt = shiftByMinutes(startsAt, -1440);
+    if (reminderState === "sent_both") {
+      const sentAt = shiftByMinutes(startsAt, -1435);
+      await db.insert(reminders).values([
+        {
+          bookingId: booking.id,
+          type: "email",
+          scheduledAt,
+          sentAt,
+          attempts: 1,
+          providerMessageId: `msg_email_demo_${orderSeq}`,
+        },
+        {
+          bookingId: booking.id,
+          type: "whatsapp",
+          scheduledAt,
+          sentAt,
+          attempts: 1,
+          providerMessageId: `msg_wa_demo_${orderSeq}`,
+        },
+      ]);
+    } else if (reminderState === "scheduled_both") {
+      await db.insert(reminders).values([
+        {
+          bookingId: booking.id,
+          type: "email",
+          scheduledAt,
+          attempts: 0,
+        },
+        {
+          bookingId: booking.id,
+          type: "whatsapp",
+          scheduledAt,
+          attempts: 0,
+        },
+      ]);
+    } else if (reminderState === "whatsapp_failed") {
+      await db.insert(reminders).values([
+        {
+          bookingId: booking.id,
+          type: "email",
+          scheduledAt,
+          sentAt: shiftByMinutes(now, -25),
+          attempts: 1,
+          providerMessageId: `msg_email_demo_${orderSeq}`,
+        },
+        {
+          bookingId: booking.id,
+          type: "whatsapp",
+          scheduledAt,
+          attempts: 3,
+          failedAt: shiftByMinutes(now, -20),
+          failureCode: "whatsapp_recipient_unreachable",
+        },
+      ]);
+    }
+
+    return booking;
+  }
+
