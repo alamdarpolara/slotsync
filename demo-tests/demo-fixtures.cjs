@@ -68,3 +68,70 @@ async function seedComprehensiveDemoData(options = {}) {
   await clearExistingData(db);
 
   // 1. Business Settings (Required + Optional settings populated)
+  await db.insert(businessSettings).values({
+    singleton: true,
+    businessName: "Lumina Studio & Wellness",
+    businessTagline: "Private physiotherapy, recovery & executive wellness",
+    contactEmail: "concierge@luminastudio.example",
+    contactPhone: "+919825012345",
+    studioLocationText: "Suite 402, Navrangpura, Ahmedabad",
+    bookingBannerText:
+      "Extended Wednesday evening recovery sessions (until 8:00 PM) are now open.",
+    studioClosed: false,
+    studioClosureMessage: "",
+    timezone: STUDIO_TIMEZONE,
+    paymentRegion: "india",
+    defaultClockFormat: "12h",
+    slotIntervalMinutes: 30,
+    holdMinutes: 15,
+    minBookingNoticeMinutes: 30,
+    maxBookingHorizonDays: 60,
+    showBookingInsights: true,
+    showVisitorTimezoneToggle: true,
+    emailRemindersEnabled: true,
+    whatsappRemindersEnabled: true,
+    cancellationPolicyText:
+      "Free rescheduling or full refund up to 24 hours before your scheduled session.",
+  });
+
+  // 2. Weekly Hours: Mon–Fri full days, Sat half-day, Sunday closed ("No booking period")
+  await db.insert(weeklyHours).values([
+    { weekday: 1, opens: "09:00", closes: "18:30" },
+    { weekday: 2, opens: "09:00", closes: "18:30" },
+    { weekday: 3, opens: "10:00", closes: "20:00" },
+    { weekday: 4, opens: "09:00", closes: "18:30" },
+    { weekday: 5, opens: "09:00", closes: "18:30" },
+    { weekday: 6, opens: "10:00", closes: "16:00" },
+  ]);
+
+  // 3. Services Catalogue: 4 active bookable, 1 retired historical, 1 unused (deletable)
+  const insertedServices = await db
+    .insert(services)
+    .values([
+      {
+        name: "Executive Recovery Session",
+        description:
+          "Targeted 60-minute musculoskeletal assessment and deep mobility release.",
+        durationMinutes: 60,
+        bufferMinutes: 15,
+        price: 250000,
+        currency: CURRENCY,
+        active: true,
+      },
+      {
+        name: "Deep Tissue Therapy",
+        description:
+          "Full-hour myofascial decompression for chronic tension and athletic recovery.",
+        durationMinutes: 60,
+        bufferMinutes: 0,
+        price: 320000,
+        currency: CURRENCY,
+        active: true,
+      },
+      {
+        name: "Express Posture Alignment",
+        description: "Focused 30-minute cervical and lumbar alignment tune-up.",
+        durationMinutes: 30,
+        bufferMinutes: 0,
+        price: 150000,
+        currency: CURRENCY,
