@@ -475,3 +475,72 @@ async function seedComprehensiveDemoData(options = {}) {
   }
 
   // 6. Today's Confirmed Appointments (populates "Today's agenda" strip on /dashboard)
+  const todayConfirmedPrimary = await createConfirmedPaidBooking({
+    service: svcExecutive,
+    date: today,
+    startTime: "10:00",
+    customerName: "Priya Krishnan",
+    customerEmail: "priya.krishnan@example.com",
+    customerPhone: "+919820020001",
+    notes:
+      "Right shoulder mobility follow-up. Prefers warm compress before manual release.",
+    reminderState: "sent_both",
+  });
+
+  await createConfirmedPaidBooking({
+    service: svcDeepTissue,
+    date: today,
+    startTime: "15:00",
+    customerName: "Nikhil Bhatia",
+    customerEmail: "nikhil.bhatia@example.com",
+    customerPhone: "+919820020002",
+    notes: "Half-marathon recovery session.",
+    reminderState: "sent_both",
+  });
+
+  // 7. Upcoming Booked Days -> Green on GitHub Calendar + Failed WhatsApp Reminder demo
+  const failedReminderBooking = await createConfirmedPaidBooking({
+    service: svcExecutive,
+    date: bookedDayA,
+    startTime: "11:00",
+    customerName: "Tanvi Chawla",
+    customerEmail: "tanvi.chawla@example.com",
+    customerPhone: "+919820020003",
+    notes:
+      "WhatsApp delivery failed on first pass — demonstrates one-click reminder retry.",
+    reminderState: "whatsapp_failed",
+  });
+
+  await createConfirmedPaidBooking({
+    service: svcExpress,
+    date: bookedDayA,
+    startTime: "15:30",
+    customerName: "Harshvardhan Gill",
+    customerEmail: "harsh.gill@example.com",
+    customerPhone: "+919820020004",
+    reminderState: "scheduled_both",
+  });
+
+  await createConfirmedPaidBooking({
+    service: svcExecutive,
+    date: splitHoursBookedDay,
+    startTime: "10:00",
+    customerName: "Riya Kapadia",
+    customerEmail: "riya.kapadia@example.com",
+    customerPhone: "+919820020005",
+    notes: "Booked inside custom morning exception block.",
+    reminderState: "scheduled_both",
+  });
+
+  await createConfirmedPaidBooking({
+    service: svcSignature,
+    date: bookedDayB,
+    startTime: "14:00",
+    customerName: "Manav Solanki",
+    customerEmail: "manav.solanki@example.com",
+    customerPhone: "+919820020006",
+    reminderState: "scheduled_both",
+  });
+
+  // 8. Fully Taken Day (fullyTakenDay: 10:00–13:00 filled completely by 3 x 60m bookings)
+  //    -> Shows distinct Amber ("Already taken") color on GitHub Calendar!
