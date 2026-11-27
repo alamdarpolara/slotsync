@@ -343,3 +343,63 @@ async function seedComprehensiveDemoData(options = {}) {
     return booking;
   }
 
+  // 5. Historical Bookings across the past 12 days (populates revenue area chart,
+  //    service mix bar chart, conversion funnel, and peak-hour heatmap)
+  const historicalSpecs = [
+    {
+      daysAgo: 12,
+      time: "10:00",
+      service: svcExecutive,
+      name: "Aarav Patel",
+      email: "aarav.patel@example.com",
+      phone: "+919810010001",
+    },
+    {
+      daysAgo: 11,
+      time: "14:30",
+      service: svcDeepTissue,
+      name: "Diya Sharma",
+      email: "diya.sharma@example.com",
+      phone: "+919810010002",
+    },
+    {
+      daysAgo: 10,
+      time: "09:30",
+      service: svcSignature,
+      name: "Kabir Mehta",
+      email: "kabir.mehta@example.com",
+      phone: "+919810010003",
+    },
+    {
+      daysAgo: 9,
+      time: "16:30",
+      service: svcRetired,
+      name: "Neha Joshi",
+      email: "neha.joshi@example.com",
+      phone: "+919810010004",
+      notes: "Completed seasonal hydro-recovery package before retirement.",
+    },
+    {
+      daysAgo: 8,
+      time: "11:00",
+      service: svcExecutive,
+      name: "Vikram Desai",
+      email: "vikram.desai@example.com",
+      phone: "+919810010005",
+    },
+    {
+      daysAgo: 7,
+      time: "17:00",
+      service: svcDeepTissue,
+      name: "Ananya Iyer",
+      email: "ananya.iyer@example.com",
+      phone: "+919810010006",
+    },
+    {
+      daysAgo: 6,
+      time: "10:30",
+      service: svcExpress,
+      name: "Rohan Kulkarni",
+      email: "rohan.kulkarni@example.com",
+      phone: "+919810010007",
+    },
