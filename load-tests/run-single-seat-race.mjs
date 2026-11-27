@@ -556,3 +556,28 @@ async function main() {
   console.log(
     `  Booking POST Latency       : median ${formatMs(medMs)} | p95 ${formatMs(p95Ms)} | max ${formatMs(maxMs)}`,
   );
+  console.log(
+    `========================================================================\n`,
+  );
+
+  if (
+    outcome.k6Result.code !== 0 ||
+    wonCount !== 1 ||
+    rejectedCount !== outcome.vus - 1 ||
+    unexpectedCount !== 0 ||
+    dbCheck.activeRowsCount !== 1 ||
+    dbCheck.totalRows !== 1
+  ) {
+    if (outcome.serverErrors) {
+      console.error("[server stderr]\n" + outcome.serverErrors);
+    }
+    process.exit(1);
+  }
+}
+
+main().catch((error) => {
+  console.error(
+    `[test:k6 failed] ${error instanceof Error ? error.message : String(error)}`,
+  );
+  process.exit(1);
+});
