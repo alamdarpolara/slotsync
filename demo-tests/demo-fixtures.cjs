@@ -544,3 +544,70 @@ async function seedComprehensiveDemoData(options = {}) {
 
   // 8. Fully Taken Day (fullyTakenDay: 10:00–13:00 filled completely by 3 x 60m bookings)
   //    -> Shows distinct Amber ("Already taken") color on GitHub Calendar!
+  for (const [idx, slotStart] of ["10:00", "11:00", "12:00"].entries()) {
+    await createConfirmedPaidBooking({
+      service: svcDeepTissue,
+      date: fullyTakenDay,
+      startTime: slotStart,
+      customerName: `Corporate Wellness Guest ${idx + 1}`,
+      customerEmail: `guest${idx + 1}.wellness@example.com`,
+      customerPhone: `+91983003000${idx + 1}`,
+      notes: "Full-day corporate team block — 0 slots remaining on this date.",
+      reminderState: "scheduled_both",
+    });
+  }
+
+  // 9. Currently Locked Day (lockedHoldDay) -> Live pending hold with 2-hour expiry
+  //    so user can inspect & screenshot /book/hold/<id> AND see Amber ("Currently locked") tile!
+  const holdStartsAt = localInstant(lockedHoldDay, "11:00");
+  const holdEndsAt = shiftByMinutes(holdStartsAt, svcExecutive.durationMinutes);
+  const liveHoldExpiresAt = shiftByMinutes(now, 120);
+  const [liveHoldBooking] = await db
+    .insert(bookings)
+    .values({
+      serviceId: svcExecutive.id,
+      startsAt: holdStartsAt,
+      endsAt: holdEndsAt,
+      customerName: "Sanya Malhotra",
+      customerEmail: "sanya.malhotra@example.com",
+      customerPhone: "+919840040001",
+      status: "pending",
+      holdExpiresAt: liveHoldExpiresAt,
+      holdToken: "demo_live_hold_token_01",
+      internalNotes: "Active customer checkout hold in progress.",
+    })
+    .returning();
+
+  await db.insert(payments).values({
+    bookingId: liveHoldBooking.id,
+    provider: PROVIDER,
+    providerOrderId: nextOrderId(),
+    providerPaymentId: null,
+    providerRefundId: null,
+    amount: svcExecutive.price,
+    currency: svcExecutive.currency,
+    status: "created",
+    refundRequired: false,
+    refundAttempt: 1,
+  });
+
+  // 10. Cancelled-Only Day (cancelledOnlyDay) -> 2 cancelled bookings, 0 active bookings
+  //     -> Shows Neutral ("Cancelled") color on GitHub Calendar (NOT green!)
+  //     Case 10A: Cancelled booking with SETTLED provider refund ("Refunded")
+  const settledCancelStart = localInstant(cancelledOnlyDay, "10:30");
+  const [settledCancelledBooking] = await db
+    .insert(bookings)
+    .values({
+      serviceId: svcExecutive.id,
+      startsAt: settledCancelStart,
+      endsAt: shiftByMinutes(settledCancelStart, svcExecutive.durationMinutes),
+      customerName: "Karan Johari",
+      customerEmail: "karan.johari@example.com",
+      customerPhone: "+919850050001",
+      status: "cancelled",
+      holdExpiresAt: null,
+      internalNotes:
+        "Customer requested cancellation 48h prior; refund settled.",
+    })
+    .returning();
+
