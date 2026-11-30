@@ -229,3 +229,69 @@ describe("SlotSync single-command demo data import & full-app readiness", () => 
     assert.ok(returnMarkup.includes("Payment confirmed"));
   });
 
+  it("populates all KPIs, charts, edge cases, services, availability exceptions, and Required/Optional settings in System Admin", async () => {
+    const ownerEmail = process.env.OWNER_EMAIL;
+    const ownerAuth = {
+      signedInAs: { userId: "user_demo_owner", email: ownerEmail },
+    };
+
+    const ownerRead = await readOwnerBookings({});
+    assert.equal(ownerRead.state, "ready");
+    assert.ok(ownerRead.paymentsOverview.capturedCount >= 18);
+    assert.equal(ownerRead.paymentsOverview.pendingRefundsCount, 2);
+    assert.equal(ownerRead.paymentsOverview.refundsNeedingRetryCount, 1);
+    assert.equal(ownerRead.paymentsOverview.stuckCreatedCount, 1);
+
+    const bookingsMarkup = await renderedMarkup({
+      ...ownerAuth,
+      path: "/dashboard",
+      render: () =>
+        React.createElement(OwnerBookingsRoute, {
+          searchParams: Promise.resolve({}),
+          onCreateManualBooking: noopAction,
+          onPurgeExpiredBookings: noopAction,
+        }),
+    });
+    assert.ok(bookingsMarkup.includes('data-today-agenda="true"'));
+    assert.ok(bookingsMarkup.includes('data-analytics-charts="true"'));
+    assert.ok(bookingsMarkup.includes('data-peak-heatmap="true"'));
+    assert.ok(bookingsMarkup.includes("Refund required"));
+
+    const refundDetailMarkup = await renderedMarkup({
+      ...ownerAuth,
+      path: dashboardBookingDetailHref(
+        seeded.records.actionableRefundBooking.id,
+      ),
+      render: () =>
+        React.createElement(OwnerBookingDetailRoute, {
+          params: Promise.resolve({
+            id: seeded.records.actionableRefundBooking.id,
+          }),
+          onCancel: noopAction,
+          onRetryRefund: noopAction,
+          onRetryReminder: noopAction,
+          onReschedule: noopAction,
+          onSaveNotes: noopAction,
+          onDeleteExpired: noopAction,
+        }),
+    });
+    assert.ok(refundDetailMarkup.includes("data-booking-retry-refund-form"));
+
+    const reminderDetailMarkup = await renderedMarkup({
+      ...ownerAuth,
+      path: dashboardBookingDetailHref(seeded.records.failedReminderBooking.id),
+      render: () =>
+        React.createElement(OwnerBookingDetailRoute, {
+          params: Promise.resolve({
+            id: seeded.records.failedReminderBooking.id,
+          }),
+          onCancel: noopAction,
+          onRetryRefund: noopAction,
+          onRetryReminder: noopAction,
+          onReschedule: noopAction,
+          onSaveNotes: noopAction,
+          onDeleteExpired: noopAction,
+        }),
+    });
+    assert.ok(reminderDetailMarkup.includes('data-reminder-status="failed"'));
+
