@@ -295,3 +295,45 @@ describe("SlotSync single-command demo data import & full-app readiness", () => 
     });
     assert.ok(reminderDetailMarkup.includes('data-reminder-status="failed"'));
 
+    const availabilityMarkup = await renderedMarkup({
+      ...ownerAuth,
+      path: "/dashboard/availability",
+      render: () =>
+        React.createElement(OwnerAvailabilityRoute, {
+          onUpdateWeeklyHours: noopAction,
+          onAddExceptionBlock: noopAction,
+          onUpdateExceptionBlock: noopAction,
+          onRemoveExceptionBlock: noopAction,
+        }),
+    });
+    assert.ok(availabilityMarkup.includes("Studio closed all day"));
+
+    const servicesMarkup = await renderedMarkup({
+      ...ownerAuth,
+      path: "/dashboard/services",
+      render: () =>
+        React.createElement(OwnerServicesRoute, {
+          onCreateService: noopAction,
+          onUpdateService: noopAction,
+          onToggleServiceActive: noopAction,
+          onDeleteService: noopAction,
+        }),
+    });
+    assert.ok(servicesMarkup.includes("Retired"));
+    assert.ok(servicesMarkup.includes("data-delete-service-form"));
+
+    const settingsMarkup = await renderedMarkup({
+      ...ownerAuth,
+      path: "/dashboard/settings",
+      render: () =>
+        React.createElement(OwnerSettingsRoute, {
+          onUpdateSettings: noopAction,
+          onRunMaintenanceSweeps: noopAction,
+        }),
+    });
+    assert.ok(settingsMarkup.includes('data-settings-required="true"'));
+    assert.ok(settingsMarkup.includes('data-settings-optional="true"'));
+    assert.ok(settingsMarkup.includes("Required settings"));
+    assert.ok(settingsMarkup.includes("Optional settings"));
+  });
+});
