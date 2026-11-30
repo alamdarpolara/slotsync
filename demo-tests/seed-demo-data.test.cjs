@@ -163,3 +163,69 @@ describe("SlotSync single-command demo data import & full-app readiness", () => 
     assert.equal(cancelledDay.calendarStatus, "cancelled");
     assert.equal(cancelledDay.dotTone, "neutral");
 
+    // 4. Already taken (100% full) AND currently locked (live pending hold) -> distinct "taken" color
+    const fullDay = byDate.get(seeded.calendarDays.fullyTakenDay);
+    assert.ok(fullDay);
+    assert.equal(fullDay.calendarStatus, "taken_or_locked");
+    assert.equal(fullDay.dotTone, "taken");
+
+    const lockedDay = byDate.get(seeded.calendarDays.lockedHoldDay);
+    assert.ok(lockedDay);
+    assert.equal(lockedDay.calendarStatus, "taken_or_locked");
+    assert.equal(lockedDay.dotTone, "taken");
+
+    // Open unbooked day -> neutral (not green!)
+    const openDay = byDate.get(seeded.calendarDays.openUnbookedDay);
+    assert.ok(openDay);
+    assert.equal(openDay.calendarStatus, "open");
+    assert.equal(openDay.dotTone, "neutral");
+  });
+
+  it("renders public Home (/), Booking (/book), Live Hold (/book/hold/[id]), and Confirmed Return (/book/return/[id]) cleanly", async () => {
+    const homeMarkup = await renderedMarkup({
+      path: "/",
+      render: () => React.createElement(HomePage),
+    });
+    assert.ok(homeMarkup.includes("Interactive flow preview"));
+
+    const bookMarkup = await renderedMarkup({
+      path: bookHref({
+        service: seeded.services.executive.id,
+        date: seeded.calendarDays.bookedDayA,
+      }),
+      render: () =>
+        React.createElement(BookPage, {
+          searchParams: Promise.resolve({
+            service: seeded.services.executive.id,
+            date: seeded.calendarDays.bookedDayA,
+          }),
+        }),
+    });
+    assert.ok(bookMarkup.includes('data-github-availability-calendar="true"'));
+    assert.ok(bookMarkup.includes("gh-status-booked"));
+    assert.ok(bookMarkup.includes("gh-status-taken"));
+    assert.ok(bookMarkup.includes("gh-status-neutral"));
+    assert.ok(!bookMarkup.includes('style="'));
+
+    const holdMarkup = await renderedMarkup({
+      path: holdHref(seeded.records.liveHoldBooking.id),
+      render: () =>
+        React.createElement(HoldPage, {
+          params: Promise.resolve({ id: seeded.records.liveHoldBooking.id }),
+          searchParams: Promise.resolve({}),
+        }),
+    });
+    assert.ok(holdMarkup.includes("Executive Recovery Session"));
+
+    const returnMarkup = await renderedMarkup({
+      path: paymentReturnHref(seeded.records.todayConfirmedPrimary.id),
+      render: () =>
+        React.createElement(ReturnPage, {
+          params: Promise.resolve({
+            id: seeded.records.todayConfirmedPrimary.id,
+          }),
+        }),
+    });
+    assert.ok(returnMarkup.includes("Payment confirmed"));
+  });
+
