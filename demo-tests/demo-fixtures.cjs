@@ -738,3 +738,62 @@ async function seedComprehensiveDemoData(options = {}) {
     .returning();
 
   // 13. Refused + Ignored Webhook Telemetry rows
+  await db.insert(webhookEvents).values([
+    {
+      provider: PROVIDER,
+      providerEventId: "evt_demo_refused_mismatch",
+      eventType: "payment.captured",
+      outcome: "refused",
+      refusal: "amount_mismatch",
+      bookingId: stuckExpiredBooking.id,
+      processedAt: fortyMinsAgo,
+    },
+    {
+      provider: PROVIDER,
+      providerEventId: "evt_demo_ignored_external",
+      eventType: "order.paid",
+      outcome: "ignored",
+      refusal: null,
+      bookingId: null,
+      processedAt: fortyMinsAgo,
+    },
+  ]);
+
+  return {
+    today,
+    studioTimezone: STUDIO_TIMEZONE,
+    services: {
+      executive: svcExecutive,
+      deepTissue: svcDeepTissue,
+      express: svcExpress,
+      signature: svcSignature,
+      retired: svcRetired,
+      unused: svcUnused,
+    },
+    calendarDays: {
+      bookedDayA,
+      fullyTakenDay,
+      lockedHoldDay,
+      holidayClosedDay,
+      cancelledOnlyDay,
+      splitHoursBookedDay,
+      bookedDayB,
+      openUnbookedDay,
+    },
+    records: {
+      todayConfirmedPrimary,
+      failedReminderBooking,
+      liveHoldBooking,
+      settledCancelledBooking,
+      actionableRefundBooking,
+      pendingRefundBooking,
+      stuckExpiredBooking,
+      unpaidExpiredBooking,
+    },
+  };
+}
+
+module.exports = {
+  STUDIO_TIMEZONE,
+  seedComprehensiveDemoData,
+};
