@@ -89,3 +89,77 @@ describe("SlotSync single-command demo data import & full-app readiness", () => 
     seeded = await seedComprehensiveDemoData();
   });
 
+  after(async () => {
+    if (seeded) {
+      const summaryLines = [
+        "",
+        "========================================================================",
+        "  SlotSync Demo Data Imported & Verified (Persisted in PostgreSQL)",
+        "========================================================================",
+        `  Studio         : Lumina Studio & Wellness (${seeded.studioTimezone})`,
+        `  Today          : ${seeded.today}`,
+        "",
+        "  GitHub Calendar Status Cases (/book):",
+        `    - Booked (Green)          : ${seeded.calendarDays.bookedDayA}, ${seeded.calendarDays.splitHoursBookedDay}`,
+        `    - All Taken (Amber)       : ${seeded.calendarDays.fullyTakenDay}`,
+        `    - Locked Hold (Amber)     : ${seeded.calendarDays.lockedHoldDay}`,
+        `    - Cancelled (Neutral)     : ${seeded.calendarDays.cancelledOnlyDay}`,
+        `    - Closed / No Period      : ${seeded.calendarDays.holidayClosedDay} + Sundays`,
+        "",
+        "  Ready-to-Screenshot Routes (start with `npm run dev`):",
+        "    - Home page               : http://localhost:3000/",
+        `    - Booking page            : http://localhost:3000${bookHref({ service: seeded.services.executive.id, date: seeded.calendarDays.bookedDayA })}`,
+        `    - Live Hold page          : http://localhost:3000${holdHref(seeded.records.liveHoldBooking.id)}`,
+        `    - Confirmed Return page   : http://localhost:3000${paymentReturnHref(seeded.records.todayConfirmedPrimary.id)}`,
+        "    - System Admin (Bookings) : http://localhost:3000/dashboard",
+        `    - Refund Retry Detail     : http://localhost:3000${dashboardBookingDetailHref(seeded.records.actionableRefundBooking.id)}`,
+        `    - Reminder Retry Detail   : http://localhost:3000${dashboardBookingDetailHref(seeded.records.failedReminderBooking.id)}`,
+        "    - Availability & Overrides: http://localhost:3000/dashboard/availability",
+        "    - Services Catalogue      : http://localhost:3000/dashboard/services",
+        "    - Settings (Req / Opt)    : http://localhost:3000/dashboard/settings",
+        "========================================================================",
+        "",
+      ];
+      process.stdout.write(summaryLines.join("\n"));
+    }
+
+    await closeDb();
+  });
+
+  it("populates all four GitHub-calendar status colors on /book (neutral no_period, green booked, neutral cancelled, amber taken_or_locked)", async () => {
+    const page = await readBookingPage(
+      readBookQuery({
+        service: seeded.services.executive.id,
+        date: seeded.calendarDays.bookedDayA,
+      }),
+    );
+    assert.equal(page.state, "slots");
+
+    const insights = await readBookingInsights({
+      services: page.services,
+      selectedServiceId: seeded.services.executive.id,
+      date: seeded.calendarDays.bookedDayA,
+      today: seeded.today,
+    });
+    assert.ok(insights, "expected booking insights to be populated");
+
+    const byDate = new Map(insights.days30.map((day) => [day.date, day]));
+
+    // 1. No booking period (closed holiday + Sundays) -> neutral (no green)
+    const closedDay = byDate.get(seeded.calendarDays.holidayClosedDay);
+    assert.ok(closedDay);
+    assert.equal(closedDay.calendarStatus, "no_period");
+    assert.equal(closedDay.dotTone, "neutral");
+
+    // 2. Booked day -> green
+    const bookedDay = byDate.get(seeded.calendarDays.bookedDayA);
+    assert.ok(bookedDay);
+    assert.equal(bookedDay.calendarStatus, "booked");
+    assert.equal(bookedDay.dotTone, "booked");
+
+    // 3. Cancelled-only day -> neutral (no green)
+    const cancelledDay = byDate.get(seeded.calendarDays.cancelledOnlyDay);
+    assert.ok(cancelledDay);
+    assert.equal(cancelledDay.calendarStatus, "cancelled");
+    assert.equal(cancelledDay.dotTone, "neutral");
+
