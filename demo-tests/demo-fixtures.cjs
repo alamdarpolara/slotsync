@@ -673,3 +673,68 @@ async function seedComprehensiveDemoData(options = {}) {
     })
     .returning();
 
+  await db.insert(payments).values({
+    bookingId: pendingRefundBooking.id,
+    provider: PROVIDER,
+    providerOrderId: nextOrderId(),
+    providerPaymentId: nextPaymentId(),
+    providerRefundId: "rfnd_demo_pending_9002",
+    amount: svcDeepTissue.price,
+    currency: svcDeepTissue.currency,
+    status: "captured",
+    refundRequired: true,
+    refundAttempt: 1,
+  });
+
+  // 12. Expired holds:
+  //     12A: Expired hold with abandoned/stuck checkout order >30m ("Stuck orders (>30m): 1")
+  const stuckHoldStart = localInstant(addDays(today, -1), "14:00");
+  const ninetyMinsAgo = shiftByMinutes(now, -90);
+  const fortyMinsAgo = shiftByMinutes(now, -40);
+  const [stuckExpiredBooking] = await db
+    .insert(bookings)
+    .values({
+      serviceId: svcExecutive.id,
+      startsAt: stuckHoldStart,
+      endsAt: shiftByMinutes(stuckHoldStart, svcExecutive.durationMinutes),
+      customerName: "Rahul Chatterjee",
+      customerEmail: "rahul.chatterjee@example.com",
+      customerPhone: "+919860060001",
+      status: "expired",
+      holdExpiresAt: null,
+      createdAt: ninetyMinsAgo,
+      updatedAt: fortyMinsAgo,
+    })
+    .returning();
+
+  await db.insert(payments).values({
+    bookingId: stuckExpiredBooking.id,
+    provider: PROVIDER,
+    providerOrderId: nextOrderId(),
+    providerPaymentId: null,
+    providerRefundId: null,
+    amount: svcExecutive.price,
+    currency: svcExecutive.currency,
+    status: "created",
+    refundRequired: false,
+    refundAttempt: 1,
+    attentionFlaggedAt: fortyMinsAgo,
+    attentionReason: "checkout_abandoned_after_30m",
+    createdAt: ninetyMinsAgo,
+    updatedAt: fortyMinsAgo,
+  });
+
+  //     12B: Unpaid expired hold (0 payment rows — demonstrates "Purge unpaid expired holds" & delete)
+  const unpaidExpiredStart = localInstant(addDays(today, -2), "17:30");
+  const [unpaidExpiredBooking] = await db
+    .insert(bookings)
+    .values({
+      serviceId: svcExpress.id,
+      startsAt: unpaidExpiredStart,
+      endsAt: shiftByMinutes(unpaidExpiredStart, svcExpress.durationMinutes),
+      status: "expired",
+      holdExpiresAt: null,
+    })
+    .returning();
+
+  // 13. Refused + Ignored Webhook Telemetry rows
