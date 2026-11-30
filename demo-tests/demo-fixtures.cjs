@@ -611,3 +611,65 @@ async function seedComprehensiveDemoData(options = {}) {
     })
     .returning();
 
+  await db.insert(payments).values({
+    bookingId: settledCancelledBooking.id,
+    provider: PROVIDER,
+    providerOrderId: nextOrderId(),
+    providerPaymentId: nextPaymentId(),
+    providerRefundId: "rfnd_demo_settled_9001",
+    amount: svcExecutive.price,
+    currency: svcExecutive.currency,
+    status: "refunded",
+    refundRequired: false,
+    refundAttempt: 1,
+  });
+
+  //     Case 10B: Cancelled booking with FAILED refund needing operator retry!
+  //     -> Lights up "Refunds needing retry: 1", "Refund required" badge, and "Retry refund" button!
+  const retryRefundStart = localInstant(cancelledOnlyDay, "14:30");
+  const [actionableRefundBooking] = await db
+    .insert(bookings)
+    .values({
+      serviceId: svcSignature.id,
+      startsAt: retryRefundStart,
+      endsAt: shiftByMinutes(retryRefundStart, svcSignature.durationMinutes),
+      customerName: "Aditi Deshmukh",
+      customerEmail: "aditi.deshmukh@example.com",
+      customerPhone: "+919850050002",
+      status: "cancelled",
+      holdExpiresAt: null,
+      internalNotes:
+        "Cancelled on client request; initial provider refund timed out — ready for one-click retry.",
+    })
+    .returning();
+
+  await db.insert(payments).values({
+    bookingId: actionableRefundBooking.id,
+    provider: PROVIDER,
+    providerOrderId: nextOrderId(),
+    providerPaymentId: nextPaymentId(),
+    providerRefundId: null,
+    amount: svcSignature.price,
+    currency: svcSignature.currency,
+    status: "captured",
+    refundRequired: true,
+    refundAttempt: 2,
+  });
+
+  // 11. Cancelled booking in past window with PENDING refund settlement ("Pending refunds: 1")
+  const pendingRefundStart = localInstant(addDays(today, -3), "12:30");
+  const [pendingRefundBooking] = await db
+    .insert(bookings)
+    .values({
+      serviceId: svcDeepTissue.id,
+      startsAt: pendingRefundStart,
+      endsAt: shiftByMinutes(pendingRefundStart, svcDeepTissue.durationMinutes),
+      customerName: "Zoya Merchant",
+      customerEmail: "zoya.merchant@example.com",
+      customerPhone: "+919850050003",
+      status: "cancelled",
+      holdExpiresAt: null,
+      internalNotes: "Refund accepted by gateway; awaiting settlement webhook.",
+    })
+    .returning();
+
