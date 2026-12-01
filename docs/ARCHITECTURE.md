@@ -291,3 +291,80 @@ response body for the redirect and for the absence of owner content, not the sta
 prerendered `.next/server/app/dashboard.html` was audited and contains only the loading shell — no
 owner copy, no email address, no `<h1>`.
 
+## Availability management
+
+Availability is a weekly default plus per-date exceptions, managed by the owner in
+`/dashboard/availability` through server actions in `src/app/dashboard/actions/` (alongside studio
+timezone, grid interval, hold duration and operating posture in `/dashboard/settings`).
+
+**The weekly default.** `weekly_hours` holds one row per weekday the business opens, as
+wall-clock `time` values in the business timezone: `09:00` means nine in the morning wherever
+the business is, every week of the year. A weekday with no row is closed. `opens < closes` is a
+check constraint, so an overnight range such as 22:00–02:00 cannot be stored; a business open
+past midnight is two days' rows.
+
+**Per-date exceptions.** A row in `date_exceptions` means "this date differs from the week", and
+a date with no rows uses the weekly hours unchanged.
+
+**Closed dates are explicit.** A row whose `starts_at` and `ends_at` are both NULL closes the
+date. Closed is never encoded as a magic `00:00–00:00` range, which would be indistinguishable
+from a mistake, and a check constraint keeps the pair both-or-neither.
+
+**Split blocks.** One date may hold several rows, so a morning and an afternoon are set
+separately: 09:00–12:00 and 14:00–17:00 are two rows on one date, and the gap between them is
+simply not available.
+
+**Stored as UTC instants.** An exception row stores `starts_at` and `ends_at` as `timestamptz`,
+converted from the owner's wall-clock input by `src/services/time.ts` — the only module that
+reads `business_settings.timezone`. Weekly hours stay wall clock because they recur; an
+exception is tied to one real date, so it has to be an instant for the overlap rule below to
+mean anything. Converting back for display is the same module's job.
+
+Two DST cases are handled explicitly rather than silently. A local time that never occurs —
+02:30 on a spring-forward date — is refused as a field error instead of being shifted. A local
+time that occurs twice — 01:30 on a fall-back date — stores the earlier of the two instants and
+reports `ambiguousLocalTime`, so the caller can say which one was kept.
+
+**How the overlap rule works.** Two blocks must not overlap, and that is enforced in the
+database rather than only in application code:
+
+```sql
+EXCLUDE USING gist (tstzrange(starts_at, ends_at, '[)') WITH &&)
+WHERE (starts_at IS NOT NULL)
+```
+
+The predicate keeps closed rows out of the range check, because a NULL range overlaps nothing —
+which is exactly why the closed-date rule below has to exist separately. Half-open `[)` bounds
+let one block end at 12:00 and the next begin at 12:00. Measured on a real database: an
+overlapping insert fails with SQLSTATE 23P01 and nothing is written, and a raw insert that
+bypasses every layer above the database fails the same way.
+
+**What the closed-date rule adds on top.** An exclusion constraint over ranges cannot see a NULL
+pair, so without more a date could hold a closed row and open blocks at once, and nothing in the
+database would say which one wins. Two things close that gap: the partial unique index
+`date_exceptions_one_closed_per_date` allows at most one closed row per date, and the service
+layer refuses to mix the two — adding hours to a closed date is rejected, and closing a date
+that already has hours is rejected too. Closed wins in both directions, so a date is never both.
+
+The service layer also reads the date's existing blocks before writing, so an overlap reaches
+the owner as a field-level error on the time they typed rather than a database error. The
+constraint stays as the backstop for two saves that race.
+
+**Every write is owner-guarded.** Each action calls `requireOwner()` first, parses its input
+with Zod, calls the rule that owns it, and revalidates `/dashboard` when something changed.
+Validation failures are returned rather than thrown, so bad input cannot reach a caller as a 500. A signed-out caller is redirected to sign in, and a signed-in stranger gets a `denied`
+result — a third outcome rather than a validation issue, because being told your input was wrong
+is not the same as being told no.
+
+**The currency code has to be one `Intl` can describe.** `currency` is `char(3)`, and three
+uppercase letters is the _shape_ of a code rather than evidence that one exists: `XYZ` is well
+formed, and `Intl.NumberFormat` accepts it without complaint, showing the code as its own symbol
+and assuming two decimals. The assumption is the problem, so `createServiceSchema` and
+`updateServiceSchema` both require the code to appear in `Intl.supportedValuesOf("currency")` —
+the same catalogue `formatPrice` asks before it divides, which is why the rule a write is held to
+and the fallback a read is left with cannot drift apart. The catalogue lives in the runtime rather
+than in this repository: no list of codes is written down anywhere in `src/`, a test asserts that,
+and a code `Intl` learns later is accepted the day it does with no edit here. A shape failure
+(`inr`, `IN`, `INRR`) is answered by the regex with its own message; a code that is shaped right
+and means nothing is answered by the catalogue rule.
+
