@@ -717,3 +717,68 @@ transaction**, and only then insert. Fourteen statements on one client, and the 
 from the read that the locks made trustworthy rather than from the read the visitor's page was
 rendered from. Nothing above `services` writes a booking row: the actions parse, call and redirect.
 
+### The seven refusals, and what decides each
+
+A refusal is a value, never a throw, so every way a hold can fail arrives at a visitor as a sentence
+and at the log as a name. Six of the seven are carried back in the URL as `?notice=`, which is what
+lets the day explain a refusal it did not witness; the seventh has no URL form and is named only in
+the log.
+
+| Reason                 | Decided by                                                                                                      | What the visitor reads                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `unknown_service`      | The identifier in the form names no row at all                                                                  | "That service is not offered here"             |
+| `service_inactive`     | The row exists and `active = false`                                                                             | "That service is not open to bookings"         |
+| `price_unavailable`    | The stored price cannot be shown as money — a currency this runtime's `Intl` cannot format                      | "That service has no price to show"            |
+| `slot_not_offered`     | The grid, re-read inside the transaction, does not offer that instant — and the day still has other free starts | "That time is not available"                   |
+| `just_taken`           | The same read, and the day has **no** free start left: the grid answers `fully_booked`                          | "That time is not available"                   |
+| `hold_already_exists`  | A live hold already carries this token                                                                          | "That request had already been sent"           |
+| `lock_window_too_wide` | The buffer-widened window spans more than `MAX_HOLD_LOCK_KEYS` local dates, so the lock set is not derivable    | "That time is not available", named in the log |
+
+`slot_not_offered` and `just_taken` share one sentence on purpose, with the split kept for the log:
+`just_taken` fires for a day that has been full for a week as well as for a race lost a moment ago,
+and only the second happened just now, so promising "somebody got there first" would be a guess.
+Which of the two a loser gets follows from the day and not from the timing — measured both ways in
+`tests/hold.test.cjs`, where eight holds for one start on a day with other times free are all
+refused `slot_not_offered`, and eight holds for the last start of a full day are all refused
+`just_taken`.
+
+### The sweep is lazy, and that is a rule rather than an omission
+
+There is no scheduler and no cron. `expireStaleHolds(now)` runs at the top of whichever transaction
+owns the read, so the first thing any read of any day does is expire every hold whose time has
+passed — a row goes from `pending` with an expiry to `expired` with `NULL`, in the transaction that
+then computes the free slots. A lapsed hold therefore stops blocking the moment anybody asks, and
+the slot it held is offered by the same read that swept it. The rule to keep is the placement: a
+transaction that reads the grid without sweeping first would offer a time a dead hold is still
+sitting on.
+
+- **The boundary is the expiry itself, inclusive.** One millisecond earlier the hold is still a
+  hold; at `hold_expires_at` the row is swept. The release compares the same boundary from the other
+  side, so the two can never disagree about a row.
+- **Ten minutes is a constant, not a setting.** `HOLD_MINUTES` in `src/config/booking.ts`, composed
+  as `shiftByMinutes(now, HOLD_MINUTES)`, so an owner cannot change how long a customer holds a slot
+  from under a request. A case sets `business_settings.hold_minutes` to 999 and still gets ten
+  minutes.
+- **It counts elapsed time, not wall-clock difference.** On the night the clocks fall back, a hold
+  taken at 01:55 expires at 01:05 local — ten minutes later, one hour earlier on the wall.
+
+### Both races, and the defence chosen for each
+
+- **Two holds for one start.** The arbiter is the exclusion constraint `bookings_no_overlap`, and it
+  is never re-implemented in the application. The loser's insert fails with SQLSTATE `23P01` naming
+  that constraint, and the insert runs inside a savepoint so the refusal leaves the transaction
+  alive enough to be mapped to a typed refusal rather than thrown: `rollback to savepoint
+hold_insert`, and nothing partial survives. A case inserts two overlapping rows with nothing above
+  the database involved and asserts the SQLSTATE and the constraint name come back from PostgreSQL
+  rather than from a fixture.
+- **Two holds that breach each other's buffer.** The constraint cannot see this one at all, so the
+  defence is `pg_advisory_xact_lock` — one lock per local date the candidate's buffer-widened window
+  spans, taken in ascending order, transaction-scoped — plus the rule that the grid is re-read
+  inside the transaction that holds them. Not `SERIALIZABLE`: that would need a bounded `40001`
+  retry loop re-running the whole read with a fresh clock, which breaks the one-`now`-per-decision
+  discipline, and SSI aborts are not limited to genuine conflicts. The lock keeps READ COMMITTED,
+  has no retry path anywhere and is held for two statements.
+- **Two posts of one form.** A partial unique index on `hold_token` — see below — and a token read
+  before the locks, so a second click is told the time it is already holding rather than that the
+  time has gone.
+
