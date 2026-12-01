@@ -92,3 +92,71 @@ nine tables of the booking, payment, reminder and rate-limit schema.
 | `db:push`         | `drizzle-kit push`                                                            | Schema sync without migration files, development only. See [Database scripts](ARCHITECTURE.md#database-scripts). |
 | `db:studio`       | `drizzle-kit studio`                                                          | Browses the schema in Drizzle Studio. See [Database scripts](ARCHITECTURE.md#database-scripts).                  |
 
+## Environment variables
+
+`.env.example` is tracked and documents every value; `.env` itself is ignored and must never be
+committed.
+
+| Variable                                          | Required | Default      | Purpose                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------- | -------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                    | Yes      | none         | PostgreSQL connection string read by Drizzle and the `db:*` scripts. Must start with `postgres://` or `postgresql://`. Local shape: `postgresql://USER:PASSWORD@localhost:5432/slotsync`; managed hosts usually need `?sslmode=require` appended.                                                                           |
+| `NODE_ENV`                                        | No       | `production` | One of `development`, `test`, `production`. Next.js sets it per command (`dev` versus `build`/`start`), and validation falls back to `production` when it is unset, which is why `.env.example` leaves it commented out.                                                                                                    |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`               | Yes      | none         | Clerk publishable key, safe to ship to the browser. Development instances issue `pk_test_…`, production instances `pk_live_…`; the schema rejects anything else.                                                                                                                                                            |
+| `CLERK_SECRET_KEY`                                | Yes      | none         | Clerk secret key, server only. `sk_test_…` for a development instance, `sk_live_…` for production. Never prefix it with `NEXT_PUBLIC_`, and never commit it.                                                                                                                                                                |
+| `OWNER_EMAIL`                                     | Yes      | none         | The one email address allowed into `/dashboard`. Compared case-insensitively and trimmed against the signed-in user's **primary** email address. `owner@example.com` in `.env.example` is a placeholder: replace it, and use a real domain, because Clerk rejects reserved suffixes such as `.test` when it creates a user. |
+| `NEXT_PUBLIC_CLERK_KEYLESS_DISABLED`              | No       | none         | `true` stops Clerk from silently creating an application for you when the keys are missing under `next dev`, which is what lets a checkout with no `.env` still start and build.                                                                                                                                            |
+| `NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED`            | No       | none         | `true` turns off the Clerk SDK's usage telemetry.                                                                                                                                                                                                                                                                           |
+| `NEXT_PUBLIC_CLERK_SIGN_IN_URL`                   | No       | none         | Where Clerk sends a signed-out visitor: `/sign-in`, this app's own route.                                                                                                                                                                                                                                                   |
+| `NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL` | No       | none         | Where a successful sign-in lands when no `redirect_url` was captured: `/dashboard`.                                                                                                                                                                                                                                         |
+| `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | No       | none         | Where a sign-up flow would land: `/`. `NEXT_PUBLIC_CLERK_SIGN_UP_URL` is deliberately **not** set — pointing it anywhere would name a route this app does not have, and Clerk falls back to its Account Portal instead.                                                                                                     |
+
+Validation lives in `src/config/env.ts` and runs through Zod when a value is first read, failing
+with a prettified message that names the offending variable. Reads are lazy on purpose, so the
+gate and the build succeed on a machine that has no `.env` yet, while the first script that
+genuinely needs the database fails loudly instead of half-starting.
+
+Reading **any** validated value validates the whole schema at once, so the first read of
+`OWNER_EMAIL` also checks `DATABASE_URL`. That is why a local `.env` needs a well-formed
+connection string to render `/dashboard`, even though nothing in the owner flow connects to the
+database yet. The five redirect and toggle variables in the lower half of the table are read by
+Clerk from `process.env` itself and no module in `src/` consumes them, so they are documented
+here rather than added to the schema.
+
+## Project structure
+
+```
+src/
+  app/          Routes, layouts, route handlers and server actions. Thin: no logic here.
+  components/   Composed UI. components/ui/ holds design-system primitives.
+  services/     Business logic. The only layer allowed to combine data and rules.
+  db/           Drizzle schema, the queries, the connection module and migrations.
+  validation/   Zod schemas for every external input.
+  lib/          Shared utilities with no domain knowledge.
+  config/       App constants and validated environment variables.
+```
+
+Every folder above exists. `app/dashboard/` renders the authenticated owner console (`/dashboard`,
+`/dashboard/bookings/[id]`, `/dashboard/availability`, `/dashboard/services`, and
+`/dashboard/settings`, each with segment `loading.tsx`, `error.tsx` and `not-found.tsx`),
+`app/dashboard/export/` serves owner-authenticated CSV (`/dashboard/export/bookings`) and RFC 5545
+calendar (`/dashboard/export/calendar`) downloads, and `app/dashboard/actions/` holds the owner's
+server actions; `app/book/` renders
+the public booking page with its own `loading.tsx`, `error.tsx` and `not-found.tsx`,
+`app/book/actions/` holds the public hold, release, pay and hosted-checkout resume actions; `app/book/hold/[id]/` renders
+the held time and the pay form; `app/book/return/[id]/` reads persisted payment state after checkout; `app/api/health/` serves the
+container and load-balancer database readiness probe (`GET /api/health`);
+and `app/api/webhooks/razorpay/` and `app/api/webhooks/stripe/` receive public, signature-verified
+deliveries. `components/dashboard/` holds the full-screen operator console shell, analytics charts,
+command palette, route views and action controls; `components/book/` holds the picker, status-colored
+30-day availability calendar, concierge strip, date navigator, slot list, hold card, pay step and
+state copy. `services/payments/` contains the provider-neutral interface, the provider modules, order
+creation, webhook confirmation and claim-then-call refunds; `services/reminders/` contains the
+`ReminderChannel` contract, the Resend email and Meta WhatsApp Cloud API (`v26.0`) providers, the
+deterministic fake channels, business-time formatting, and `SKIP LOCKED` claim-and-dispatch sweeps;
+`db/queries/` contains the queries used by those services. `services/` owns the business rules,
+including `holdSlot`, `placeOrder`, `confirmPayment`, `refundPayment`, `cancelConfirmedBooking` and
+`sendDueReminders`;
+actions and route handlers stay thin and reach the database through those services. `validation/`
+holds the Zod schemas. A folder is created by the change that first needs it, so the tree stays free
+of placeholders.
+
