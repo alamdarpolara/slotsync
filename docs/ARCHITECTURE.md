@@ -928,3 +928,73 @@ releasing is not the way to undo a booking.
    exempt and tested as exempt: they are authenticated by signature rather than identity, and
    holding back a provider retry risks dropping a real payment event.
 
+2. **A hold id is a capability, and there are no accounts.** `/book/hold/[id]` answers for whoever
+   presents the id, and releasing is a public write guarded by nothing else — no session, no cookie,
+   no owner check, because a customer has none of those. The id is a random UUID that appears in
+   exactly one place, the hidden field of the page it belongs to, and the read that renders that
+   page carries no other identifier: no token, no customer column, asserted over the whole result.
+   What this does not protect against is an id that leaks — a shared link is a shared hold, and
+   anybody holding it can let it go. The limiter in limitation 1 is also what blunts a guess, and
+   it blunts one slowly: twenty requests per ten minutes per address is nothing against a UUID.
+
+3. **A new hold starts with no customer details; a pending row may gain them at payment.**
+   `customer_name`, `customer_email` and `customer_phone` are `NULL` when the hold is created. A
+   valid pay submission writes all three to the booking before contacting a provider, while its status
+   remains `pending`; `bookings_confirmed_has_customer` requires all three once the status becomes
+   `confirmed`. No placeholder is invented to satisfy the constraint. The hold page's pay form is where
+   the customer supplies those details, and the application sends none of them to a provider.
+
+4. **`services.duration_minutes` has no upper bound.** Only `fitsSlotGrid` constrains it, so a
+   stored 66-hour service is legal data. The hold's answer is the named cap and the typed refusal
+   above, which keeps the lock set derivable without bounding the catalogue; the real fix is an
+   interval check on the column, which belongs to the feature that owns the catalogue's write path
+   rather than to this one.
+
+## Payments
+
+Payments are implemented behind the `PaymentProvider` interface in
+`src/services/payments/provider.ts`. The application-facing services and webhook handlers use its
+four operations — create an order, create a refund, ask whether a currency is supported, and verify a
+delivery — and consume normalized results rather than provider payloads. The concrete Razorpay and
+Stripe modules own their request fields, response parsing, signature headers, event names and wire
+formats. `src/services/payments/routing.ts` is the one place that constructs a concrete
+implementation (`providerForCurrency` at order time and `providerForName` at refund time, using the
+provider recorded on `payments.provider`); it does not parse a provider protocol. No SDK is
+installed. This boundary is asserted by the provider-contract and source-boundary tests, not just an
+architectural convention.
+
+The routing rule is deliberately one sentence: **INR goes to Razorpay; every other currency goes to
+Stripe.** Each provider still decides whether it can charge the selected currency before any order is
+created. The service amount and currency come from the persisted service row, in integer minor units;
+values submitted by the browser cannot set or alter either. Provider order echoes are never written back to
+those ledger fields, and verified webhook currency is compared with the stored service currency rather
+than used to set it.
+
+### Customer information and hosted checkout
+
+**This application sends no PII to either provider.** The order request contains the booking id, the
+service amount, the service currency and the service name as the description; it contains no customer
+name, email or phone. Razorpay receives only the booking id as its receipt/reference. Stripe receives
+the booking id as its client reference/metadata. We deliberately do not prefill either hosted page:
+Razorpay Checkout and Stripe Checkout collect an email from the customer directly on their own hosted
+pages. That information is entered by the customer to the provider and is not sent there by this
+application. The provider-contract tests assert the outgoing request has no customer details.
+
+The public pay action validates and normalizes the three customer fields, then stores them on the
+booking row before a provider request. An invalid submission returns the customer to the same hold
+page with field-specific copy and the attempted values in a short-lived, HTTP-only, path-scoped cookie;
+they are not put in the URL. A valid request stores the normalized details and the payment claim in
+one short database transaction. This means a pending booking may already have customer details; a
+new hold starts with the columns null, and a confirmed booking is required by the database to have all
+three. The application keeps the provider out of that transaction.
+
+### Creating an order: claim first, call after commit
+
+`placeOrder` first expires stale holds and validates the live hold, the service price and customer
+details. Inside one transaction it claims a `payments` row with the amount and currency from the
+service, and stores the booking's customer details. `payments_booking_live_unique` lets only one
+concurrent request claim an active order for the booking. The transaction commits before the network
+call: no connection or row lock is held while a provider responds. Calling outside the transaction
+also means a second click cannot create a second provider order while the first request is in flight.
+The provider order id is nullable during that interval (migration `0013`).
+
