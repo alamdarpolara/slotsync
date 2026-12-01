@@ -855,3 +855,76 @@ arrived are two facts about a browser that a server component cannot have. The o
 claim is still asserted over the page, the card, the skeleton, the pay step and both boundaries: no
 state, no effect and no timer in any of them.
 
+The control renders for one state only — a hold whose payment is still openable, which is a
+`created` row with an order reference on it — and keeps exactly one piece of state: whether the
+script arrived. It renders a disabled button that says it is loading, an enabled one that opens the
+checkout, or an enabled one that asks for the script again, so every state it can be in has a
+working step in it and the degraded one is a sentence and a retry rather than a button that does
+nothing when pressed.
+
+- **`live` — "That time is being held for you".** The row is pending and its expiry is ahead. This
+  is the only state with controls on it, and the only one that renders the clock: the expiry is a
+  `<time dateTime>` carrying the instant, with the date named every time rather than only when it
+  differs from the slot's, because a hold runs ten minutes from a request that is usually made the
+  day before. No countdown ticks, so nothing on the page needs JavaScript to be true.
+- **`lapsed` — "That hold has ended".** Ten minutes gone by, whether or not anything has swept the
+  row yet. Deliberately silent about whether the time is still free: by the moment this is read
+  somebody may already have chosen it, and promising a free time is the one claim the page cannot
+  check.
+- **`released` — "That hold was let go".** The row a release writes. Different words from `lapsed`
+  on purpose: a cancelled row is not a hold that ran out of time, and calling it one would be the
+  only false sentence available.
+- **`booked` — "That time is already spoken for".** The row became a booking. Nothing in this
+  feature writes that transition, so the address a customer is already holding starts telling the
+  truth about it the moment payment does, rather than needing a second page and a redirect at the
+  exact instant a hold becomes a booking.
+- **`not_configured` — "The times on this page cannot be shown".** A real row and no clock to
+  describe it in: no settings row, or a timezone `Intl` does not recognise. Not the picker's
+  sentence, because the fact is not the same — there a time cannot be shown at all, here one time
+  exists and cannot be placed on a wall clock.
+
+An address that is not an identifier, and an identifier that matches no row, are both answered by
+the hold segment's own `not-found.tsx` — "No hold matches this address" — streamed as the 404
+fallback rather than rendered at HTTP 200. One boundary for both ways of arriving, and it does not
+say which happened, because that would tell whoever is guessing identifiers something about the ones
+that exist. The identifier is read and validated before anything is looked up, so a hostile address
+costs no query. A hold that has _ended_ is not this page: it is a real row with a real answer at
+HTTP 200, because ending is what holds do and answering it with a dead address would make the ten
+minutes look like a mistake.
+
+### Letting go
+
+The hold's page carries one control while the hold runs and none once it has ended. Releasing is one
+`UPDATE` that sets `cancelled` and clears the expiry together, as `bookings_hold_invariant`
+requires, and compares the expiry in its own `WHERE` so the answer cannot depend on whether a read
+of the day happened to sweep the row first. It costs one statement, and a second only when it has to
+explain itself — "that hold has ended" and "there is no such hold" are different sentences and only
+the row can say which. The time is back on the very next read of the day, along with every start the
+buffer had been hiding behind it. A `confirmed` row is reported as `booked` and left confirmed:
+releasing is not the way to undo a booking.
+
+### The four things this deliberately does not do
+
+1. **Header-keyed PostgreSQL rate limiting (requires a trusted proxy for per-IP isolation).** The
+   rate limiter (`src/db/queries/rate-limits.ts` and `src/services/rate-limit.ts`, re-exported from
+   `src/proxy.ts`) stores shared counters in PostgreSQL's `rate_limit_buckets` table (migration
+   `0017`), counting **20 requests per 600 seconds per client address per public route class**
+   (`"hold"` and `"order"`) and **60 requests per 600 seconds** for authenticated `"owner"`
+   dashboard actions via an atomic `INSERT ... ON CONFLICT (key) DO UPDATE` that survives restarts,
+   shares state across instances, prunes expired windows automatically, and never fails open under
+   many active addresses. The window is `HOLD_MINUTES` rather than a second spelling of ten minutes,
+   so a budget expires with the hold it protects.
+
+   The key is the first entry of `x-forwarded-for`, else `x-real-ip`, else one named `"shared"`
+   bucket — `NextRequest.ip` was removed in Next 15 and is still absent in 16. Behind no reverse
+   proxy at all (such as bare `next start` on a laptop), every visitor shares `"shared"` unless a
+   client sends its own header; in production, configure the ingress proxy to overwrite
+   `x-forwarded-for` as documented in [`docs/deployment.md`](deployment.md).
+
+   It is not keyed on a hold token: the token is in a server action's request body, and consuming
+   that body in middleware would leave nothing for the action to parse. On exceed the answer is
+   `too_many_attempts` on `/book` (or `?limited=1` on `/book/hold/[id]`, or `{ status: "limited" }`
+   on owner actions). Both webhook routes (`/api/webhooks/razorpay` and `/api/webhooks/stripe`) are
+   exempt and tested as exempt: they are authenticated by signature rather than identity, and
+   holding back a provider retry risks dropping a real payment event.
+
