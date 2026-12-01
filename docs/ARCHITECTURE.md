@@ -998,3 +998,75 @@ call: no connection or row lock is held while a provider responds. Calling outsi
 also means a second click cannot create a second provider order while the first request is in flight.
 The provider order id is nullable during that interval (migration `0013`).
 
+After commit the selected provider is called through the injected transport. A successful response is
+written back in a second short transaction; the provider's echo cannot change the ledger's amount or
+currency. A refusal marks the claim failed, freeing the booking for a retry while retaining the failed
+attempt. If the external call succeeds but its order id cannot be recorded, the claim is deliberately
+left live rather than freeing a second order: this is a fault to investigate, not a safe retry. The
+provider's checkout URL is used for that response only and is not persisted. Razorpay opens its hosted
+checkout over the page; Stripe returns a hosted Checkout URL.
+
+### Webhook verification and confirmation
+
+The public routes are `/api/webhooks/razorpay` and `/api/webhooks/stripe`. They read the exact raw
+request body and verify it before parsing JSON. A bad, missing, stale or malformed signature is a 4xx
+and writes nothing. Pre-verification failures are logged and never recorded, so the table stays closed to unauthenticated writers. The two schemes are intentionally different:
+
+- **Razorpay** signs HMAC-SHA256 of the exact raw body with the webhook secret and sends a hex digest
+  in `x-razorpay-signature`. Its scheme has no signed timestamp; the verifier reads `created_at` only
+  after signature verification and allows an event age of up to 24 hours. The event id comes from
+  `x-razorpay-event-id`.
+- **Stripe** signs `<timestamp>.<exact raw body>` with HMAC-SHA256 and sends `t=` and one or more
+  `v1=` values in `Stripe-Signature`. The verifier checks the signed timestamp against a 300-second
+  tolerance before parsing. Stripe's event id is in the verified body.
+
+A valid delivery is translated by its provider module into a provider-neutral event. Only a captured
+event can confirm a booking, and it must match the stored provider order, amount and currency. A
+return URL, query parameter, redirect or browser callback is not evidence of payment; the return page
+reads the persisted booking and payment state. Other verified events are acknowledged and recorded as
+ignored, not treated as captures.
+
+Confirmation is one transaction with this lock order: insert the unique webhook event key, lock the
+matching payment row, then conditionally update the pending booking. Inserting the event first makes a
+replay collide on `webhook_events_provider_event_unique` before it can change payment or booking state;
+the route acknowledges that exact replay with HTTP 200. Different event ids for one order serialize
+on the payment row. The conditional pending-to-confirmed update gives one event the transition; a later
+one observes the already-confirmed state and cannot confirm it again. The payment capture and event
+outcome are committed in the same transaction as the booking transition, so a failed transaction
+leaves no partial confirmation. The `(provider, provider_payment_id)` unique index protects against a
+provider payment reference being reused; it is not the webhook replay key.
+
+If a payment is captured after the hold has already been marked `expired` or released (`cancelled`),
+the payment is recorded with `refund_required = true`, the booking stays unconfirmed, and its slot
+remains free. Both webhook routes then trigger `refundPaymentForOrder` after the capture transaction
+commits, still answering HTTP 200 even if the provider is temporarily unreachable so `refund_required
+= true` stays queued for retry.
+
+For manual Test-mode verification of real orders, cards, webhook deliveries, replays, and refunds
+once an operator supplies a merchant account and a public HTTPS origin, see
+[docs/razorpay-smoke.md](razorpay-smoke.md) (not run against a live account in this
+repository; the committed suite uses injected transports and synthetic credentials only).
+
+## Refunds and booking cancellation
+
+Every refund in SlotSync is a **full refund** of `payments.amount` in `payments.currency`. Partial
+refunds are out of scope, and a partial refund issued manually in a provider dashboard fails the
+webhook amount check (`amount_mismatch`) rather than marking the row fully `refunded`.
+
+### Outbound refund wire shapes and zero PII
+
+Neither provider receives customer PII or a `reason` field on a refund request:
+
+- **Razorpay** receives `POST https://api.razorpay.com/v1/payments/:id/refund` (`:id` =
+  `payments.provider_payment_id`) with JSON `{ amount, receipt: "${payment.id}:${refundAttempt}",
+notes: { booking_id } }`. Razorpay enforces `receipt` (capped at 40 characters; `${uuid}:${attempt}`
+  is 38–39 characters) as an idempotency key on that payment. `"processed"` settles immediately;
+  `"pending"` records `provider_refund_id` while keeping `refund_required = true` until a webhook
+  lands; `"failed"` and HTTP 4xx errors map to typed refusals (`"The payment has been fully refunded
+already."` / `"Duplicate receipt found"` map to `duplicate`).
+- **Stripe** receives `POST https://api.stripe.com/v1/refunds` (form-encoded, pinned
+  `Stripe-Version: 2026-11-18.endive`) with header `Idempotency-Key: "${payment.id}:${refundAttempt}"`
+  and form fields `payment_intent`, `amount`, and `metadata[booking_id]`. `"succeeded"` settles
+  immediately; `"pending"` and `"requires_action"` await webhook settlement; `"failed"` and
+  `"canceled"` are refusals (`error.code === "charge_already_refunded"` maps to `duplicate`).
+
