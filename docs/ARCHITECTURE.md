@@ -439,3 +439,76 @@ a positivity check, arrives on every settings row and is **read by nothing**. Th
 identifier, so making the duration owner-configurable stays a decision somebody takes on purpose
 rather than a column that gets wired up in passing.
 
+**What the column is for, and whether it should go.** It is the shape of a decision nobody has taken
+yet: how long _this_ business wants to keep a time off the list while one customer decides, which is
+a trading judgement rather than a constant — a chair that takes an hour to cut may want five minutes,
+a studio that sells whole afternoons may want thirty. It stays, because dropping it is a migration
+that removes an option nobody has asked for, and wiring it up without that decision would let an
+owner change how long a stranger holds a slot from under a request, which is the one thing the
+constant exists to prevent. The day it is read, three things have to move together: the value has to
+be read inside the same transaction that writes the expiry, `holdLine()` and the hold page's clock
+sentence have to stop assuming ten, and the sweep boundary has to stay the row's own expiry rather
+than a recomputed one.
+
+Each blocking booking occupies its interval widened by **its own service's** `buffer_minutes`, before
+and after, so the cleanup gap is respected on both sides. The buffer of the service being booked
+widens nothing.
+
+That guarantee runs in **one direction only**. Every slot offered would be accepted by the exclusion
+constraint — the suite trial-inserts each one and rolls back — but the constraint knows nothing about
+buffers, so some slots the database would accept are deliberately hidden. Anything that inserts a
+booking has to go through the same rule rather than straight to the database.
+
+Every blocking booking for the day is read in one range scan rather than one query per slot, using
+the same `tstzrange(...) && tstzrange(...)` operator and status predicate as the constraint so its
+gist index answers it. The fetched window is widened by the widest buffer in the catalogue, so a
+booking that ends before the first slot can still reach into it.
+
+### Daylight saving
+
+The grid is wall clock and the answer is UTC, converted in `src/services/time.ts` and nowhere else:
+
+- A start that **does not occur** that day — 02:00 and 02:30 when America/New_York springs forward on
+  2027-03-14 — is skipped.
+- A start that **occurs twice** — 01:00 and 01:30 when it falls back on 2027-11-07 — is taken at its
+  **first** occurrence, and offered once.
+- A slot's end is `duration_minutes` of elapsed time from its start, not a second wall-clock
+  conversion, so a slot keeps its real length across a transition. Starting at 01:00 for 60 minutes
+  on the spring-forward day ends at 03:00 local, and consecutive starts stay exactly one interval
+  apart in UTC. On the fall-back day a 01:00 slot ends at 01:00 local again, an hour later in real
+  time.
+- A slot whose start is before `now` is not offered. One that starts exactly at `now` is.
+- A hold's expiry is `HOLD_MINUTES` of elapsed time from the instant it was taken, for the same
+  reason a slot's end is: on the fall-back day a hold taken at 01:55 expires at 01:05 local, ten
+  minutes later in real time and fifty minutes earlier on the clock.
+
+### The known limitation, made loud
+
+`bookings_no_overlap` excludes over instants alone and no column ties a booking to a local day, so a
+booking that straddles local midnight blocks slots on the day it reaches into, and a booking from the
+previous evening can block a slot through its buffer. That is what the database would do, so the grid
+does it too — but it is reported through `onInconsistency` instead of being absorbed silently, and
+the default handler warns. The schema is deliberately left alone.
+
+Two things are treated as bugs rather than data and throw `SlotGridError`: an exception block whose
+stored instants do not fall on its own `date`, and a stored `duration_minutes` that is not a whole
+number of intervals. Neither is reachable through the actions, and if either exists the grid would be
+wrong rather than merely empty.
+
+### Why a day has nothing in it
+
+`readSlots` returns `{ slots, empty }`, where `empty` is null whenever a slot remains and otherwise
+names the reason. The reasons are weighed in this order, because a page has to say one thing:
+
+1. **`closed_date`** — an exception row closed the date outright. This outranks everything else
+   about the day, the clock included, because it is a decision the business made rather than a
+   consequence of the routine.
+2. **`no_hours`** — no window the service could occupy. That covers a weekday nobody wrote hours
+   for _and_ a window shorter than the service, because in neither is there an hour it could fit
+   in. The name is narrower than the case, and the page says "not open on this day" for both rather
+   than guessing which.
+3. **`all_past`** — the day is operated and long enough, but every start is before `now`. This is
+   also the answer for today once the last hour has gone, which is why it is not called "the day is
+   over".
+4. **`fully_booked`** — slots exist on the grid and every one of them is blocked.
+
