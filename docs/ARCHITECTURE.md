@@ -160,3 +160,60 @@ actions and route handlers stay thin and reach the database through those servic
 holds the Zod schemas. A folder is created by the change that first needs it, so the tree stays free
 of placeholders.
 
+`tests/` sits beside `src/` rather than inside it, so the runner, the loader and the stubs stay
+out of the application tree. See [Tests](ARCHITECTURE.md#tests).
+
+### Import boundaries
+
+Dependencies point downward only, and ESLint enforces it through `no-restricted-imports` zones in
+`eslint.config.mjs`:
+
+```
+app  →  components  →  services  →  db  →  validation  →  lib, config
+```
+
+- Route handlers and UI never contain business logic; they call a service.
+- Services own the rules and are the only layer that talks to `db`.
+- `db` never imports from services, components or routes.
+- A server action authorizes, parses, calls a service and revalidates. It never queries `db`
+  itself, which ESLint enforces for `src/app/**/actions/`.
+- `lib` and `config` are the foundation and import from nothing else in `src/`.
+
+The zones match `@/` alias imports, so cross-layer imports must use the alias rather than a
+relative path.
+
+## Interface foundation
+
+Styling is Tailwind v4 configured in CSS: the semantic colour, type, spacing and radius tokens
+live in `src/app/globals.css`, with the dark palette on `:root` as the default theme and the
+light palette under a `.light` class. `next-themes` drives that class with dark as the default,
+no system dependence and no flash on load. Design-system primitives — button, card, badge, dialog,
+sheet, input, label, skeleton, separator and sonner toasts — live in `src/components/ui/` and
+compose the landing page in `src/app/page.tsx`, the public booking surface, and the operator
+console across mobile (`360px`–`375px`) and desktop (`1440px+`) viewports. The root layout owns the
+metadata, the `Plus Jakarta Sans` (UI), `Outfit` (headings) and `JetBrains Mono` (tabular timestamps
+and prices) font variables, a skip-to-content link, and the global focus-visible styles, while
+`not-found.tsx`, `error.tsx` and `loading.tsx` cover the empty, error and loading states.
+Text and focus-indicator colours are measured against WCAG AA contrast in both themes.
+
+## Owner login with Clerk
+
+One Clerk application supplies authentication. The public side — the landing page, the booking
+page at `/book`, and the provider webhooks under `/api/webhooks` — stays open to everyone with no
+session and no redirect. Exactly one user, the owner, can reach `/dashboard`.
+
+### Setting up Clerk
+
+1. Create an account at https://dashboard.clerk.com and start a new application. Pick any name;
+   the app never reads it.
+2. On the **Get started** or **API keys** screen, choose **Next.js** as the framework so Clerk
+   shows the plain variable names rather than a provider-specific wrapper. Copy the two keys:
+   `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (`pk_test_…`) and `CLERK_SECRET_KEY` (`sk_test_…`).
+3. Do not run the `npx clerk@latest init` command the screen suggests. This repository is already
+   wired: `ClerkProvider` sits in the root layout, `clerkMiddleware()` in `src/proxy.ts`, the
+   owner rule in `src/services/owner.ts` and the appearance in `src/config/clerk.ts`. Running the
+   initializer would overwrite that work.
+4. Paste both keys into `.env`, keeping the file ignored by git.
+5. Set **Invite-only** access: in the Clerk dashboard open the **Access mode** page
+   (https://dashboard.clerk.com/~/user-authentication/access-mode), select **Invite-only** and
+   **Save**. The API calls this mode `restricted`. It hides the sign-up prompt inside the
