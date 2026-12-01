@@ -217,3 +217,77 @@ session and no redirect. Exactly one user, the owner, can reach `/dashboard`.
 5. Set **Invite-only** access: in the Clerk dashboard open the **Access mode** page
    (https://dashboard.clerk.com/~/user-authentication/access-mode), select **Invite-only** and
    **Save**. The API calls this mode `restricted`. It hides the sign-up prompt inside the
+   `<SignIn />` component, and `<SignUp />` then works only through an invitation link. Do not use
+   an allowlist instead: it only exists in Open mode and costs money once the instance is in
+   production.
+6. Check whether **username is required** for this instance: open the **User & authentication**
+   page and look at the **Username** tab. If **Sign-up with username** is on, every user you create
+   — including the owner — needs one, and creating one without it fails with `["username"] data
+doesn't match user requirements set for this instance`. Turn it off if you would rather sign in
+   with an email address alone.
+7. Create the owner user: open the **Users** page (https://dashboard.clerk.com/~/users) and select
+   **Create user**, with your own email address and a username if step 6 requires one. Give the
+   address you will actually sign in with: the first email address on an account becomes its primary
+   one, and that is the address `requireOwner()` compares against `OWNER_EMAIL`. Follow through the
+   email Clerk sends so the account has a password you can sign in with.
+8. Put that address in `.env` as `OWNER_EMAIL`. Matching is case-insensitive and trims
+   surrounding whitespace, but it compares against the user's **primary** email address only, so
+   a second address attached to the same account will not grant access. `owner@example.com` in
+   `.env.example` is a placeholder, and Clerk rejects reserved suffixes such as `.test` when it
+   creates a user.
+9. No JWT template is needed. Leave the **Sessions** page at its defaults: `requireOwner()`
+   fetches the email with `currentUser()` rather than reading it out of the session token.
+10. `npm run build && npm run start`, or `npm run dev`. Signing in at `/sign-in` as the owner
+    lands on `/dashboard`; any other account sees "Not the owner"; a signed-out visitor to
+    `/dashboard` is sent to `/sign-in` and back to `/dashboard` after signing in.
+11. To go live, create the production instance in the same Clerk application and swap in its
+    `pk_live_…` and `sk_live_…` keys in the deployed environment. Development and production
+    instances hold separate user lists, so the owner user has to be created again in production.
+
+Steps 5 to 7 have a command-line equivalent for anyone who would rather not click: with
+`CLERK_SECRET_KEY` exported, `npx clerk@latest config schema` lists the keys and
+`npx clerk@latest config patch --json '{"sign_up_mode":"restricted"}'` sets Invite-only mode. The
+same three values are `sign_up_mode`, `auth_access_control` and the username options.
+
+### How owner access is restricted
+
+Sign-up is closed and the dashboard is gated at four levels, and only the last one is a security
+boundary.
+
+1. **The Clerk instance is Invite-only** (`restricted` access mode). Public sign-up is off at the
+   provider, so no new account can be created through the app.
+2. **There is no sign-up route in this repository** — no `app/sign-up/`, and
+   `NEXT_PUBLIC_CLERK_SIGN_UP_URL` is deliberately left unset. `/sign-in` renders `<SignIn />`
+   only.
+3. **`src/proxy.ts` runs bare `clerkMiddleware()`**, with no route matcher and no protection
+   logic. It refreshes the session and performs the development handshake, and it is not what
+   keeps anyone out: Server Actions and Route Handlers bypass middleware entirely, and Clerk's own
+   guidance is that middleware is not the place to protect routes.
+4. **`requireOwner()` in `src/services/owner.ts` is the actual check**, and every owner-facing
+   surface — page, Server Action, Route Handler — has to call it. It awaits `auth.protect()`
+   first, which redirects a signed-out visitor to `/sign-in`, then fetches the user and compares
+   their primary email address with `env.OWNER_EMAIL` after trimming and lowercasing both sides.
+   Anything else throws `NotOwnerError`, which `src/app/dashboard/page.tsx` catches and renders as
+   a denial; every other error is rethrown to the error boundary. Unknown states fail closed — a
+   missing user record or an account with no email address is denied, not admitted.
+
+The email is fetched rather than read from the session token because the default token claims
+carry `sub` but no email, and a custom claim would add a manual dashboard step plus up to a minute
+of staleness. `currentUser()` calls `fetch()`, so Next dedupes it per request and the cost is one
+call however many times a render asks.
+
+Denial is caught inside the page rather than in `error.tsx` on purpose. In production Next.js
+replaces a server error's message with a digest hash, so branching on `error.name` there would
+work under `next dev` and fail silently in a build.
+
+### What a signed-out visitor sees
+
+`/dashboard` has a `loading.tsx` beside it, which Cache Components needs for a page that gates its
+whole render. The consequence is that a signed-out request answers **HTTP 200**, not 307: the
+static shell streams first, then the redirect arrives in the body as
+`NEXT_REDIRECT;replace;…/sign-in?redirect_url=…/dashboard;307;` with `cache-control: no-store`.
+The browser still ends up at the sign-in page. Anything asserting on this route should check the
+response body for the redirect and for the absence of owner content, not the status code. The
+prerendered `.next/server/app/dashboard.html` was audited and contains only the loading shell — no
+owner copy, no email address, no `<h1>`.
+
