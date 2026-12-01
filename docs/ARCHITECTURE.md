@@ -782,3 +782,76 @@ hold_insert`, and nothing partial survives. A case inserts two overlapping rows 
   before the locks, so a second click is told the time it is already holding rather than that the
   time has gone.
 
+**Why date keys are sufficient, in two inequalities.** Let `M` be the widest buffer in the
+catalogue, `a` the buffer of an existing row A, and suppose a candidate B is refused because of A —
+the shipped rule is `B.start < A.end + a` and `A.start − a < B.end`, with `a ≤ M`. Then `A.end >
+B.start − a ≥ B.start − M` and `A.start < B.end + a ≤ B.end + M`, so **A's own row overlaps B's
+widened window**: the two share an instant `t`. That instant's local date is in B's key set by
+construction, and it is in A's key set because A's keys span A's widened window, which contains A's
+row, which contains `t`. Both transactions therefore ask for the same key and are serialised. The
+argument never needs the two transactions to agree on `M`, so an owner editing a buffer mid-flight
+opens no hole: the containment "a hold's keys cover every local date its own row touches" holds
+whatever `M` each transaction read.
+
+Past `MAX_HOLD_LOCK_KEYS = 8` dates the function refuses rather than coarsening the key. A single
+global key was the cheaper answer and is unsound by this same argument — it conflicts with no date
+key, so a hold that took it would not be serialised against the ordinary holds inside its own
+window, both would insert, and the buffer violation this section exists to make impossible would be
+reachable. Refusing writes no row, so it cannot violate anything. The cap covers a 24-hour service
+in a catalogue whose widest buffer is more than two days, which is data an owner would already have
+noticed.
+
+**Cost, stated honestly.** Every hold for one local date is serialised against every other hold for
+that date, business-wide; holds on different dates never contend. The transaction is sweep, read and
+insert with no user interaction inside it, so the wait is milliseconds — measured at 72–118ms for
+the _longest_ waiter when eight holds are driven at one instant. No `lock_timeout` is set: an
+xact-scoped lock cannot outlive its transaction, and a connection that hangs is a pool problem
+rather than a lock problem. If a stall is ever observed, `SET LOCAL lock_timeout` maps naturally
+onto `just_taken`.
+
+### The buffer guarantee, and why the constraint cannot provide it
+
+Slots are offered with every blocking booking widened by its own service's `buffer_minutes`, so a
+haircut with a fifteen-minute buffer hides the starts either side of it as well as its own hour.
+`bookings_no_overlap` knows nothing about buffers — it is an exclusion constraint over `starts_at`
+and `ends_at` for rows whose status is `pending` or `confirmed` — and the guarantee therefore runs
+one way only:
+
+- **Everything the grid offers would be accepted by the constraint.** Proved by the grid's own
+  construction, and the reason a hold can trust a re-read.
+- **Some inserts the constraint would accept must still be refused.** Measured, not assumed: two
+  holds on touching slots both landed for a service with a fifteen-minute buffer, because their rows
+  do not overlap. **No insert path may go straight to the database** — it has to go through the rule
+  the grid used, or the page will offer a slot the booking then cannot take.
+
+The race case for this is the sharpest one in the suite: eight holds for eight starts a quarter of
+an hour apart, all inside one another's buffers, driven together. Exactly one row is written, and
+the buffer is asserted intact between that row and **every** refused start — not merely that seven
+were turned away. With the advisory lock deleted, the same eight write two adjacent rows and
+PostgreSQL answers `40P01 deadlock detected` in two runs out of six, because the predicate locks the
+constraint takes to enforce itself contend while accepting a pair the constraint cannot see past.
+
+### One live hold per token, by index rather than by table
+
+`bookings.hold_token` is a nullable UUID with `bookings_hold_token_live_unique` — unique on
+`hold_token WHERE status = 'pending' AND hold_token IS NOT NULL`. A dedicated idempotency table was
+rejected because it would hold a second opinion about which holds are live and need its own sweep to
+stay in step with this one; the partial index makes the row's own status the only opinion, so
+expiring, releasing or confirming a hold frees its token with no second write. A token is issued per
+rendered form — one random UUID per slot, so two visitors looking at the same time can never present
+the same one and two renders a second apart produce disjoint sets, which is the proof that partial
+prerendering has not baked them into the static shell. A visitor who lets go and chooses again is
+making a new choice with a new token, and the released row keeps the old one as history.
+
+### The page a hold is sent to
+
+A hold redirects to `/book/hold/[id]`, the feature's only new route segment, prerendered as ◐
+Partial Prerender with the hold streamed into it. The page reads once — `readHoldPage`, which
+carries no token and no customer column, asserted over the whole result — and hands the row to a
+pure function that names one of five states. The route has two client components and both are named
+by a case rather than permitted by a rule: `error.tsx`, because Next requires an error boundary to
+be one, and the pay control, because loading a provider's checkout script and noticing whether it
+arrived are two facts about a browser that a server component cannot have. The other half of that
+claim is still asserted over the page, the card, the skeleton, the pay step and both boundaries: no
+state, no effect and no timer in any of them.
+
