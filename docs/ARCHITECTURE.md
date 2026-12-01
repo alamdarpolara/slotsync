@@ -368,3 +368,74 @@ and a code `Intl` learns later is accepted the day it does with no edit here. A 
 (`inr`, `IN`, `INRR`) is answered by the regex with its own message; a code that is shaped right
 and means nothing is answered by the catalogue rule.
 
+That rule is worth one honest caveat, because it is easy to read it as promising more than it
+delivers. The payment routing in `src/services/payments/routing.ts` refuses a currency the chosen
+provider says it cannot charge, and it refuses before any order is created, so no provider is left
+holding an order for a charge that could never have been made. But `holdSlot` already refuses
+`price_unavailable` for a service whose currency `Intl` does not know (`src/services/hold.ts:267`),
+so no held booking can reach the pay step with an unknown-shaped currency at all. The pre-order
+refusal therefore guards a hand-built request — a caller that skips the hold, or a service row whose
+currency was written before this rule existed — and the half that can actually fire in production is
+the provider's own rejection of a charge, which arrives as the same typed refusal from the order
+call rather than from the routing decision.
+
+## Slot calculation
+
+`availableSlots({ serviceId, date }, options?)` in `src/services/slots.ts` answers one question: for
+this service on this local date, which slots could a customer book right now? It reads and returns.
+It writes nothing. `readSlots` takes the same input and returns the same slots plus the reason a day
+is empty; the public booking page calls that one, and nothing else calls either.
+
+- **Input** is Zod-validated: `serviceId` as a UUID and `date` as `YYYY-MM-DD`. Bad input comes back
+  as a validation result carrying field issues, and an unknown service is `not_found` on `serviceId`.
+  An inactive service is an empty list rather than an error, so a public page can simply not show it.
+- **Result** is `{ startsAt, endsAt }` UTC instants, sorted by start and deduplicated.
+- **Options** are `now`, the single clock read for the whole call, and `onInconsistency`, the
+  callback for the schema limitation described at the end of this section.
+
+### The grid
+
+Slots sit on a grid of `business_settings.slot_interval_minutes`, counted in minutes from local
+midnight in `business_settings.timezone`, and the grid is clipped to the day's open window. A window
+that opens between two grid points loses the part of the interval before it: on a 30-minute grid a
+09:15 open yields 09:30, not 09:15 and not 09:00. A slot is offered only if it ends by the time the
+window closes, so `duration_minutes` has to fit inside the window as well as on the grid — which is
+why a duration must be a whole number of intervals, and why the service create and update actions
+refuse one that is not.
+
+### Which window applies
+
+1. An exception row for the date with no instants closes it: zero slots, whatever the weekly hours
+   say.
+2. Otherwise exception blocks for the date replace the weekly hours entirely, and each block gets its
+   own grid, so a split morning and afternoon are generated independently.
+3. Otherwise the weekly rows for that weekday apply. The schema permits several rows per weekday even
+   though the owner actions write at most one, so each is its own window and the result is
+   deduplicated.
+
+### What blocks a slot
+
+A booking blocks a slot when `bookings_no_overlap` would refuse an insert over it: when its half-open
+`tstzrange(starts_at, ends_at, '[)')` overlaps the slot **and** its status is `pending` or
+`confirmed`, the exact list the constraint names in `drizzle/0005_bookings_no_overlap.sql`. `expired`
+and `cancelled` do not block. A hold whose `hold_expires_at` has passed but whose status is still
+`pending` **would** block, because the constraint reads the status column and nothing else — so the
+read expires it first. `expireStaleHolds(now)` is one `UPDATE` over every `pending` row whose expiry
+has passed, setting `expired` and clearing the expiry in the same statement, as
+`bookings_hold_invariant` requires, and it runs at the top of the transaction the slot read owns. A
+lapsed hold therefore stops blocking the moment a customer asks, with no scheduler running, and the
+sweep is idempotent: with nothing lapsed it changes no row and costs one indexed statement. A caller
+that opens its own transaction — the hold path — sweeps when it opens it and hands the transaction
+over, so the read does not sweep twice.
+
+**How long a hold lasts is a constant, not a setting.** A hold is written with
+`hold_expires_at = shiftByMinutes(now, HOLD_MINUTES)` — ten minutes, from `src/config/booking.ts`,
+composed with the same instant arithmetic in `src/lib/ranges.ts` that widens a booking by its buffer,
+so the expiry is exactly ten minutes of elapsed time after the instant the hold was taken and the
+sweep boundary is that instant, inclusive: one millisecond earlier the hold is still a hold, at it the
+row is swept. `business_settings.hold_minutes` has existed since migration `0001`, is `NOT NULL` with
+a positivity check, arrives on every settings row and is **read by nothing**. That is deliberate, and
+`tests/hold-duration.test.cjs` fails if any file under `src/` outside the schema names the column's
+identifier, so making the duration owner-configurable stays a decision somebody takes on purpose
+rather than a column that gets wired up in passing.
+
