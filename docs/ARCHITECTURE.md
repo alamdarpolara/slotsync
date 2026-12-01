@@ -512,3 +512,74 @@ names the reason. The reasons are weighed in this order, because a page has to s
    over".
 4. **`fully_booked`** — slots exist on the grid and every one of them is blocked.
 
+`availableSlots` is the same work without the reason, and both names do it once, so the two cannot
+disagree about what is free. An inactive service answers with an empty list and `empty: null`: not
+being offered is a fact about the service, which a page settles before it looks at any day.
+
+## The public booking page
+
+`/book` is the customer's half of the system and the only route that reads the slot grid without a
+session. It is server components all the way down — the one `"use client"` file under the route is
+`error.tsx`, because Next requires an error boundary to be a client component — so there is no
+client-side state to lose, no cookie and no `localStorage`. A reload, a back button and a link
+pasted into a new tab are the same request and answer with the same markup. Under Cache Components
+the route builds as **◐ Partial Prerender**: its shell is static and its content is streamed per
+request, because reading `searchParams` is dynamic by definition.
+
+The page's own render reads once and writes nothing — the control it hands a visitor posts to a
+public action that does both, in one transaction of its own. One call, `readBookingPage(link, { now?, onDegraded? })` in
+`src/services/booking.ts`, gathers the settings row, the catalogue, today, the timezone label and —
+only for the service the link selected — the day's slots, and hands the whole set of facts to
+`decidePageState`, so the order they are weighed in lives in one place instead of in a template.
+Two statements for the picker, six when a service is selected, and one clock read for all of it.
+
+### The URL contract
+
+The state is the query string and nothing else.
+
+| URL                                    | What the page shows                                   |
+| -------------------------------------- | ----------------------------------------------------- |
+| `/book`                                | The picker: every active service the business offers. |
+| `/book?service=<uuid>`                 | That service on today where the business is.          |
+| `/book?service=<uuid>&date=YYYY-MM-DD` | That service on that local date.                      |
+
+- **One clock for the whole page.** `readBookingPage` accepts `now` and reads it once, so the
+  default date and the grid describe the same instant. Read twice, a request at 23:59:59 could call
+  one day "today" and offer slots for the next.
+- **Today means today in `business_settings.timezone`**, not in the visitor's and not in UTC. The
+  timezone is named on the page next to the times, with the long name and that day's offset, so a
+  date on the other side of a daylight saving transition names the offset its times actually have:
+  `Times are shown in India Standard Time (GMT+05:30).`
+- **Every link the page renders carries both parameters**, the picker's and the navigator's alike.
+  A URL with a service and no date answers with whatever day the _next_ reader's clock calls today,
+  which is not the day being shared, so nothing copyable on the page omits `date`.
+- **Unknown parameters are stripped and hostile ones are a state.** `?service=haircut`,
+  `?date=2027-02-29`, `?date=%00`, a doubled parameter, `?service=&date=` and
+  `?service=../../dashboard` each answer **HTTP 200** with a page that explains itself. The link is
+  parsed by Zod into a result rather than thrown from, so nothing reaches a 500, a stack trace or an
+  error digest in the browser.
+- **A service that is not offered reaches the route's `not-found.tsx`.** A retired service and an
+  identifier that never existed are the same dead link. `notFound()` from a partially prerendered
+  page cannot set a 404 status — the shell has already been flushed by the time the catalogue has
+  been read — so the response is 200 carrying `<meta name="robots" content="noindex">` and the
+  boundary's copy. Only a path the route does not match at all (`/book/nope`) answers with a real
+  404, and that renders the root `not-found.tsx`.
+- **There is no link back to the landing page**, deliberately. The page's two ways to move are its
+  own: another service and another day.
+
+### The eleven states
+
+| State               | What the visitor sees                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------ |
+| `not_configured`    | "Not booking yet" — no settings row, or a stored timezone `Intl` does not recognise.             |
+| `no_services`       | "Nothing to book yet" — the catalogue has nothing active in it.                                  |
+| `malformed_link`    | The picker, plus "That link does not open a day".                                                |
+| `service_not_found` | The route's not-found boundary: "That service is not available", and a way back to the picker.   |
+| `service_degraded`  | The picker, plus "This service cannot be booked online", and one warning line in the server log. |
+| `picker`            | "Book a time" and the catalogue.                                                                 |
+| `closed_date`       | The navigator, plus "Closed on this day".                                                        |
+| `day_not_operated`  | The navigator, plus "Not open on this day".                                                      |
+| `all_slots_past`    | The navigator, plus "That day has already gone".                                                 |
+| `no_slots_left`     | The navigator, plus "No times left on this day".                                                 |
+| `slots`             | The navigator and the free times.                                                                |
+
