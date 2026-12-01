@@ -652,3 +652,68 @@ the served markup and the built stylesheet:
 Feature 7 — holding a slot — built on this page rather than replacing it, and this is what it used
 and what it had to change to use it:
 
+- **`readBookingPage`** returned everything a hold needed: the business name and timezone, the
+  catalogue with `bookable`, the selected service, the date, `today`, `zoneLabel` and the slots as
+  UTC instants. It reads and never writes, so the hold added a write beside it rather than a second
+  read path. `holdSlot` in `src/services/hold.ts` is that write, and it calls `readSlots` — the same
+  rule the page used — inside its own transaction, so a time it offers cannot be a time the grid
+  would refuse.
+- **`bookHref({ service?, date? })`** in `src/lib/links.ts` is still the only place a `/book` URL is
+  assembled, and `holdHref(id)` beside it the only place a hold's is. Both are now used by forms and
+  by redirects as well as by links: a refusal sends a visitor back to the day they were looking at,
+  and a release sends them to the day the hold was on, so the both-parameters rule cannot be broken
+  by one caller.
+- **The inert list item became a form.** `src/components/book/slot-list.tsx` renders one `<li>` per
+  slot, and each now carries a form that posts a hidden token, the service, the date and the instant
+  to `app/book/actions/hold.ts`. The rest of the page — the picker, the navigator, the states, the
+  boundaries — is as it was, which is what made the change local.
+- **`buffer_minutes` is not optional, and the hold is where that was proved.** Slots are offered with
+  every blocking booking widened by its own service's buffer, but `bookings_no_overlap` knows nothing
+  about buffers, so the guarantee runs one way only: everything offered would be accepted by the
+  constraint, and some inserts the constraint would accept must still be refused. No insert path goes
+  straight to the database — `holdSlot` re-reads the grid inside the transaction that holds the
+  advisory locks, and the race case that drives eight buffered starts at once asserts that the one
+  row written leaves the buffer intact against all seven refusals.
+- **A hold blocks its own slot immediately.** `BLOCKING_BOOKING_STATUSES` already included `pending`,
+  and the constraint reads the status column and nothing else, so a pending hold with a live
+  `hold_expires_at` keeps the slot off the grid with no extra query. The sweep that expires holds
+  whose time has passed ships with the read itself — see [What blocks a slot](ARCHITECTURE.md#what-blocks-a-slot) —
+  so a lapsed hold stops blocking the first time anything asks, and **letting a hold go frees the
+  time on the very next read**: cancelling the row and clearing its expiry is one `UPDATE`, and the
+  starts that come back are the held one plus every start the service's buffer had been hiding
+  behind it.
+- **The `bookings_hold_invariant` check constraint** requires that a pending status and a hold expiry
+  are either both present or both absent, which is why confirming, expiring, cancelling and releasing
+  all clear the expiry in the same statement that changes the status — the release action is the last
+  of the four and the one a visitor can trigger.
+- **The exclusion constraint was not touched.** `bookings_no_overlap` in
+  `drizzle/0005_bookings_no_overlap.sql` is still the authority on what may be booked, and a raw-SQL
+  case inserts two overlapping rows with nothing above the database involved to prove it: the second
+  fails with SQLSTATE `23P01` naming that constraint. What the constraint cannot do is see a buffer,
+  which is why the buffer's defence is the grid rule and the lock that makes the re-read trustworthy.
+- **`EmptyDayReason` is the vocabulary for a day that fills up.** A day whose last slot is held
+  answers `fully_booked`, and the page renders that as "No times left on this day" — which stays true
+  whether the slots are booked or merely held. The refusal vocabulary grew beside it: the six
+  `BOOK_NOTICES` a hold can be refused with are carried in the URL, and `just_taken` and
+  `slot_not_offered` render the _same_ sentence — "That time is not available" — with the split kept
+  for the log, because a day that has been full for a week is not a race anybody lost. A seventh,
+  `lock_window_too_wide` — a candidate whose buffer-widened window spans more dates than one hold may
+  lock — has no sentence of its own either: the action logs the name and renders the shared one.
+
+## Holding a slot
+
+A hold is a `bookings` row with `status = 'pending'` and a `hold_expires_at` ten minutes ahead of
+the request that wrote it. It is not a booking: it carries no customer, takes no payment and blocks
+one time while somebody decides. Everything below is what makes that one row safe to write from a
+public form with no session behind it.
+
+### One transaction, one clock, one path
+
+`holdSlot` in `src/services/hold.ts` is the only code that writes a hold, and it runs in one
+transaction that reads the clock once: sweep the lapsed holds, look for a live hold with this token,
+load the business and the service, work out the widest buffer in the catalogue, decide which dates
+the candidate spans, take those locks in ascending order, **re-read the grid inside the
+transaction**, and only then insert. Fourteen statements on one client, and the decision is made
+from the read that the locks made trustworthy rather than from the read the visitor's page was
+rendered from. Nothing above `services` writes a booking row: the actions parse, call and redirect.
+
