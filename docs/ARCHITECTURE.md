@@ -583,3 +583,72 @@ The state is the query string and nothing else.
 | `no_slots_left`     | The navigator, plus "No times left on this day".                                                 |
 | `slots`             | The navigator and the free times.                                                                |
 
+Eleven states and ten headings, because `picker` and `slots` are the page working rather than
+explaining itself, so they share the one `<h1>`. No sentence in any of them names a date — the
+navigator above already shows which day is being explained, and a second copy of it could only
+disagree with the first — and none promises a booking this page cannot make.
+
+Two of those states are about robustness rather than about the day:
+
+- **A broken row degrades one service, never the page.** `SlotGridError` is caught per service,
+  reported through `onDegraded` (which warns by default) and rendered as `service_degraded`, with
+  the header, the picker and the rest of the catalogue intact.
+- **The picker does not offer a service no date could produce a slot for.** A stored
+  `duration_minutes` that is not a whole number of intervals cannot start on the grid, so
+  `OfferedService.bookable` is false for it and the picker names it in one sentence instead of
+  linking to it — every such link would answer with the degraded notice, whichever day it asked
+  for. The service is not hidden: it is still one the business offers, and a catalogue with a
+  silent hole in it would be a lie of a different kind.
+- **A price it cannot format is not shown at all, and is reported once per render.** `formatPrice`
+  divides by the exponent `Intl` resolves for the code, so a code `Intl` has never heard of has no
+  exponent to divide by, and it answers `null` instead of a number invented by assuming two
+  decimals — which for a currency with no minor unit would be out by a factor of a hundred. The
+  picker then renders the page's own sentence, `Price unavailable`, which lives in `state-copy.ts`
+  with every other sentence the page says, so a customer is never handed a bare integer they can do
+  nothing with. The stored amount is not lost: `formatStoredPrice` renders it undivided as
+  `XYZ 123450`, and `readBookingPage` reports the codes **and** those stored labels through
+  `onUnformattablePrices` (which warns by default) **once for the whole read**: the formatter itself
+  says nothing, because it runs once per row and four rows sharing one code would say the same thing
+  four times. The bare integer therefore reaches two readers only — the log line, and the owner's
+  read of a row they have to go and fix. The row stays in the catalogue and stays bookable, since a
+  price that cannot be shown leaves every time on the day true. Writing such a row through the
+  owner's actions is refused — see [Availability management](ARCHITECTURE.md#availability-management) — so it takes
+  a direct insert to produce one.
+
+### The times themselves
+
+Slots are rendered as text and are **not interactive**: no `href`, no `<button>`, no hover or focus
+affordance, no `cursor-pointer`. Each is a list item carrying `<time dateTime="…">` with the stored
+UTC instant in the attribute and the local wall clock as the text, and a screen-reader "to" behind
+the `aria-hidden` dash, so `09:00–10:00` reads as a range. Making them look clickable before a
+booking can be created would promise something the page cannot do; the control arrives with the
+feature that can honour it.
+
+### Responsive and accessibility, measured
+
+The page has to work from 360px up with no horizontal scroll, one `<h1>`, a visible focus indicator
+and contrast that passes on the dark palette, and every `jsx-a11y` rule is an ESLint **error**
+rather than a warning, so accessibility is a gate and not a review opinion. What was measured, from
+the served markup and the built stylesheet:
+
+- **Contrast**, from the hex tokens the build ships rather than the oklch the source declares: nine
+  text pairs, the lowest **7.47:1** against the 4.5:1 AA floor; five non-text pairs — the focus
+  ring, a selected card's ring, a day link's border — the lowest **3.37:1** against 3:1. Four
+  boundaries below 3:1 are decorative and recorded as such: a card's hairline and the page border
+  carry no meaning, and a card is told apart by its background too.
+- **Width**, at 360, 640, 768, 1024 and 1440px: the content box at 360px is 328px, the widest box
+  in the streamed content is 151px, and the widest element that cannot wrap is the `Previous day`
+  link at 143px, so nothing overflows. The only fixed widths on the route are the loading
+  skeletons, and the widest carries `max-w-full`.
+- **Keyboard**: every focusable element on the page is an `<a>` with an `href`, so Tab reaches all
+  of it and Enter activates it with no JavaScript. The skip-to-content link in the root layout is
+  the first tab stop in the document and targets `#main-content`. The day links cancel the global
+  focus outline and replace it with a ring in `--ring`, which measures 5.41:1 or better against
+  every backdrop it lands on.
+- **Motion**: the loading skeleton's pulse stops under `prefers-reduced-motion: reduce`.
+
+### What the hold consumed
+
+Feature 7 — holding a slot — built on this page rather than replacing it, and this is what it used
+and what it had to change to use it:
+
