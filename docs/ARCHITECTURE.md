@@ -1470,3 +1470,73 @@ of idempotency.
 | Reminders of a booking                    | `reminders_booking_type_unique` (leading column booking_id) |
 | Expired rate-limit window pruning         | `rate_limit_buckets_window_started_idx`                     |
 
+Twenty-two committed migrations replay in order onto an empty database. `0005` and `0009` are
+hand-written SQL inside drizzle-kit custom migrations, because Drizzle cannot model exclusion
+constraints;
+drizzle-kit diffs snapshots rather than the live database, so later generates neither rewrite
+nor drop it, and the migrate-only workflow keeps that safe. The `drizzle/` folder is committed
+in full and nothing inside it is ignored, because migrations must be tracked. Its generated
+SQL and snapshots are excluded from ESLint and Prettier as build output.
+
+Verified against PostgreSQL 17.12: the full chain replayed onto a freshly created database,
+then acceptance probes — concurrent same-slot inserts (one winner, 23P01), the slot freed after
+expiry and after cancellation, duplicate reminder and replayed webhook event rejected (23505),
+and the hold invariant in both directions (23514). The availability model was verified the same
+way, driving the owner's server actions against a live database: two non-overlapping blocks on
+one date both persisted, an overlapping third came back as a field-level validation error with
+the row count unchanged, raw inserts that bypassed every layer above the database still failed
+with 23P01, 23505 and 23514, a signed-out caller was redirected by all eight actions, a signed-in
+stranger was denied by all eight, and the same wall-clock hours mapped to instants exactly one
+hour apart on either side of a real DST transition.
+
+## Tests
+
+`npm test` runs the acceptance suite in `tests/` with the test runner built into Node 20, so there
+is no test framework to install. It prints one TAP line per case and exits non-zero if any fails.
+
+Before the runner starts, npm runs `pretest`, which asks the database one question and stops the
+suite if the answer is no. A database that is missing, unreachable or unmigrated therefore produces
+**one sentence on stderr and a non-zero exit** — for example:
+
+```
+database: The database at localhost:5432/slotsync has no migrations applied. Run npm run db:provision to install PostgreSQL, recreate the database and apply every migration.
+```
+
+The runner never starts, so there is no TAP output, no stack trace and no failure per file. The
+sentence names the fix rather than the symptom, and it never mentions a variable it was not asked
+about: the check reads `process.env.DATABASE_URL` directly instead of the validated environment,
+whose own error would list the Clerk keys beside it and read like a missing API key. Any password
+in a connection error is replaced with `<credentials>` before it reaches the output. The harness
+keeps the same check per file, so running one file directly (`node --test tests/slots.test.cjs`)
+is answered the same way.
+
+| File                                            | What it covers                                                                                                                                                                                                                                        |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/availability.test.cjs`                   | Overlapping blocks, closed dates in both directions, the database constraints underneath them, and weekly hours across a daylight saving transition.                                                                                                  |
+| `tests/services.test.cjs`                       | Creating, updating and toggling a service, the currency code a write is held to, and the owner read path.                                                                                                                                             |
+| `tests/slots.test.cjs`                          | The slot grid, which window applies, what blocks a slot, daylight saving in both directions, the two guards, and the grid predicate the page asks.                                                                                                    |
+| `tests/access.test.cjs`                         | A signed-out caller, a signed-in stranger and the owner, on every action.                                                                                                                                                                             |
+| `tests/accessibility-visual.test.cjs`           | Built-CSS contrast, non-text focus indicators and keyboard control counts across rendered booking pages.                                                                                                                                              |
+| `tests/booking-cancellation.test.cjs`           | Confirmed-booking cancellation, immediate slot release, `payments -> bookings` lock ordering, concurrent webhook races, owner actions, idempotency and provider retry recovery.                                                                       |
+| `tests/booking.test.cjs`                        | The page's one read: what it offers, what it decides, how many times it touches the clock and the settings row, a stored row it cannot grid, and a price it cannot format.                                                                            |
+| `tests/page-state.test.cjs`                     | The page's one decision as a pure function, so every state it can name is reachable from a plain object. No database.                                                                                                                                 |
+| `tests/state-copy.test.cjs`                     | The sentences: no two states share one, a closed date is not an unoperated weekday, and none promises a booking. No database.                                                                                                                         |
+| `tests/book.test.cjs`                           | The public link: every way it can be wrong comes back as an answer rather than a throw. No database.                                                                                                                                                  |
+| `tests/time.test.cjs`                           | The timezone boundary, and that the answer depends on the zone asked about, never on the zone the process runs in. No database.                                                                                                                       |
+| `tests/format.test.cjs`                         | Money from integer minor units and durations as text, pinned to a locale rather than to the machine's ICU data, plus every code `Intl` supports and the ones it does not. No database.                                                                |
+| `tests/dates.test.cjs`                          | Calendar-string arithmetic: the weekday of a date and the days either side of it. No database.                                                                                                                                                        |
+| `tests/preflight.test.cjs`                      | The gate before the suite, spawned as a child process: one sentence, a non-zero exit, no stack trace, no variable it was not asked about, no password.                                                                                                |
+| `tests/booking-row.test.cjs`                    | A newly created hold starts with all contact columns NULL; confirmation requires customer details, and the pay path stores them before provider checkout.                                                                                             |
+| `tests/db-errors.test.cjs`                      | The two bookings constraints as the write errors see them, and what the classifier was already doing.                                                                                                                                                 |
+| `tests/hold-duration.test.cjs`                  | `HOLD_MINUTES` as the one place a hold's length is named, the boundary at which a hold stops being one, and a source scan that fails if any file outside the schema reads `hold_minutes`.                                                             |
+| `tests/hold.test.cjs`                           | The hold: which dates it locks, two holds that contend, a hold that happens and one that does not, a token already used, how the write path runs, and both races driven eight at a time.                                                              |
+| `tests/hold-action.test.cjs`                    | The public hold action: a form that holds a time, one that is refused, one this page could not have sent, and what the action is not.                                                                                                                 |
+| `tests/hold-page.test.cjs`                      | The hold's own page: the state a hold is in, an address that is not an identifier, what the read costs, and that the page has no client half.                                                                                                         |
+| `tests/hold-release.test.cjs`                   | Letting a hold go: the statement that does it, the answer it gives, the day afterwards, the form and the control the card carries.                                                                                                                    |
+| `tests/checkout-script.test.cjs`                | The hosted checkout script's loading, retry and failure states.                                                                                                                                                                                       |
+| `tests/customer.test.cjs`                       | Customer name, email and phone validation and normalization.                                                                                                                                                                                          |
+| `tests/pay-action.test.cjs`                     | Public pay-action validation, field-specific refusal, stored customer details, provider order outcomes and the order rate-limit refusal.                                                                                                              |
+| `tests/pay-page.test.cjs`                       | The pay form and the hosted checkout control, including its no-network failure and retry.                                                                                                                                                             |
+| `tests/pay-submission.test.cjs`                 | The short-lived, HTTP-only, hold-scoped cookie for invalid form values; no PII in the URL.                                                                                                                                                            |
+| `tests/payment-confirmation.test.cjs`           | Atomic capture, booking transition, replay, concurrency and late-payment refund-required state.                                                                                                                                                       |
+| `tests/payment-return.test.cjs`                 | Return-page copy selected from persisted booking and payment state, not URL parameters.                                                                                                                                                               |
