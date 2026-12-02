@@ -1207,3 +1207,76 @@ requests can neither spend nor observe the owner's budget. Backed by PostgreSQL'
 `rate_limit_buckets` table (migration `0017`), the budget is shared atomically across instances and
 survives restarts.
 
+### Production build routes (Feature 11)
+
+| Route                      | Build kind | Purpose                                                    |
+| -------------------------- | ---------- | ---------------------------------------------------------- |
+| `/`                        | `○`        | Landing page                                               |
+| `/_not-found`              | `○`        | Root not-found page                                        |
+| `/api/webhooks/razorpay`   | `ƒ`        | Razorpay webhook                                           |
+| `/api/webhooks/stripe`     | `ƒ`        | Stripe webhook                                             |
+| `/book`                    | `◐`        | Public service and slot picker                             |
+| `/book/hold/[id]`          | `◐`        | Hold state, pay form and checkout step                     |
+| `/book/return/[id]`        | `◐`        | State read after hosted checkout returns                   |
+| `/dashboard`               | `◐`        | Owner bookings schedule (bounded list and GET filters)     |
+| `/dashboard/availability`  | `◐`        | Owner weekly hours and date exceptions                     |
+| `/dashboard/bookings/[id]` | `◐`        | Owner booking detail, full customer contact, cancel/refund |
+| `/dashboard/services`      | `◐`        | Owner service catalogue and currency/grid warnings         |
+| `/sign-in/[[...sign-in]]`  | `◐`        | Clerk sign-in route                                        |
+
+## Email reminders
+
+Feature 12 adds transactional appointment reminder scheduling, cancellation cleanup, and idempotent
+email delivery over Resend's HTTP API (`POST https://api.resend.com/emails`) with zero external SDK
+dependencies and zero credentials required to build or run `npm run ci`.
+
+- **Optional configuration (`src/config/reminders.ts`, `src/config/env.ts`):** `RESEND_API_KEY`
+  (`re_...`) and `REMINDER_FROM_EMAIL` are optional in `serverEnvSchema`, reject `.env.example`
+  `YOUR_` placeholders, never echo malformed secret values on validation errors, and are read lazily
+  when `createResendEmailProvider()` is constructed. When absent, `sendDueReminders()` skips the
+  `'email'` channel cleanly (`unconfiguredChannels: ["email"]`) without throwing, calling the
+  transport, or incrementing `attempts`.
+- **Confirmation scheduling & cancellation cleanup (`src/db/queries/reminders.ts`):** Inside the
+  `confirmPayment` transaction, confirming a pending booking schedules one `'email'` row (`ON
+CONFLICT (booking_id, type) DO NOTHING`): at `starts_at - 1440m` (`REMINDER_LEAD_MINUTES`) when
+  confirmed `>= 24h` ahead, at `starts_at - 60m` (`REMINDER_MIN_LEAD_MINUTES`) when confirmed
+  `60m..1440m` ahead, and skipped when confirmed `< 60m` before `starts_at`. Cancelling a booking
+  via `cancelConfirmedBooking` or an out-of-band refund webhook deletes unsent rows (`sent_at IS
+NULL`) in the same transaction while preserving already-sent audit rows.
+- **Two-transaction `SKIP LOCKED` dispatch (`src/services/reminders/dispatch.ts`):**
+  `dispatchReminder` and `sendDueReminders` claim due rows (`scheduled_at <= now`, `sent_at IS
+NULL`, `failed_at IS NULL`, `claimed_at` absent or expired past `REMINDER_CLAIM_LEASE_SECONDS =
+60`) with `FOR UPDATE SKIP LOCKED`, verify the booking is still `confirmed` and `starts_at > now`,
+  commit the claim before calling `ResendEmailProvider` over the injected `Transport` with
+  `Idempotency-Key: reminder:<reminderId>`, and atomically record `sent_at + provider_message_id` on
+  `2xx`, release the lease for retry on `5xx` / `429` / timeout (and malformed `2xx` up to
+  `REMINDER_MAX_ATTEMPTS = 5`), or set `failed_at + failure_code` on permanent `4xx` refusals.
+  Manual live-account steps live in [`docs/email-smoke.md`](email-smoke.md).
+
+## WhatsApp reminders
+
+Feature 13 adds code-only WhatsApp appointment reminders over Meta's WhatsApp Cloud API pinned to
+`WHATSAPP_GRAPH_API_VERSION = "v26.0"` (`POST https://graph.facebook.com/v26.0/<PHONE_NUMBER_ID>/messages`),
+reusing the `ReminderChannel` contract, `reminders` schema, `SKIP LOCKED` claim lease, atomic
+`sent_at + provider_message_id` commit, retryability rules, and PII redaction shipped in Feature 12
+with zero schema migrations and zero SDK dependencies.
+
+- **Optional configuration (`src/config/reminders.ts`, `src/config/env.ts`):**
+  `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_NAME`, and
+  `WHATSAPP_TEMPLATE_LANGUAGE` are optional in `serverEnvSchema`, reject `YOUR_` placeholders, never
+  echo secret values on validation errors, and are read lazily when
+  `createWhatsAppReminderProvider()` is constructed. When unset, `sendDueReminders()` reports
+  `"whatsapp"` in `unconfiguredChannels` and still dispatches configured `'email'` reminders.
+- **Template wire contract (`src/services/reminders/whatsapp.ts`):** Sends `messaging_product:
+"whatsapp"`, `type: "template"` with four sanitized positional body parameters (customer name,
+  business name, service name, and appointment window in `business_settings.timezone`) to the E.164
+  recipient normalized via `readCustomerPhone`, recording the returned `wamid.*` identifier in
+  `provider_message_id` and mapping Graph `429` (`rate_limited`), `4xx` (`graph_<code>` without
+  echoing upstream PII), `5xx` (`unavailable`), and timeouts (`timeout`).
+- **Dual-channel scheduling & cancellation (`src/db/queries/reminders.ts`):** `confirmPayment`
+  schedules both `'email'` and `'whatsapp'` rows (`UNIQUE (booking_id, type)`),
+  `cancelConfirmedBooking` and refund webhooks delete unsent rows across both channels while
+  preserving already-sent audit rows, and `sendDueReminders` isolates per-channel outcomes. WABA
+  sender registration, utility template approval, and customer opt-in requirements are documented in
+  [`docs/whatsapp-smoke.md`](whatsapp-smoke.md).
+
