@@ -1070,3 +1070,76 @@ already."` / `"Duplicate receipt found"` map to `duplicate`).
   immediately; `"pending"` and `"requires_action"` await webhook settlement; `"failed"` and
   `"canceled"` are refusals (`error.code === "charge_already_refunded"` maps to `duplicate`).
 
+### Claim-then-call execution (`refundPayment` and `sweepRequiredRefunds`)
+
+`refundPayment` in `src/services/payments/refunds.ts` mirrors order creation so no database
+connection or row lock is held across an outbound HTTP call:
+
+1. **Claim transaction:** atomically sets `refund_claimed_at = now` on a `captured` row where
+   `refund_required = true`, `provider_payment_id IS NOT NULL`, `provider_refund_id IS NULL`, and
+   `refund_claimed_at` is either null or older than `REFUND_CLAIM_LEASE_SECONDS` (60s). Concurrent
+   callers and unexpired leases receive `in_progress` without touching the provider.
+2. **Provider call outside the transaction:** calls `provider.createRefund` via `providerForName`.
+3. **Outcome transaction:** `"settled"` sets `status = 'refunded'`, `refund_required = false`,
+   `provider_refund_id`, and clears `refund_claimed_at` in one `UPDATE`. `"pending"` stores
+   `provider_refund_id` and clears `refund_claimed_at` while keeping `status = 'captured'` and
+   `refund_required = true` so sweeps do not double-POST while the bank processes the refund.
+   Timeouts, 5xx errors, and duplicates clear `refund_claimed_at` **without** incrementing
+   `refund_attempt` so the next retry replays the exact same idempotency key; explicit provider
+   refusals increment `refund_attempt` so the next retry gets a fresh `receipt` / `Idempotency-Key`.
+
+`sweepRequiredRefunds` processes up to `REFUND_SWEEP_BATCH_LIMIT` (25) claimable rows in ascending
+`updated_at` order, ready for Feature 14's scheduled job runner.
+
+### Refund webhook reconciliation and return page states
+
+Both webhook routes verify and reconcile refund deliveries through `reconcileRefundWebhook` in
+`src/services/payments/confirmation.ts`:
+
+- **Razorpay:** `refund.processed` (`kind: "refunded"`) and `refund.failed` (`kind:
+"refund_failed"`), reading `id`, `payment_id`, `amount`, and `currency` from
+  `payload.refund.entity`. Non-terminal `refund.created` and `refund.speed_changed` stay
+  `unrecognised`.
+- **Stripe:** `refund.created` and `refund.updated` with `status === "succeeded"` (`kind:
+"refunded"`), and `refund.failed` or `refund.updated` with `status` in `"failed" | "canceled"`
+  (`kind: "refund_failed"`).
+
+Reconciliation acquires locks in strict `payments -> bookings` order, verifies `amount`, `currency`,
+and `provider_refund_id`, settles `status = 'refunded', refund_required = false` (cancelling a
+still-`confirmed` booking if the refund originated in a provider dashboard), or — if an asynchronous
+bank rail bounces days later with `refund.failed` — re-arms `status = 'captured'`, `refund_required
+= true`, `provider_refund_id = null`, and `refund_attempt = refund_attempt + 1`.
+
+`/book/return/[id]` (`src/services/payments/return.ts`) selects one of five states from persisted
+rows alone (never URL parameters): `confirmed` ("Payment confirmed"), `confirming` ("Confirming your
+payment"), `refunded` ("Your payment has been refunded"), `refund_required` ("Your payment will be
+refunded"), and `unpaid` ("No payment recorded").
+
+### Confirmed-booking cancellation and owner refund actions
+
+`cancelConfirmedBooking` in `src/services/bookings.ts` locks the live `payments` row before the
+`bookings` row — matching `confirmPayment` and `reconcileRefundWebhook` so concurrent webhook and
+owner operations cannot deadlock (`40P01`) — transitions `confirmed -> cancelled` (immediately
+freeing the slot in `bookings_no_overlap`), sets `refund_required = true` on a captured payment in
+the same transaction, and runs `refundPayment` post-commit. `src/app/dashboard/actions/bookings.ts`
+exposes `cancelBooking` and `retryBookingRefund` behind `asOwner`, Zod validation, and
+`revalidateOwnerArea` for Feature 11's owner dashboard UI.
+
+### Public routes and build output
+
+The pay action and return page use the existing hold segment plus a distinct return segment; there is
+no separate `/pay` route. These are the unique routes from the successful Next.js production build.
+`○` is static, `◐` is partial prerendering with request-time content, and `ƒ` is dynamic:
+
+| Route                     | Build kind | Purpose                                  |
+| ------------------------- | ---------- | ---------------------------------------- |
+| `/`                       | `○`        | Landing page                             |
+| `/_not-found`             | `○`        | Root not-found page                      |
+| `/api/webhooks/razorpay`  | `ƒ`        | Razorpay webhook                         |
+| `/api/webhooks/stripe`    | `ƒ`        | Stripe webhook                           |
+| `/book`                   | `◐`        | Public service and slot picker           |
+| `/book/hold/[id]`         | `◐`        | Hold state, pay form and checkout step   |
+| `/book/return/[id]`       | `◐`        | State read after hosted checkout returns |
+| `/dashboard`              | `◐`        | Owner dashboard                          |
+| `/sign-in/[[...sign-in]]` | `◐`        | Clerk sign-in route                      |
+
