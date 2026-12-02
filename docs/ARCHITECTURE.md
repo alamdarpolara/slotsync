@@ -1408,3 +1408,65 @@ business-level — two different services must not take the same slot either. Me
 database: two simultaneous inserts targeting one slot produce exactly one winner, the loser
 failing with SQLSTATE 23P01.
 
+The hold invariant is a check constraint, `(status = 'pending') = (hold_expires_at IS NOT
+NULL)`: a pending booking always carries its expiry, and confirming, expiring or cancelling
+must clear it in the same statement — anything else fails with 23514.
+
+Contact details are guaranteed the same way, at the moment the guarantee can actually be met.
+`customer_name`, `customer_email` and `customer_phone` are **nullable**, and
+`bookings_confirmed_has_customer` requires all three once `status = 'confirmed'` — refused with
+23514, in both directions: a confirmed row cannot have a contact taken back off it either. A
+pending hold therefore carries `NULL` rather than a placeholder, because a row reading
+`customer@example.com` is a lie in production data, Feature 9's reminders would email it, and it
+would collect in `bookings_customer_email_idx` as a customer history belonging to nobody.
+Feature 8 fills the three columns at payment, where the provider's checkout asks for them
+anyway; until then the hold page shows no customer details, because there are none.
+
+Idempotency is enforced by unique constraints, and the one that makes a booking mint one order is
+`payments_booking_live_unique`: `payments` on `booking_id` **while the attempt is live**, excluding
+`failed`, so a second click or a second tab collides with 23505 while a declined card can still be
+retried on the same booking. `payments` is also unique on `(provider, provider_order_id)`, which is
+what stops one provider order being recorded against two rows, and that column is **nullable** as of
+migration `0013` — the row is claimed before the provider is called, because a network call inside a
+row lock is how a connection pool gets exhausted, so at claim time there is no reference to store.
+Nulls never conflict in a unique index, so two claims that have not made an order yet do not collide
+either. A third is unique on `(provider, provider_payment_id)` **where that reference is not null**,
+because a payment identifier appears only when the customer pays; it prevents one provider payment
+reference being attached twice, but it is not the webhook replay key. Migration `0014` adds
+`payments_provider_refund_unique` on `(provider, provider_refund_id) WHERE provider_refund_id IS NOT
+NULL`, `payments_refund_attempt_positive` (`refund_attempt >= 1`), and
+`payments_refund_reference_invariant` tying `status = 'refunded'`, `provider_refund_id`, and
+`refund_claimed_at` to `provider_payment_id` and `refund_required`. Webhook idempotency is the
+separate unique constraint on `(provider, provider_event_id)` in `webhook_events`: a repeated event
+id is acknowledged without applying the state change twice. `reminders` is unique on `(booking_id,
+type)`, and `bookings` on `hold_token` **while the hold is live** —
+`bookings_hold_token_live_unique` is unique where `status = 'pending' AND hold_token IS NOT NULL`,
+so a second submit of one slot form is refused with 23505 naming that index, a hold that lapsed or was
+released frees its token, and a row written by any other path is not forced to invent one. These
+constraints protect distinct identifiers and distinct operations; they are not interchangeable forms
+of idempotency.
+
+| Main query                                | Serving index                                               |
+| ----------------------------------------- | ----------------------------------------------------------- |
+| Public catalogue: active services by name | `services_active_idx` (btree name WHERE active)             |
+| Slot grid: weekly hours for a weekday     | `weekly_hours_weekday_idx`                                  |
+| Exceptions for a date or date range       | `date_exceptions_date_idx` (btree date)                     |
+| Overlapping blocks on one date            | `date_exceptions_no_overlap` (GiST, from the exclusion)     |
+| One closed row per date                   | `date_exceptions_one_closed_per_date` (partial unique)      |
+| Overlap lookup for a range                | `bookings_no_overlap` (GiST, from the exclusion constraint) |
+| A service's bookings for a day or range   | `bookings_service_starts_idx` (service_id, starts_at)       |
+| Pending-hold expiry sweep                 | `bookings_hold_sweep_idx` (partial, status pending)         |
+| Customer history by email                 | `bookings_customer_email_idx`                               |
+| Payments of a booking                     | `payments_booking_id_idx`                                   |
+| Payment by provider reference             | `payments_provider_reference_unique` (partial, not null)    |
+| One live order per booking                | `payments_booking_live_unique` (partial, status not failed) |
+| One order reference per provider          | `payments_provider_order_unique`                            |
+| One refund reference per provider         | `payments_provider_refund_unique` (partial, not null)       |
+| Claimable refunds sweep                   | `payments_refund_sweep_idx` (partial, captured & required)  |
+| Stuck-`created` payment reconciliation    | `payments_stuck_created_sweep_idx` (partial, unflagged)     |
+| Webhook idempotency check                 | `webhook_events_provider_event_unique`                      |
+| Webhook retry sweep                       | `webhook_events_unprocessed_idx` (partial)                  |
+| Due reminders for the jobs sweep          | `reminders_due_idx` (partial, unsent and unfailed)          |
+| Reminders of a booking                    | `reminders_booking_type_unique` (leading column booking_id) |
+| Expired rate-limit window pruning         | `rate_limit_buckets_window_started_idx`                     |
+
