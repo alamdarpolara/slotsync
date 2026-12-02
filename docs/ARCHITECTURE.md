@@ -1143,3 +1143,67 @@ no separate `/pay` route. These are the unique routes from the successful Next.j
 | `/dashboard`              | `◐`        | Owner dashboard                          |
 | `/sign-in/[[...sign-in]]` | `◐`        | Clerk sign-in route                      |
 
+The five original page rows remain unchanged in this feature: `/`, `/_not-found`, `/book`,
+`/dashboard` and `/sign-in/[[...sign-in]]`. `/book/hold/[id]` remains the Feature 7 route; its pay
+action adds no route. The new routes are the two webhook handlers and `/book/return/[id]`. MD5 of
+the normalized table body above (the route, build-kind and purpose rows, UTF-8 with LF line endings)
+is recorded as `930ebda249d2f7f28eab1b38394358b1`.
+
+## Owner dashboard
+
+Feature 11 replaces the `/dashboard` placeholder with three server-rendered owner surfaces over the
+existing availability, catalogue, booking, cancellation, and refund services — introducing zero new
+business rules and zero schema migrations. Every route and server action calls `requireOwner()`
+first: signed-out visitors are redirected to `/sign-in`, signed-in accounts whose primary email does
+not match `OWNER_EMAIL` render the shared `"Not the owner"` state without touching booking or
+catalogue rows, and every segment provides its own `loading.tsx`, `error.tsx`, and `not-found.tsx`.
+
+### Surfaces and live controls
+
+- **Bookings (`/dashboard` and `/dashboard/bookings/[id]`):** `/dashboard` renders a bounded schedule
+  filtered by local calendar dates in `business_settings.timezone` (defaulting to
+  `todayIn(timezone)` through `+14` days via `OWNER_BOOKINGS_DEFAULT_RANGE_DAYS = 14`) and optional
+  `booking_status`, ordered newest first (`starts_at DESC, id DESC`), capped at
+  `OWNER_BOOKINGS_PAGE_SIZE = 50` rows per page, and accompanied by the total match count. Rows and
+  details whose live payment has `refund_required = true` render a visible `Refund required` badge.
+  `/dashboard/bookings/[id]` exposes live forms wired to `cancelBooking` (only when `status ===
+"confirmed"`) and `retryBookingRefund` (only when `payment.status === "captured"`,
+  `refund_required === true`, and `provider_refund_id === null`), leaving zero dead controls once a
+  booking is cancelled and its refund is settled.
+- **Availability (`/dashboard/availability`):** `readOwnerAvailability` normalizes stored PostgreSQL
+  `HH:MM:00` weekly rows and upcoming `date_exceptions` into the business timezone. Accessible forms
+  wire directly to `updateWeeklyHours`, `addExceptionBlock` (supporting split open blocks, full-day
+  closures, field-level refusals such as `overlapping_block` and `local_time_missing`, and explicit
+  daylight-saving fall-back `ambiguousLocalTime` notices), and `removeExceptionBlock`.
+- **Services (`/dashboard/services`):** `readOwnerCatalogue` and `listServicesForOwner` project every
+  active and retired service with `priceFormattable`, `formattedPrice`, `storedPriceLabel`, and
+  `fitsGrid`, reporting unformattable currency codes once per read. `/dashboard/services` wires
+  create, edit, and retire/activate forms to `createService`, `updateService`, and
+  `toggleServiceActive`, and renders visible per-service `role="alert"` warning banners whenever a
+  stored row has an unformattable currency (`priceFormattable === false`) or an off-grid duration
+  (`fitsGrid === false`) while enforcing the same validation rules as the public flow.
+
+### Customer PII boundary
+
+- **Detail view only:** Full `customer_name`, `customer_email`, and `customer_phone` are selected and
+  rendered **only** on `/dashboard/bookings/[id]` after `requireOwner()` succeeds, because the
+  business owner fulfilling the appointment is the legitimate recipient.
+- **Name only on list rows:** `listOwnerBookingsPage` selects `customer_name` only at the SQL level,
+  so `customer_email` and `customer_phone` never enter `/dashboard` list memory or markup.
+- **Zero PII in URLs or logs:** GET filter and pagination links carry only `from`, `to`, `status`,
+  and `page`. Unknown query keys (such as `?email=...` or `?phone=...`) are rejected by
+  `readOwnerBookingsQuery` without echoing the parameter name or value, and no customer name, email,
+  or phone ever reaches a log line.
+
+### Owner action rate limiting
+
+`src/proxy.ts` re-exports `RateLimitRouteClass` including `"owner"`
+(`OWNER_RATE_LIMIT_MAX_REQUESTS = 60` per `RATE_LIMIT_WINDOW_MS`, 600 seconds — three times the
+20-request public hold/order cap so one owner can save seven weekdays, date exceptions, and
+catalogue rows in a single sitting while bounded against runaway scripts). `asOwner` in
+`src/app/dashboard/actions/guard.ts` awaits `takeRequest` **after** `requireOwner()` succeeds,
+returning `{ status: "limited", retryAfterMs }` on `ActionOutcome<T>` so unauthenticated or stranger
+requests can neither spend nor observe the owner's budget. Backed by PostgreSQL's
+`rate_limit_buckets` table (migration `0017`), the budget is shared atomically across instances and
+survives restarts.
+
