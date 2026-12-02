@@ -144,3 +144,17 @@ All operational logs are single-line JSON records automatically scrubbed of cust
 
 ---
 
+## 6. Post-Deploy Smoke Checks & Rollback
+
+### Post-deploy verification
+
+1. `GET /api/health` returns `200` (`{"status":"ok","database":"ready"}`).
+2. `npm run jobs -- --once` (or `docker compose exec -T jobs node scripts/run-jobs.mjs --once`) exits `0` and prints four `"event":"job.sweep.completed"` JSON lines (`holds`, `reminders`, `webhooks_and_refunds`, `payment_reconciliation`).
+3. `GET /` and `GET /book` return `200`.
+4. Visiting `/dashboard` signed out redirects to `/sign-in`; signing in as `OWNER_EMAIL` opens `/dashboard`, while any other account renders `"Not the owner"`.
+5. Configure studio name, timezone, slot interval, hold duration and payment region in `/dashboard/settings`, weekly hours in `/dashboard/availability`, and at least one active service in `/dashboard/services`, then verify slot rendering on `/book`.
+
+### Rollback procedure
+
+1. **Application rollback:** Redeploy the previous immutable build / container image for both `web` and `jobs`. Migrations `0015`–`0021` are additive (columns with defaults, partial indexes, and standalone `rate_limit_buckets`), so the prior release continues operating without destructive down-migrations.
+2. **Database recovery:** Never drop or truncate `bookings`, `payments`, `webhook_events`, or `reminders` in production. If a bad deployment requires data restoration, pause `web` and `jobs`, restore PostgreSQL via PITR to a new recovery instance, reconcile any provider captures/refunds settled during the window via Stripe/Razorpay dashboards, switch `DATABASE_URL`, and resume `web` and `jobs`.
