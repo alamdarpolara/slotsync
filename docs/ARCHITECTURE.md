@@ -1540,3 +1540,56 @@ is answered the same way.
 | `tests/pay-submission.test.cjs`                 | The short-lived, HTTP-only, hold-scoped cookie for invalid form values; no PII in the URL.                                                                                                                                                            |
 | `tests/payment-confirmation.test.cjs`           | Atomic capture, booking transition, replay, concurrency and late-payment refund-required state.                                                                                                                                                       |
 | `tests/payment-return.test.cjs`                 | Return-page copy selected from persisted booking and payment state, not URL parameters.                                                                                                                                                               |
+| `tests/payment-webhooks.test.cjs`               | Both public webhook routes: raw-byte signature checks, bad-delivery no-writes, capture and ignored events.                                                                                                                                            |
+| `tests/payments-config.test.cjs`                | Provider configuration validation and lazy construction without leaking credential values.                                                                                                                                                            |
+| `tests/payments-orders.test.cjs`                | Order claims, concurrent requests, commit-before-provider-call, retry and stored service amount/currency.                                                                                                                                             |
+| `tests/payments-refunds.test.cjs`               | Claim-then-call full refunds, 60-second lease expiry, `${id}:${attempt}` idempotency keys, synchronous/pending/refused outcomes and `sweepRequiredRefunds`.                                                                                           |
+| `tests/payments-schema.test.cjs`                | Payment, refund and webhook schema, check invariants, unique constraints and their exact names.                                                                                                                                                       |
+| `tests/provider-contract.test.cjs`              | Shared provider contract for order and refund fields, results, webhook verification and normalized events.                                                                                                                                            |
+| `tests/rate-limit.test.cjs`                     | Shared PostgreSQL `rate_limit_buckets` store (`0017`), `20`/`600s` public and `60`/`600s` owner budgets, expired-window pruning, >256-key retention, concurrent `Promise.all` atomicity, and webhook exemption.                                       |
+| `tests/razorpay.test.cjs`                       | Razorpay order and refund wire requests, response mapping and exact raw-body webhook verification.                                                                                                                                                    |
+| `tests/routing.test.cjs`                        | Currency and stored-name provider selection, trimming and casing, and typed refusal before any provider transport call.                                                                                                                               |
+| `tests/stripe.test.cjs`                         | Stripe Checkout and Refunds wire requests (`Idempotency-Key`, `Stripe-Version`) and timestamped `Stripe-Signature` verification.                                                                                                                      |
+| `tests/transport.test.cjs`                      | Injected HTTP transport behavior, timeouts and provider error mapping.                                                                                                                                                                                |
+| `tests/owner-bookings.test.cjs`                 | Bounded owner bookings list (`today..+14d`, 50-row cap, total count, `customerName`-only SQL projection, rejected PII query params) and full single-booking detail reads.                                                                             |
+| `tests/dashboard-bookings-page.test.cjs`        | Rendered `/dashboard` owner shell, GET filters, 50-row pagination, `refund_required` badge, detail links and PII exclusion from list markup, URLs and logs.                                                                                           |
+| `tests/dashboard-booking-detail-page.test.cjs`  | Rendered `/dashboard/bookings/[id]` owner gate, 404 boundary, full customer PII on detail only, and live `cancelBooking` / `retryBookingRefund` forms leaving zero dead controls.                                                                     |
+| `tests/dashboard-availability-page.test.cjs`    | Rendered `/dashboard/availability` weekly hours editor, split open exception blocks, full-day closures, DST missing/ambiguous time notices and removals.                                                                                              |
+| `tests/dashboard-services-page.test.cjs`        | Rendered `/dashboard/services` create/edit/toggle forms, validation refusals, and per-service warning banners for unformattable currencies and off-grid durations.                                                                                    |
+| `tests/dashboard-accessibility-visual.test.cjs` | Dark and light built-CSS WCAG AA contrast ratios, single `<h1>`, 1-to-1 `<label>` associations and sequential keyboard focus across every `/dashboard` route and state.                                                                               |
+| `tests/reminders-schema-config.test.cjs`        | Optional Resend and WhatsApp (`v26.0`) env validation, reminder lead/lease/batch constants, migration `0015`, `reminders_due_idx`, and PostgreSQL `reminders_outcome_invariant` checks.                                                               |
+| `tests/reminder-contract.test.cjs`              | Shared `ReminderChannel` contract across fake, Resend, and WhatsApp Cloud implementations, failure mapping, PII non-echoing, and negative-control contract probes.                                                                                    |
+| `tests/email-reminders.test.cjs`                | `ResendEmailProvider` lazy credential checks, `POST https://api.resend.com/emails` wire format, `Idempotency-Key`, business-TZ formatting, HTML escaping, and status mapping.                                                                         |
+| `tests/whatsapp-reminders.test.cjs`             | `WhatsAppReminderProvider` lazy credential checks, Graph `v26.0` template wire format, E.164 recipient normalization, 4-parameter sanitization, and PII-free Graph error mapping.                                                                     |
+| `tests/reminder-scheduling.test.cjs`            | Dual-channel (`email` + `whatsapp`) confirmation scheduling lead windows (`24h`, `60m..24h`, `<60m` skip), webhook replay idempotency, and cancellation unsent cleanup vs sent preservation.                                                          |
+| `tests/reminder-dispatch.test.cjs`              | Two-transaction `SKIP LOCKED` claim lease, dual-channel sweep isolation, concurrent double-sweep deduplication, retryable `5xx`/`429`/timeout replay, `REMINDER_MAX_ATTEMPTS`, and unconfigured skip safety.                                          |
+| `tests/jobs-schema-config.test.cjs`             | Scheduled-job cadences, 30-minute `STUCK_CREATED_PAYMENT_AGE_MS` floor, migration `0016` (`payments_stuck_created_sweep_idx`, `payments_attention_invariant`), and attention-flag clearing on late capture or fail.                                   |
+| `tests/jobs-reconciliation.test.cjs`            | Stuck-`created` payment flagging (`>=30m` ended holds vs `<30m` Checkout floor vs live holds), never-confirms invariant, concurrent `SKIP LOCKED` deduplication, and `sweepWebhookRetries`.                                                           |
+| `tests/jobs-scheduler.test.cjs`                 | Unified `runScheduledSweeps` pass across all four sweeps, PII-free structured logs, second-run no-op idempotency, multi-instance `Promise.all` + `pg_try_advisory_xact_lock` contention, and `scripts/run-jobs.mjs --once`.                           |
+| `tests/logger.test.cjs`                         | Structured single-line JSON logger (`src/lib/logger.ts`), recursive PII/secret/raw-body/IP redaction, CRLF neutralization, webhook rejection logging, and sole-`console.*` source scan.                                                               |
+| `tests/env-audit.test.cjs`                      | Bidirectional `.env.example` <-> `src/config/env.ts` parity, verbatim placeholder rejection without echoing secrets, zero live-key check, and `process.env` reader scan.                                                                              |
+| `tests/docker.test.cjs`                         | `GET /api/health` (`200`/`503`, `no-store`, zero detail leakage, Clerk matcher bypass), standalone compiled `migrate.mjs` & `run-jobs.mjs` without `src/` or `typescript`, and `Dockerfile` / `.dockerignore` / `compose.yaml` hardening invariants.  |
+| `tests/support/`                                | The TypeScript loader, the pretest gate and the shared helpers: statement and clock-read counting, source inspection, rendered-markup streaming, visual/keyboard accessibility checks, the harness, and the in-flight measurement the race cases use. |
+
+### What the suite needs
+
+A running PostgreSQL with every migration applied, and a `.env`:
+
+```bash
+npm run db:migrate
+npm test
+```
+
+The script loads `.env` itself through `--env-file-if-exists`, so no wrapper is involved. A missing
+`.env` produces the same `EnvironmentError` message the application gives, rather than a Node error
+about a file it could not open. `--test-concurrency=1` runs the files one at a time, because they
+share one database.
+
+The top-level test files in `tests/*.test.cjs` run sequentially (`--test-concurrency=1`) because database-backed cases share one database.
+Pure modules, request-boundary stubs and source checks run without writing application rows; the
+service and route suites use the shared harness, which clears its fixture tables before and after each
+case. Payment cases exercise `payments` and `webhook_events` alongside bookings, while `preflight`
+spawns the gate as a child process and checks failure messages without requiring payment credentials.
+The test harness uses synthetic provider transports and webhook secrets, so the whole suite runs
+without real Razorpay or Stripe keys. **Point the suite at a development database only.**
+
