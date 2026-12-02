@@ -1280,3 +1280,67 @@ with zero schema migrations and zero SDK dependencies.
   sender registration, utility template approval, and customer opt-in requirements are documented in
   [`docs/whatsapp-smoke.md`](whatsapp-smoke.md).
 
+## Scheduled jobs
+
+Feature 14 connects all four background maintenance tasks into one idempotent, concurrency-safe
+scheduler (`src/services/jobs.ts`) and CLI entry point (`scripts/run-jobs.mjs`, exposed as
+`npm run jobs` for continuous periodic loops and `npm run jobs -- --once` for external cron runs):
+
+1. **Stale-hold expiry (`runHoldExpirySweep`, every `60_000` ms):** Acquires a non-blocking
+   PostgreSQL transaction advisory lock (`pg_try_advisory_xact_lock(710401, 1)` in
+   `src/db/queries/jobs.ts`) and delegates directly to `expireStaleHolds(now, tx)` unchanged.
+2. **Due reminder dispatch (`runReminderDispatchSweep`, every `60_000` ms):** Calls
+   `sendDueReminders()` across `'email'` and `'whatsapp'` under `FOR UPDATE SKIP LOCKED` and the
+   60-second `claimed_at` lease.
+3. **Webhook & required-refund retries (`runWebhookAndRefundSweep`, every `60_000` ms):** Calls
+   `sweepRequiredRefunds()` for cancelled or late-captured payments (`refund_claimed_at` lease) and
+   retires anomalous `webhook_events` rows left with `processed_at IS NULL` past
+   `UNPROCESSED_WEBHOOK_AGE_MS = 60_000` (`FOR UPDATE SKIP LOCKED`).
+4. **Stuck-`created` payment reconciliation (`runPaymentReconciliationSweep`, every `300_000` ms):**
+   Claims `payments` rows with `status = 'created'` and `attention_flagged_at IS NULL` (`FOR UPDATE
+OF p SKIP LOCKED`, served by `payments_stuck_created_sweep_idx` from migration `0016`) whose
+   booking hold has ended (`expired`, `cancelled`, or `pending` past `hold_expires_at`) **and**
+   whose `created_at` is at least `STUCK_CREATED_PAYMENT_AGE_MS = 1_800_000` (Stripe's 30-minute
+   minimum Checkout Session lifetime) old. Records `attention_flagged_at` and `attention_reason`
+   (`hold_ended_order_unpaid` vs `hold_ended_order_unclaimed`, guarded by
+   `payments_attention_invariant` and cleared automatically if a late webhook captures or fails the
+   row) and **never** confirms a booking or marks a payment captured without a verified webhook.
+
+Every sweep emits structured JSON lines (`job.sweep.completed`, `job.payment.attention_flagged`,
+`job.webhook.stranded`, `job.sweep.failed`) containing counts, durations, UUIDs, provider enums,
+and reason codes only — never customer names, email addresses, phone numbers, or raw provider
+bodies.
+
+## Deployment, Docker, and structured logging
+
+Production operation is hardened across containerized multi-service deployment, shared rate
+limiting, structured logging, environment parity, and operator documentation:
+
+- **Production Docker & Compose (`Dockerfile`, `.dockerignore`, `compose.yaml`):** A 3-stage
+  `node:20-bookworm-slim` build (`deps` -> `builder` -> `runner`) pairs Next.js
+  `output: "standalone"` with pre-bundled `dist/{migrate,jobs}-runtime.cjs` (`scripts/build-runtime.mjs`),
+  `tini` PID-1 signal forwarding, `ca-certificates`, non-root `nextjs:nodejs` (`1001:1001`), and a
+  built-in `HEALTHCHECK` against `GET /api/health` (`src/app/api/health/route.ts` ->
+  `src/services/health.ts`). `compose.yaml` orchestrates `postgres:17-bookworm` (`db`, private
+  internal network + persistent volume), one-shot `migrate` (`node scripts/migrate.mjs`), `web`
+  (`node server.js`), and `jobs` (`node scripts/run-jobs.mjs`) from one immutable image:
+  ```bash
+  POSTGRES_PASSWORD='<strong-db-password>' docker compose up -d --build --wait
+  ```
+- **Structured PII-free JSON logger (`src/lib/logger.ts`):** The sole module in `src/` permitted to
+  call `console.*` (enforced by `tests/logger.test.cjs`). Emits single-line JSON records across
+  webhook rejections, post-webhook refund failures, scheduled job sweeps, rate-limit refusals, and
+  degraded catalogue/slot warnings while recursively redacting customer PII (`customerName`,
+  `customerEmail`, `customerPhone`, embedded emails and phone numbers), raw webhook bodies and
+  signatures, client IPs, credential URLs, and API tokens.
+- **Environment drift & placeholder audit (`tests/env-audit.test.cjs`):** Asserts bidirectional
+  parity between `.env.example` and `src/config/env.ts` (`VALIDATED_ENV_KEYS` +
+  `CLERK_FRAMEWORK_ENV_KEYS`), verifies verbatim `.env.example` rejection across every connection
+  and secret placeholder without echoing secret values, and restricts direct `process.env` reads in
+  `src/` to `src/config/env.ts` and `src/db/preflight.ts`.
+- **Operator documentation (`docs/`):**
+  - [`docs/deployment.md`](deployment.md) — Production PostgreSQL & migration setup (`0000`–`0021`), environment checklist, reverse-proxy `x-forwarded-for` & raw-webhook configuration, Stripe & Razorpay webhook registration, Docker & two-process `next start` + `npm run jobs` topology, log alerting, and rollback runbook.
+  - [`docs/razorpay-smoke.md`](razorpay-smoke.md) — Live Razorpay checkout, webhook, and refund smoke checklist.
+  - [`docs/email-smoke.md`](email-smoke.md) — Resend verified-domain email reminder setup & smoke checklist.
+  - [`docs/whatsapp-smoke.md`](whatsapp-smoke.md) — Meta WhatsApp Cloud API (`v26.0`) WABA sender, utility template, and opt-in checklist.
+
