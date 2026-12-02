@@ -1344,3 +1344,67 @@ limiting, structured logging, environment parity, and operator documentation:
   - [`docs/email-smoke.md`](email-smoke.md) — Resend verified-domain email reminder setup & smoke checklist.
   - [`docs/whatsapp-smoke.md`](whatsapp-smoke.md) — Meta WhatsApp Cloud API (`v26.0`) WABA sender, utility template, and opt-in checklist.
 
+## Database scripts
+
+| Script        | Command                | What it does                                                                                  |
+| ------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
+| `db:generate` | `drizzle-kit generate` | Writes SQL migration files into `drizzle/` from `src/db/schema/`. Never touches the database. |
+| `db:migrate`  | `drizzle-kit migrate`  | Applies committed migrations from `drizzle/`. Safe for every environment.                     |
+| `db:push`     | `drizzle-kit push`     | Copies the schema straight into the database with no migration files. Development only.       |
+| `db:studio`   | `drizzle-kit studio`   | Starts a local server on port 4983 and prints the Studio URL to browse the schema.            |
+
+All four read `DATABASE_URL` from `.env` through `drizzle.config.ts` and the validated `env`
+module, so a missing or invalid value fails with the same message the application gives.
+drizzle-kit loads `.env` on its own; no wrapper or extra dependency is involved.
+
+### generate and migrate versus push
+
+Use **generate then migrate** for every change you intend to keep. Edit `src/db/schema/`, run
+`db:generate`, review the SQL it wrote, commit it, then run `db:migrate`. Migrations stay in
+version control and every environment is brought up to date by replaying the same files.
+
+Use **push** only to iterate on a throwaway local schema, because it edits the database directly
+and records nothing. It may drop columns or truncate data, and it asks for confirmation before
+statements that lose data — so never run it against staging or production, and not in CI either,
+where the prompt has nobody to answer it.
+
+### Studio
+
+`db:studio` serves no UI on localhost. It runs a local GraphQL server and prints
+`https://local.drizzle.studio`, which is the hosted frontend for that server, so opening
+`http://localhost:4983` returns 404 by design. Drizzle reports Studio as beta.
+
+### The shipped schema
+
+Nine tables: eight with UUID primary keys (plus `business_settings`'s single-row boolean primary key
+and `rate_limit_buckets`'s composite string `key` primary key) and UTC `timestamptz` instants unless noted:
+`services` (the catalogue: duration in minutes, a per-service buffer in minutes, price in the
+smallest currency unit, ISO currency code, active flag); `business_settings` (one row — its boolean primary key enforces
+that — holding business name, IANA time zone and slot interval, plus a `hold_minutes` column that is
+read by nothing: the hold duration is `HOLD_MINUTES` in `src/config/booking.ts`, as
+[What blocks a slot](ARCHITECTURE.md#what-blocks-a-slot) explains);
+`weekly_hours` and `date_exceptions` (the availability model, described under
+[Availability management](ARCHITECTURE.md#availability-management): recurring weekly blocks per weekday in
+wall-clock local time, and per-date overrides stored as UTC instants, where several blocks may
+share one date and a null time pair closes the day); `bookings` (a service, a UTC slot, status, hold expiry, the token that makes one submit one hold,
+and customer contact details a confirmed row cannot lack);
+`payments` (provider, the provider's order reference once an order has been made, its payment reference once there is one, its refund reference once a refund is accepted or settled, amount in the smallest unit, status, the `refund_required` flag, the 60-second `refund_claimed_at` lease timestamp, the positive `refund_attempt` counter, and the stuck-`created` reconciliation markers `attention_flagged_at` and `attention_reason`);
+`webhook_events` (provider event id, event type, what came of the delivery and why if it was refused, the booking it was about, processed timestamp); `reminders` (channel,
+scheduled time, sent time, the 60-second `claimed_at` lease, `attempts`, `provider_message_id`, `failed_at`, and `failure_code`, guarded by `reminders_outcome_invariant` and `reminders_attempts_nonnegative`); and `rate_limit_buckets` (`key`, `window_started_at`, and positive `count` guarded by `rate_limit_buckets_count_positive`).
+
+Double-booking is prevented by an exclusion constraint, not by application code:
+
+```sql
+EXCLUDE USING gist (tstzrange(starts_at, ends_at, '[)') WITH &&)
+WHERE (status IN ('pending', 'confirmed'))
+```
+
+A partial unique index cannot express this: uniqueness compares column values for equality,
+while two bookings of different durations conflict by _overlapping_, which only a range
+operator captures. The predicate keeps expired and cancelled bookings outside the constraint so
+they free their slot; half-open `[)` bounds let back-to-back bookings touch without
+conflicting; and the scope is the whole business, because availability and the slot grid are
+business-level — two different services must not take the same slot either. Measured on a real
+database: two simultaneous inserts targeting one slot produce exactly one winner, the loser
+failing with SQLSTATE 23P01.
+
