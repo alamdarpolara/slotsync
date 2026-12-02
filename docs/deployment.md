@@ -73,3 +73,74 @@ Register webhooks **before** enabling live services in `/dashboard/services`:
   - `refund.failed`
 - Copy the webhook secret into `RAZORPAY_WEBHOOK_SECRET`.
 
+---
+
+## 5. Production Topology (`web` + `jobs`), Docker & Structured Logging
+
+### Option A — Containerized Production Deployment (Docker & Docker Compose, Recommended)
+
+SlotSync ships a hardened 3-stage `Dockerfile` (`deps` -> `builder` -> `runner` on `node:20-bookworm-slim` with `output: "standalone"`, `tini` PID-1 signal forwarding, `ca-certificates`, and non-root `nextjs:nodejs` UID/GID `1001`) plus `compose.yaml`. One immutable image (`slotsync:production`) runs all three application roles (`migrate`, `web`, `jobs`) with zero `devDependencies` in the runtime layer:
+
+1. **Configure `.env` (mode `0600`):**
+   - Populate `.env` on the host from `.env.example` (never baked into image layers; `.dockerignore` excludes `.env*`).
+   - Notice `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is passed as a public Docker build argument by `compose.yaml` so Next.js inlines it into client bundles during `next build`; secret keys (`CLERK_SECRET_KEY`, `DATABASE_URL`, `STRIPE_SECRET_KEY`, `RAZORPAY_KEY_SECRET`, etc.) are injected strictly at container runtime.
+2. **Start the full self-hosted stack (`db` + `migrate` + `web` + `jobs`):**
+   ```bash
+   POSTGRES_PASSWORD='<strong-db-password>' docker compose up -d --build --wait
+   ```
+   - `db` (`postgres:17-bookworm`) persists data in the `postgres_data` volume on the private `slotsync_internal` bridge network (port `5432` is not exposed publicly).
+   - `migrate` (`node scripts/migrate.mjs`) waits for `db` health, applies all 22 Drizzle migrations (`0000`–`0021`) idempotently, verifies all 9 tables, logs `"event":"db.migrations.completed"`, and exits `0`.
+   - `web` (`node server.js`, port `3000`) and `jobs` (`node scripts/run-jobs.mjs`) start only after `migrate` exits `0`, each supervised with container healthchecks (`GET /api/health` on `web`, database readiness check on `jobs`).
+3. **Using an external managed PostgreSQL (RDS, Cloud SQL, Neon, Supabase):**
+   Set `DOCKER_DATABASE_URL='postgresql://.../?sslmode=require'` (or pass `DATABASE_URL` directly to standalone `docker run` containers):
+   ```bash
+   docker build --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" -t slotsync:production .
+   docker run --rm --env-file .env slotsync:production node scripts/migrate.mjs
+   docker run -d --name slotsync-web --restart unless-stopped -p 3000:3000 --env-file .env slotsync:production
+   docker run -d --name slotsync-jobs --restart unless-stopped --stop-timeout 30 --env-file .env slotsync:production node scripts/run-jobs.mjs
+   ```
+
+### Option B — Bare-Metal / VM Two-Process Topology (`web` + `jobs`)
+
+Build once from a clean lockfile install:
+
+```bash
+npm ci
+npm run build
+npm run db:migrate:prod
+```
+
+Run two logical processes against the same `DATABASE_URL` and environment:
+
+1. **Web server (`web`, horizontally scalable to `N` instances):**
+   ```bash
+   npm run start
+   ```
+2. **Scheduled jobs (`jobs`, daemon or 1-minute cron):**
+   - **Continuous worker (recommended):**
+     ```bash
+     npm run jobs
+     ```
+     Runs stale-hold expiry (`60s`), due email + WhatsApp reminders (`60s`), required-refund & stranded-webhook retries (`60s`), and stuck-`created` payment reconciliation (`300s`, 30-minute Checkout floor, never auto-confirms). Handles `SIGINT` / `SIGTERM` by draining active sweeps and closing the PostgreSQL pool.
+   - **External cron alternative (every minute):**
+     ```bash
+     npm run jobs -- --once
+     ```
+   - **Multi-instance safety:** Running two `jobs` workers concurrently during a rolling deploy is safe (`pg_try_advisory_xact_lock(710401, 1)` + `FOR UPDATE SKIP LOCKED` + provider idempotency keys).
+
+### Health Readiness Endpoint (`GET /api/health`)
+
+- Exempt from Clerk middleware and application rate limiting, with `Cache-Control: no-store, max-age=0`.
+- Returns `200 OK` (`{"status":"ok","database":"ready"}`) when PostgreSQL is reachable and all migrations/tables are present, or `503 Service Unavailable` (`{"status":"unhealthy","database":"not_ready"}`) without leaking internal hostnames or connection strings when unready.
+
+### Structured JSON Log Monitoring (`src/lib/logger.ts`)
+
+All operational logs are single-line JSON records automatically scrubbed of customer PII, raw bodies, signatures, client IPs, and tokens. Alert on:
+
+- `"level":"error"` (`job.sweep.failed`, `job.runner.fatal`, `webhook.post_commit_refund_failed`, `db.migrations.failed`)
+- `"event":"health.database.unready"` (container readiness probe returned `503`)
+- `"event":"job.payment.attention_flagged"` (`payments.attention_flagged_at` stamped on an ended hold after 30 minutes — inspect in `/dashboard` and provider dashboard; never auto-confirmed)
+- `"event":"job.webhook.stranded"` (`webhook_events` row retired with `refusal = 'unprocessed_stranded'`)
+
+---
+
