@@ -1593,3 +1593,72 @@ spawns the gate as a child process and checks failure messages without requiring
 The test harness uses synthetic provider transports and webhook secrets, so the whole suite runs
 without real Razorpay or Stripe keys. **Point the suite at a development database only.**
 
+### What is stubbed
+
+Two module specifiers, both because they only behave inside a Next.js request:
+
+- `@clerk/nextjs/server`, to say who is signed in. Testing the stranger path against the real Clerk
+  would mean creating a second user, and the owner account is not to be modified.
+- `next/cache`, to record the paths a successful write revalidates. `revalidatePath` throws
+  `Invariant: static generation store missing` when there is no request scope.
+
+Nothing else is replaced. The Zod schemas, the service rules, the query layer, the owner rule and
+PostgreSQL itself are the real modules, and `tests/access.test.cjs` asserts that those two are the
+only specifiers intercepted, so a stub that silently stops being used fails the suite.
+
+### How the tests load TypeScript
+
+The suite is CommonJS and the source is TypeScript, which Node 20 cannot load on its own. Rather
+than add a dependency, `tests/support/load-typescript.cjs` transpiles each `.ts` file as it is
+required, using the `typescript` compiler already pinned for `typecheck`, and resolves the `@/`
+alias exactly as `tsconfig.json` does. Types are erased rather than checked, so `npm run typecheck`
+stays the only type gate; the suite cannot pass while the source fails to compile.
+
+`verify` deliberately does not run `test`: it has to pass on a machine with no database, since it
+checks formatting, lint, types and the build.
+
+**`npm run ci` is the definition of done** — `verify` and then `test`, in that order, so a change
+cannot be called finished on a build that never ran the suite, or on a suite that never met the
+gate. It needs a provisioned database and a filled-in `.env`, because `npm test` does; `pretest`
+runs first and stops the whole command with one sentence if the database is missing, unreachable or
+unmigrated, so `ci` fails for that reason without a stack trace and without starting the runner.
+`npm ci` remains npm's clean install from the lockfile — the gate is `npm run ci`, and the two are
+not interchangeable.
+
+## Toolchain notes
+
+TypeScript is pinned to 6.0.3 exactly. TypeScript 7 is stable and Next.js 16.4 supports it for
+type checking, but it ships no JavaScript compiler API, and typescript-eslint requires
+TypeScript below 6.1.0. Linting runs before every commit, so the project stays on the newest
+version the whole toolchain accepts.
+
+Node.js 20.9.0 or newer is required, matching the Next.js 16 runtime floor and the
+`@types/node` major. The floor is enforced rather than advisory: `.npmrc` sets `engine-strict=true`,
+so an older Node fails `npm ci` and `npm install` instead of warning and continuing. It is the same
+range `next@16.4.6` declares in its own `package.json` — both read `>=20.9.0` — so the application
+cannot require a Node the framework does not, and raising one means raising the other deliberately.
+
+### Cache Components
+
+`next.config.ts` keeps Next 16.4's `cacheComponents` flag on (the template default). `npm run
+verify` — the whole gate, `format:check`, `lint`, `typecheck` and `build`, in one command —
+exits 0 on a clean checkout with only `.env.example` present, and the build prerenders `/` and
+`/_not-found` as static routes with zero warnings; `/book`, `/dashboard`, `/dashboard/availability`, `/dashboard/bookings/[id]`,
+`/dashboard/services`, and `/sign-in/[[...sign-in]]` build as **◐ Partial Prerender**, their shells
+static and their content streamed per request. `/book` has to be one: it reads `searchParams`, and a route that answers a
+link cannot be a route that was rendered before the link existed.
+Under Cache Components the route-level
+`loading.tsx` becomes a streamed prerender boundary: the first markup carries its fallback and
+the resolved content follows in the same HTML document, swapped in by an inline script during
+parsing. Measured in a browser, the landing page is already complete at `domcontentloaded`
+(heading present, no `aria-busy` node left) with no extra request, and the 404 document
+prerenders its full content. The one semantic difference: clients without JavaScript keep the
+loading state instead of the resolved content.
+
+Two rules from Clerk's rendering-modes guide shape the owner routes. A page that gates its whole
+render with `auth.protect()` keeps calling it at the top level and gets a `loading.tsx` beside it,
+so only the layout and the fallback prerender — which is exactly `src/app/dashboard/`. And
+`<SignIn />` reads the URL through `usePathname()` even when a `path` prop is passed, so it needs
+a `<Suspense>` boundary on its catch-all route; `src/app/sign-in/[[...sign-in]]/page.tsx` wraps it
+in one whose fallback reuses the `Skeleton` + `aria-busy` idiom. `UserButton` is not in that list
+and needs no boundary of its own, which is why there is no wrapper component around it.
