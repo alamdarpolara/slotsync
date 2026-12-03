@@ -77,3 +77,62 @@ env -u RAZORPAY_KEY_ID -u RAZORPAY_KEY_SECRET -u RAZORPAY_WEBHOOK_SECRET \
 and webhook tests use synthetic credentials and injected transports, so this automated gate does not
 require real provider keys.
 
+## 3. Register the webhook
+
+Dashboard → Settings → Webhooks → Test mode → Add. URL is your public origin plus
+`/api/webhooks/razorpay`. Secret is the value you put in `RAZORPAY_WEBHOOK_SECRET`. Subscribe to
+`payment.captured`, `refund.processed`, and `refund.failed`, plus `payment.failed` if you want a
+declined card recorded. Do **not** rely on `refund.created` or `refund.speed_changed` as settlement
+signals — `src/services/payments/razorpay.ts` deliberately treats both as `unrecognised` until
+`refund.processed` or `refund.failed` arrives. Test mode asks for an OTP when a webhook is created,
+edited or deleted; Razorpay's documented default OTP for test mode is `754081`.
+
+Subscribing to `order.paid` instead will not confirm a booking, and that is deliberate rather than
+an oversight: `src/services/payments/razorpay.ts` translates `payment.captured` and `payment.failed`
+and answers `unrecognised` to everything else, because `order.paid` carries its amount at
+`payload.order.entity` where `payment.captured` carries it at `payload.payment.entity`, and reading
+an amount from the wrong entity is a worse failure than recording an event and doing nothing about
+it. An `order.paid` delivery still answers 200 and still writes its `webhook_events` row — it is
+acknowledged, and it changes no booking.
+
+**Expect:** the webhook saved and listed as active. Nothing in the repository changes.
+
+## 4. Seed a service priced in INR
+
+The routing rule sends INR to Razorpay and everything else to Stripe, so this checklist needs one
+active INR service and weekly hours that include the test date. This repository does not ship a
+production seed script; configure a disposable business, service and hours through the owner
+dashboard or your own local-only seed process. Use a future date in the business timezone and write
+down the service's price and currency for the later comparison.
+
+**Expect:** one configured business, one active INR service with a positive price, and available
+weekly hours on the chosen test date. The exact service name and amount are your disposable fixture,
+not a value this checklist or the application assumes.
+
+## 5. Start the app on the public origin
+
+```sh
+TMPDIR=/var/tmp npm_config_cache=/var/tmp/npmcache npm run build
+npx next start -H 0.0.0.0 -p 3111
+```
+
+Then expose `3111` on the public HTTPS origin from step 0.
+
+**Expect:** the booking page loads over HTTPS on that origin, and a hold can be taken.
+
+## 6. Take a hold
+
+Open `/book`, choose the INR service, choose a free time, submit.
+
+**Expect:** a redirect to `/book/hold/<uuid>`; the page shows the service, the time, the length, the
+price, and the instant the hold ends; one `bookings` row with `status = 'pending'`, a
+`hold_expires_at` ten minutes ahead, and `customer_name`, `customer_email`, `customer_phone` all
+`NULL`.
+
+```sh
+set -a && . ./.env && set +a
+psql "$DATABASE_URL" -c \
+  "select status::text, hold_expires_at > now() as live, customer_name is null as no_name
+     from bookings order by created_at desc limit 1;"
+```
+
