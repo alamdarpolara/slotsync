@@ -210,3 +210,68 @@ because the row says so — and if you reload it before the webhook has landed, 
 being confirmed rather than claiming a success that has not been written yet. A redirect is never
 the evidence; the row is.
 
+## 9. The customer was never told a lie by the redirect
+
+Repeat steps 7 and 8 but **block the webhook** — point the dashboard webhook at a URL that 404s, or
+disable it — then complete the payment.
+
+**Expect:** the return page shows the honest "confirming your payment" state and keeps showing it;
+the `bookings` row stays `pending`; no `webhook_events` row exists. Re-enable the webhook and let
+Razorpay retry, or resend the event from the dashboard.
+
+**Expect:** the retry confirms it, exactly once.
+
+## 10. Replay the same event
+
+Dashboard → Webhooks → the delivery → resend, or replay the captured request with the same
+`x-razorpay-event-id` and the same signature.
+
+```sh
+psql "$DATABASE_URL" -c \
+  "select count(*) as event_rows from webhook_events;" -c \
+  "select updated_at from bookings order by created_at desc limit 1;"
+```
+
+**Expect:** the second delivery answers **200**, `event_rows` is still **1**, and the booking's
+`updated_at` did not move. Nothing was written twice and nothing was confirmed twice.
+
+## 11. Tamper with a signed delivery
+
+Take the body of a real delivery and change one digit of the amount, keeping the original
+`x-razorpay-signature` header. POST it to the webhook URL with `curl`.
+
+**Expect:** a **4xx**, no `webhook_events` row, and no change to any `payments` or `bookings` row.
+Then send the same body with **no** signature header at all: same answer. Then send a real body with
+a signature computed over a different secret: same answer.
+
+## 12. Late payment on an expired hold — the refund flag
+
+Take a hold and create its provider order while the hold is still live (steps 6–7), leaving the
+hosted checkout open. Then move the hold expiry into the past:
+
+```sh
+psql "$DATABASE_URL" -c \
+  "update bookings set hold_expires_at = now() - interval '2 minutes'
+    where id = '<the hold id>' and status = 'pending';"
+```
+
+Now visit the public booking page for that service and date once. Its normal lazy expiry sweep must
+change the pending row to `expired` and clear `hold_expires_at`; do not change the status directly
+in SQL. Then complete the already-created payment on the hosted checkout so its capture webhook
+arrives after the hold has ended.
+
+**Expect:** the webhook is verified, the late capture is committed with `refund_required = true`, and
+the webhook route immediately triggers `refundPaymentForOrder` post-commit (`POST
+https://api.razorpay.com/v1/payments/<pay_id>/refund` with `{ amount, receipt: "<payment_id>:1",
+notes: { booking_id } }` and **no customer PII**):
+
+- if Razorpay settles synchronously (`status: "processed"`), `payments.status` becomes `'refunded'`,
+  `refund_required` is cleared to **`false`**, `provider_refund_id` starts with `rfnd_`, and
+  `/book/return/<id>` renders `"Your payment has been refunded"`;
+- if Razorpay answers `status: "pending"`, `payments.status` stays `'captured'` with
+  `refund_required = true` and `provider_refund_id = 'rfnd_…'` while `/book/return/<id>` renders
+  `"Your payment will be refunded"`, then transitions to `'refunded'` / `"Your payment has been
+refunded"` when the `refund.processed` webhook arrives;
+- in both cases, the `bookings` row stays **`expired`** (or **`cancelled`** if the hold was released
+  before payment), `hold_expires_at` stays `NULL`, and the slot remains free for another customer.
+
