@@ -275,3 +275,79 @@ refunded"` when the `refund.processed` webhook arrives;
 - in both cases, the `bookings` row stays **`expired`** (or **`cancelled`** if the hold was released
   before payment), `hold_expires_at` stays `NULL`, and the slot remains free for another customer.
 
+```sh
+psql "$DATABASE_URL" -c \
+  "select b.status::text as booking, p.status::text as payment, p.refund_required,
+          left(p.provider_refund_id, 5) as refund_prefix, p.refund_attempt
+     from bookings b join payments p on p.booking_id = b.id
+     order by b.created_at desc limit 1;"
+```
+
+**Expect (once settled):** `expired`, `refunded`, `f`, `rfnd_`, `1`. Also inspect Dashboard →
+Transactions → Refunds → the refund → Notes: **only `booking_id` is present** — no customer name,
+email, or phone.
+
+## 13. No network in the browser — the degraded page
+
+Load the pay step, then block `checkout.razorpay.com` in the browser's devtools (Network → request
+blocking) or drop the machine's network, and reload.
+
+**Expect:** a clear sentence saying the payment script could not be reached and a **retry** control
+that works; no button that does nothing when pressed; no blank panel; no unhandled exception in the
+console; the page still shows the held time, the service, the price and the three fields with what
+was typed in them. Restore the network, press retry, and Checkout opens.
+
+Run it twice: once with only `checkout.razorpay.com` blocked and once with the whole network down.
+
+## 14. Rate limiting
+
+Post the pay form more times than the limit allows, from one address, inside one window. The limit
+and the window are named in the README; the point of this step is that the answer is readable.
+
+**Expect:** the requests inside the limit behave normally, and the first one past it is answered with
+the typed refusal a customer can read — not a 500, not a blank page, not a stack trace — and the
+hold is still alive afterwards so a genuine customer can retry once the window has passed. Then
+confirm the webhook route is **exempt**: hammer the webhook URL with correctly signed deliveries and
+none of them is throttled.
+
+## 15. Restart clears the in-memory bucket (pre-Feature 15)
+
+Restart the app and repeat step 14 immediately.
+
+**Expect:** while the rate limiter uses the in-memory bucket, the count starts from zero again. Once
+the PostgreSQL-backed rate limiter is deployed, the window survives restarts across instances.
+
+## 16. Confirmed-booking cancellation and partial-refund refusal
+
+1. Create and confirm a fresh INR booking (steps 6–8), then cancel it via `cancelBooking` in the
+   owner dashboard (or `cancelConfirmedBooking({ bookingId })`).
+   **Expect:** `bookings.status` moves `confirmed → cancelled` immediately freeing the slot on
+   `/book`, Razorpay receives `POST /v1/payments/<pay_id>/refund` for the full `payments.amount`
+   with `receipt = "<payment_id>:1"` and `notes = { booking_id }` (zero PII), `payments.status`
+   settles to `'refunded'` with `refund_required = false`, and `/book/return/<id>` renders `"Your
+payment has been refunded"`.
+2. Create and confirm one more INR booking, then issue a **partial** refund from the Razorpay Test
+   Dashboard (e.g. half of `payments.amount`) so Razorpay sends `refund.processed` with a smaller
+   `payload.refund.entity.amount`.
+   **Expect:** the webhook answers **200**, `webhook_events` records `outcome = 'refused'` and
+   `refusal = 'amount_mismatch'`, and the booking and payment rows stay `confirmed` / `captured`
+   rather than falsely claiming a full refund settled.
+
+---
+
+## Stripe: what can be checked now, and what cannot
+
+No Stripe credentials are assumed to be present. Only use Test-mode credentials you already control
+for a live check; never paste a key or secret into this checklist or its run record. The
+hosted-session path is runnable when configured, while the webhook half also needs a per-endpoint
+signing secret.
+
+**Runnable when `STRIPE_SECRET_KEY` and `APP_URL` are set** — create a session and follow the
+redirect. This needs a service priced in something other than INR, because the routing rule sends
+INR to Razorpay and everything else to Stripe. Seed one non-INR service first, then run steps 6, 7
+and 8 with Stripe: the `payments` row must carry `provider = 'stripe'`, a `cs_…` order id, and the
+amount and currency of the service row; the browser must land on Stripe's hosted Checkout; the
+order's metadata must carry the booking id and nothing else. Note that Stripe's own hosted page
+collects the customer's email from the customer directly — that is Stripe processing its own input,
+not this application sending PII, and the distinction is written into the README.
+
