@@ -152,3 +152,66 @@ This is the home page of the owner console at `/dashboard`, and the page the own
 - **Counters.** Captured revenue, pending refunds, refunds that need a retry, and stuck orders (payments created more than 30 minutes ago on a hold that has ended).
 - **Charts.** For the selected date range: settled revenue and volume, the conversion funnel, the service mix and a peak-hours heatmap.
 
+Further down are tools to add a booking by hand and clear unpaid expired holds, a filter by date range and status with CSV and calendar exports, and the paginated bookings list. The list shows customer names only; email addresses and phone numbers appear on the individual booking page.
+
+### Owner dashboard: availability
+
+<img src="docs/screenshots/dashboard-availability.png" alt="The availability page with a weekly capacity chart, the weekly hours editor and the date exceptions form" width="100%">
+
+This is where the owner decides when the business is open, at `/dashboard/availability`. The chart at the top shows the open hours and the number of bookable grid slots for each weekday, with a summary of open weekdays, weekly hours, the grid step and scheduled exceptions.
+
+Under "Weekly hours", each weekday has an "Open" checkbox and opening and closing times in 24-hour format. These are wall-clock times in the business timezone, and an unchecked day is closed. Under "Date exceptions", a specific date can be given its own opening hours (more than one block, so a morning and an afternoon can be set separately) or be closed all day; the list below shows every scheduled exception with Edit and Remove. Overlapping blocks and daylight-saving gaps are refused with a message on the field, so a mistake never reaches the public page.
+
+### Owner dashboard: services
+
+<img src="docs/screenshots/dashboard-services.png" alt="The services page with the add-a-service form and the service catalogue" width="100%">
+
+This is the catalogue customers see on the booking page, at `/dashboard/services`. "Add a service" takes a name, an optional description, a duration that must be a multiple of the slot interval, a buffer after the appointment, a price in minor units (paise or cents) and a three-letter currency code, plus a checkbox to offer it immediately.
+
+The catalogue then lists every service, active and retired, with its price, duration, buffer and booking count. Each card can be edited in place, retired from the public page without losing its history, or deleted if it has no bookings. A warning appears on any service whose currency code cannot be formatted or whose duration does not fit the slot grid.
+
+### Owner dashboard: settings
+
+<img src="docs/screenshots/dashboard-settings.png" alt="The settings page with summary cards and the required settings form" width="100%">
+
+This is the business profile and the set of rules the booking flow follows, at `/dashboard/settings`. The four cards at the top summarise whether the studio is open or paused, the slot grid and reservation hold, the payment region, and how many payment providers and reminder channels are configured.
+
+"Required settings" holds the business name, the timezone, the payment region (India or Worldwide, which sets the default currency), the slot interval and the reservation hold. Until these are saved, the public booking page shows "Not booking yet" instead of times.
+
+"Optional settings" covers pausing new bookings with a message, the tagline, address, contact details, announcement banner, cancellation policy, the 12- or 24-hour clock, the minimum notice and booking horizon, and switches for the availability calendar, the visitor timezone toggle and the two reminder channels. Below the form, an Integrations card shows whether Stripe, Razorpay, email and WhatsApp are configured, and a Maintenance sweeps card runs the background jobs by hand.
+
+## Installation
+
+### Prerequisites
+
+| Requirement   | Version                 | Notes                                                                   |
+| ------------- | ----------------------- | ----------------------------------------------------------------------- |
+| Node.js       | 20.9.0 or newer         | Enforced at install time, because `.npmrc` sets `engine-strict=true`    |
+| npm           | Ships with Node         | The lockfile is npm's, so `npm ci` installs exactly the pinned versions |
+| PostgreSQL    | 17 (developed on 17.12) | Must allow the `btree_gist` extension, which migration `0005` enables   |
+| Clerk account | Free tier is enough     | Needed to serve the app, because owner sign-in runs through Clerk       |
+
+### Quick start
+
+```bash
+# 1. Get the code and install the pinned dependencies
+git clone https://github.com/your-username/slotsync.git
+cd slotsync
+npm ci
+
+# 2. Create your environment file, then fill in DATABASE_URL, the two Clerk keys and OWNER_EMAIL
+cp .env.example .env
+
+# 3. Apply the database migrations
+npm run db:migrate
+
+# 4. Start the development server
+npm run dev
+```
+
+Open http://localhost:3000. The public booking page is at `/book` and the owner console at
+`/dashboard`.
+
+On a Linux machine with no PostgreSQL yet, `npm run db:provision` installs it, creates the role and
+database from `DATABASE_URL`, and applies every migration in one command.
+
