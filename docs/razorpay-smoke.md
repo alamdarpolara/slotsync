@@ -351,3 +351,20 @@ order's metadata must carry the booking id and nothing else. Note that Stripe's 
 collects the customer's email from the customer directly — that is Stripe processing its own input,
 not this application sending PII, and the distinction is written into the README.
 
+**Not runnable without a configured endpoint** — the webhook half. Verifying a real Stripe delivery
+needs `STRIPE_WEBHOOK_SECRET`, the per-endpoint signing secret shown when a webhook endpoint is
+created in the Stripe dashboard. Until you configure it locally, Stripe signature verification is
+proved only by the suite, which injects a synthetic secret and checks the scheme exactly: `t=`,
+`v1=`, HMAC-SHA256 over `<timestamp>.<raw body>`, constant-time compare, and a 300-second tolerance.
+Creating the endpoint and adding the variable turns steps 8–11 into a Stripe pass with no code
+change.
+
+---
+
+## Recording a manual run
+
+Record results in an operator run log outside the repository, one line per step: the step number,
+what happened, and whether it matched. Where a value had to be shown to prove a step, mask it —
+first character and domain for an email, last four digits for a phone number, and never a name at
+all. No key, secret, signature or card number goes into any run log, the README or a commit, and no
+`curl` invocation that carried an `Authorization` header gets pasted with its header intact.
