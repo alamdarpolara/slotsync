@@ -136,3 +136,77 @@ psql "$DATABASE_URL" -c \
      from bookings order by created_at desc limit 1;"
 ```
 
+**Expect:** `pending`, `live = t`, `no_name = t`.
+
+## 7. Submit the pay step — the order
+
+Fill all three fields and submit using a throwaway identity. A valid submission stores normalized
+details on the booking before the provider call. On invalid submissions, typed values are echoed
+back briefly in a path-scoped, HTTP-only cookie; they are never put in the URL or sent to a
+provider.
+
+**Expect, in this order:**
+
+- the three fields written to the `bookings` row before any provider call — `customer_email`
+  lowercased and trimmed, `customer_phone` in E.164 with a leading `+`, `customer_name` trimmed;
+- one `payments` row: `provider = 'razorpay'`, `status = 'created'`, `provider_order_id` an
+  `order_…` string, `amount` and `currency` **equal to the service row's**, not to anything the
+  browser sent;
+- Razorpay Checkout opens over the page;
+- the order visible in the dashboard under Orders, with the same amount and currency, and with
+  **no customer name, email or phone in its notes** — the only note is the booking id.
+
+```sh
+psql "$DATABASE_URL" -c \
+  "select p.provider::text, p.status::text, left(p.provider_order_id, 6) as order_prefix,
+          p.amount, p.currency, s.price, s.currency as service_currency
+     from payments p join bookings b on b.id = p.booking_id
+     join services s on s.id = b.service_id order by p.created_at desc limit 1;"
+```
+
+**Expect:** `razorpay`, `created`, `order_`, and `amount = price` with `currency = service_currency`.
+No customer name, email or phone is sent in the order request; the hosted checkout collects its own
+email directly from the customer and is not prefilled.
+
+This application sends no PII to either provider. It deliberately does not prefill hosted checkout;
+Razorpay Checkout collects an email directly from the customer on Razorpay's page. Check the order
+request at the provider, because "no PII to the provider" is a claim about the request and not about
+the page:
+
+Dashboard → Orders → the order → Notes. **Expect:** one key, the booking id, and nothing else. No
+name, no email, no phone, no address. If any of those is there, the feature has broken its own rule
+and the step fails.
+
+## 8. Pay with a test card, and let the webhook land
+
+Use the test cards Razorpay publishes for Test mode rather than a number from memory — they are in
+the Razorpay documentation under test cards, and the page lists a card that succeeds and cards that
+fail for specific reasons. Complete the payment with the succeeding card.
+
+**Expect:**
+
+- Razorpay POSTs `payment.captured` to the webhook URL;
+- the endpoint answers **200**;
+- one `webhook_events` row: `provider = 'razorpay'`, `provider_event_id` the value of the
+  `x-razorpay-event-id` header, `event_type = 'payment.captured'`, `processed_at` set;
+- the `payments` row moves to `status = 'captured'` with `provider_payment_id` a `pay_…` string and
+  `refund_required` false;
+- the `bookings` row moves `pending → confirmed` with `hold_expires_at` cleared to `NULL`.
+
+```sh
+psql "$DATABASE_URL" -c \
+  "select b.status::text as booking, b.hold_expires_at is null as expiry_cleared,
+          p.status::text as payment, left(p.provider_payment_id,4) as pay_prefix, p.refund_required
+     from bookings b join payments p on p.booking_id = b.id
+     order by b.created_at desc limit 1;" -c \
+  "select provider::text, event_type, processed_at is not null as processed
+     from webhook_events order by created_at desc limit 1;"
+```
+
+**Expect:** `confirmed`, `t`, `captured`, `pay_`, `f`; then `razorpay`, `payment.captured`, `t`.
+
+Open the return page the checkout sent you back to. **Expect:** it says the payment is confirmed
+because the row says so — and if you reload it before the webhook has landed, it says the payment is
+being confirmed rather than claiming a success that has not been written yet. A redirect is never
+the evidence; the row is.
+
