@@ -215,3 +215,79 @@ Open http://localhost:3000. The public booking page is at `/book` and the owner 
 On a Linux machine with no PostgreSQL yet, `npm run db:provision` installs it, creates the role and
 database from `DATABASE_URL`, and applies every migration in one command.
 
+`npm run db:migrate` runs through drizzle-kit, which validates the whole `.env` first, so fill in
+the Clerk values before running it. `npm run db:migrate:prod` is the lighter alternative and needs
+only `DATABASE_URL`.
+
+### Set up the owner account
+
+1. Create a free account at [dashboard.clerk.com](https://dashboard.clerk.com) and create an
+   application.
+2. Copy the **Publishable key** and the **Secret key** into `.env` as
+   `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
+3. Open **Access mode** and set it to **Invite-only**, so nobody can create an account on their own.
+4. Under **Users**, create the owner with the email address you will sign in with.
+5. Set `OWNER_EMAIL` in `.env` to that exact address.
+
+Do not run `npx clerk@latest init`. This repository is already wired for Clerk.
+
+### First run
+
+1. Sign in at `/sign-in`.
+2. In **Settings**, set the business name, timezone, slot interval and payment region.
+3. In **Availability**, add the weekly opening hours.
+4. In **Services**, add at least one active service.
+5. Visit `/book` to see the customer side.
+
+To explore a populated system, run `npm run demo`. It seeds a realistic studio with services,
+hours, bookings, payments and reminders. It clears the tables first, so only run it against a
+development database.
+
+## Environment variables
+
+`.env.example` documents every variable. Copy it to `.env`, which git ignores, and fill in the
+values.
+
+**Required**
+
+| Variable                            | Description                                                                                                                                    |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                      | PostgreSQL connection string, for example `postgresql://user:password@localhost:5432/slotsync`. Managed hosts usually need `?sslmode=require`. |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk publishable key (`pk_test_…` or `pk_live_…`). Safe to ship to the browser.                                                               |
+| `CLERK_SECRET_KEY`                  | Clerk secret key (`sk_test_…` or `sk_live_…`). Server only, never committed.                                                                   |
+| `OWNER_EMAIL`                       | The one email address allowed into `/dashboard`. It must match the owner's primary email in Clerk.                                             |
+
+**Optional**
+
+| Group              | Variables                                                                                                                                                                                                           | Notes                                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Payments           | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`                                                                                                                                                 | INR checkout. The webhook secret is the value you choose when registering the webhook, not the key secret.                          |
+| Payments           | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PUBLISHABLE_KEY`                                                                                                                                              | Every other currency. Checkout is fully hosted, so the publishable key is accepted but never read.                                  |
+| Payments           | `APP_URL`                                                                                                                                                                                                           | Public origin with no trailing slash, such as `https://booking.example.com`. Both providers need it for redirects and webhook URLs. |
+| Email reminders    | `RESEND_API_KEY`, `REMINDER_FROM_EMAIL`                                                                                                                                                                             | Needs a verified sending domain in Resend.                                                                                          |
+| WhatsApp reminders | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_NAME`, `WHATSAPP_TEMPLATE_LANGUAGE`                                                                                                         | A Meta System User token and an approved utility template with four body parameters.                                                |
+| Background jobs    | `ENABLE_BACKGROUND_JOBS`                                                                                                                                                                                            | `true` runs the maintenance sweeps inside the web process, `false` leaves them to `npm run jobs`.                                   |
+| Clerk routing      | `NEXT_PUBLIC_CLERK_SIGN_IN_URL`, `NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL`, `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL`, `NEXT_PUBLIC_CLERK_KEYLESS_DISABLED`, `NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED` | Read by Clerk itself. The values in `.env.example` are the intended ones.                                                           |
+
+Values are validated with Zod in `src/config/env.ts` the first time they are read, and unedited
+placeholders are rejected by name. Payment and reminder credentials are optional: the app builds,
+tests and runs without them, and only the feature that needs a missing key fails.
+
+## Scripts
+
+| Command                                               | What it does                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `npm run dev`                                         | Development server with fast refresh on http://localhost:3000                   |
+| `npm run build`, then `npm start`                     | Production build and server                                                     |
+| `npm test`                                            | Acceptance suite against a real PostgreSQL database                             |
+| `npm run verify`                                      | Format check, lint, type check and production build, with no database or `.env` |
+| `npm run ci`                                          | `verify` followed by `test`: the definition of done for a change                |
+| `npm run demo`                                        | Seed a realistic demo business, schedule, bookings, payments and reminders      |
+| `npm run jobs`                                        | Run the background sweeps, or a single pass with `npm run jobs -- --once`       |
+| `npm run db:provision`                                | Install and configure local PostgreSQL, then apply every migration (Linux)      |
+| `npm run db:migrate`, `npm run db:migrate:prod`       | Apply the committed migrations                                                  |
+| `npm run db:generate`                                 | Generate a migration after editing `src/db/schema/`                             |
+| `npm run db:studio`                                   | Browse the schema in Drizzle Studio                                             |
+| `npm run test:k6`, `npm run test:k6:10k`              | 1,000 or 10,000 concurrent users race for one seat                              |
+| `npm run lint`, `npm run format`, `npm run typecheck` | Code quality checks                                                             |
+
