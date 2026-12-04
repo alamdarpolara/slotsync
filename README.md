@@ -410,6 +410,5 @@ For larger changes, open an issue first so the approach can be discussed.
 
 ## License
 
-No license has been chosen yet. Until a `LICENSE` file is added, the default is "all rights
-reserved", so others cannot reuse the code. `package.json` keeps `"private": true`, which also
-prevents an accidental publish to npm.
+This project is licensed under the [MIT License](LICENSE) — see the `LICENSE` file for the full
+text. `package.json` keeps `"private": true`, which prevents an accidental publish to npm.
