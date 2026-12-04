@@ -357,3 +357,59 @@ The exhaustive walkthrough, including the reasoning behind each decision, is in
 The provider suites use injected transports and synthetic credentials, so no Razorpay, Stripe,
 Resend or Meta account is needed to run the tests.
 
+## Deployment
+
+The repository ships a multi-stage `Dockerfile` and a `compose.yaml` that runs PostgreSQL, a
+one-shot migration container, the web server and the jobs worker from a single image:
+
+```bash
+POSTGRES_PASSWORD='<strong-db-password>' docker compose up -d --build --wait
+```
+
+The runtime image has no dev dependencies, runs as a non-root user and answers a database readiness
+probe at `GET /api/health`. The full runbook, including reverse-proxy settings, webhook registration,
+log alerts and rollback, is in [docs/deployment.md](docs/deployment.md).
+
+## Security
+
+- **Owner-only console.** The Clerk instance is invite-only, there is no sign-up route, and every
+  owner page, server action and route handler calls `requireOwner()`, which compares the signed-in
+  user's primary email with `OWNER_EMAIL`.
+- **Verified webhooks.** Both payment webhooks check an HMAC-SHA256 signature over the raw request
+  body with a constant-time comparison before anything is parsed or written.
+- **Rate limiting.** Public hold and order actions are limited to 20 requests per 10 minutes per
+  client address, and owner actions to 60, using counters in PostgreSQL that are shared across
+  instances.
+- **Hardened responses.** `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a strict
+  referrer policy and a restrictive permissions policy are set on every route.
+- **Secrets stay in the environment.** `.env` is ignored by git, `.env.example` holds only
+  placeholders, and validation rejects unedited placeholders by name.
+
+If you find a security issue, please report it privately through a GitHub security advisory rather
+than in a public issue.
+
+## Scope and limitations
+
+- One business, one owner and one shared calendar. There are no staff accounts or per-staff
+  schedules.
+- Refunds are always full refunds. Partial refunds are out of scope.
+- Customers have no accounts. A booking link is the only way back to a booking.
+- A booking that crosses local midnight can block times on the following day. This is a known
+  limitation of the schema and is documented in the architecture reference.
+- Razorpay cannot deliver webhooks to localhost, so its live flow needs a public HTTPS origin.
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a pull request:
+
+1. Run `npm run ci`, which needs a PostgreSQL database and a filled-in `.env`.
+2. Keep the import boundaries described in [Project structure](#project-structure).
+3. Add or update a test for any behaviour change.
+
+For larger changes, open an issue first so the approach can be discussed.
+
+## License
+
+No license has been chosen yet. Until a `LICENSE` file is added, the default is "all rights
+reserved", so others cannot reuse the code. `package.json` keeps `"private": true`, which also
+prevents an accidental publish to npm.
