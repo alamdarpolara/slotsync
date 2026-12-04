@@ -291,3 +291,69 @@ tests and runs without them, and only the feature that needs a missing key fails
 | `npm run test:k6`, `npm run test:k6:10k`              | 1,000 or 10,000 concurrent users race for one seat                              |
 | `npm run lint`, `npm run format`, `npm run typecheck` | Code quality checks                                                             |
 
+## Project structure
+
+```
+src/
+  app/          Routes, layouts, route handlers and server actions. Thin by design.
+  components/   Composed UI, with the design-system primitives in components/ui/.
+  services/     Business logic. The only layer that talks to the database.
+  db/           Drizzle schema, queries and the connection module.
+  validation/   Zod schemas for every external input.
+  lib/          Shared utilities with no domain knowledge.
+  config/       Constants and the validated environment.
+drizzle/        22 SQL migrations and their snapshots.
+tests/          Acceptance suite and helpers for the Node test runner.
+demo-tests/     Demo-data seeder used by npm run demo.
+load-tests/     k6 single-seat concurrency benchmark.
+docs/           Architecture reference, deployment runbook, smoke checklists and screenshots.
+```
+
+Imports only point downward, and ESLint enforces it:
+
+```
+app  →  components  →  services  →  db  →  validation  →  lib, config
+```
+
+## How it works
+
+A few decisions shape the whole codebase:
+
+- **Double booking is impossible at the database level.** A PostgreSQL exclusion constraint
+  (`bookings_no_overlap`) decides whether two bookings may overlap. Application code never
+  re-implements that rule.
+- **Holds are short-lived rows.** A hold is a `pending` booking with an expiry, written in one
+  transaction under advisory locks. The next read of a day expires lapsed holds, so no scheduler is
+  needed for a slot to come back.
+- **Payments are claimed, then called.** The order is recorded and the transaction committed before
+  the provider is contacted, so no database lock is held across a network call. Confirmation happens
+  only on a signature-verified webhook, never on a redirect.
+- **Refunds are full and idempotent.** A refund is claimed with a lease, sent with an idempotency
+  key, and reconciled by webhook. A capture that arrives after its hold has lapsed is refunded
+  automatically.
+- **Reminders are claimed, not double-sent.** Due reminders are claimed with
+  `FOR UPDATE SKIP LOCKED` and a 60-second lease, then dispatched with a provider idempotency key.
+- **Personal data stays inside the app.** No customer name, email or phone is sent to a payment
+  provider. Logs are single-line JSON with personal data, secrets, signatures and client addresses
+  redacted, and contact details are rendered only on the owner's booking detail page.
+- **Background work is safe to run twice.** Four sweeps (hold expiry, reminders, webhook and refund
+  retries, stuck-payment reconciliation) coordinate through advisory locks and row-level leases, so
+  several workers can run at once.
+
+The exhaustive walkthrough, including the reasoning behind each decision, is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Testing
+
+- `npm run verify` checks formatting, linting, types and a production build. It passes on a clean
+  checkout with no `.env` and no database.
+- `npm test` runs 65 test files against a real PostgreSQL database with every migration applied.
+  There is no test framework to install: it uses the runner built into Node. Point it at a
+  development database only, because the suite writes to it.
+- `npm run test:k6` drives 1,000 concurrent users at one seat and proves that exactly one booking
+  wins and no overlap is written.
+- `npm run ci` runs the gate and then the suite.
+
+The provider suites use injected transports and synthetic credentials, so no Razorpay, Stripe,
+Resend or Meta account is needed to run the tests.
+
